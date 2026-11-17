@@ -5,3 +5,9 @@ node_modules/
 *.log
 .DS_Store
 Thumbs.db
+
+# Local media, exports and deployment archives
+local-media/
+exports/
+*.tar.gz
+*.zip

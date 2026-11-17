@@ -13,7 +13,7 @@
 ## 终端开发
 
 ```sh
-cd "/Users/admin/Desktop/Frame素材工具台"
+cd "你的项目目录/frame-material-studio"
 node -v
 npm run dev:open
 ```
@@ -36,4 +36,4 @@ npm run dev:open
 - 浏览器开发者工具快捷键为 **Option+Command+I**。
 - 使用本地 HTTP 地址开发。直接打开 `dist/index.html` 不提供 API 中转服务，且 ProRes MOV 的 Worker 无法在 `file://` 下工作。
 - 视频编解码能力取决于浏览器与素材格式；Mac 上使用 Chrome / Edge 验证视频导出，Safari 的导出能力可能不同。
-- `开发交接.txt` 中的 Windows 路径是迁移前历史记录。当前项目位于本说明中的 Mac 路径；项目移动后，以实际目录为准。
+- `开发交接.txt` 中的 Windows 路径是迁移前历史记录。当前以 README.md 和实际克隆目录为准。

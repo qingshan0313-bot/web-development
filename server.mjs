@@ -68,7 +68,13 @@ const server = http.createServer(async (request, response) => {
     return;
   }
   try {
-    let content = await readFile(file);
+    let content;
+    const wasmPart = development && /^ffmpeg-core\.wasm\.part([01])$/.exec(path.basename(file));
+    if (wasmPart && path.dirname(file) === path.join(root, "vendor", "ffmpeg")) {
+      const bytes = await readFile(path.join(root, "vendor", "ffmpeg", "ffmpeg-core.wasm"));
+      const start = Number(wasmPart[1]) * 16 * 1024 * 1024;
+      content = bytes.subarray(start, start + 16 * 1024 * 1024);
+    } else content = await readFile(file);
     if (development && file === path.join(root, "index.html")) {
       content = Buffer.from(
         content
