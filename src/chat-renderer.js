@@ -598,7 +598,8 @@ export function renderChat(ctx, config = {}, frame = {}, assets = {}) {
   const keyboardLayout = effectiveLayout(config.keyboardLayout, language);
   const keyboardHeight =
     keyboardLayout === "none" ? 28 : keyboardLayout === "nine" ? 366 : 330;
-  const headerHeight = config.showHeader === false ? 26 : 140;
+  const showHeader = config.showHeader !== false;
+  const headerHeight = showHeader ? 140 : 0;
   ctx.save();
   ctx.setTransform(
     (ctx.canvas?.width || config.outputWidth || WIDTH) / WIDTH,
@@ -648,9 +649,11 @@ export function renderChat(ctx, config = {}, frame = {}, assets = {}) {
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
     if (assets.backgroundImage) drawCover(ctx, assets.backgroundImage, chat);
   }
-  ctx.fillStyle = theme.panel;
-  ctx.fillRect(0, 0, WIDTH, headerHeight);
-  if (config.showHeader !== false) drawHeader(ctx, config, theme, language);
+  if (showHeader) {
+    ctx.fillStyle = theme.panel;
+    ctx.fillRect(0, 0, WIDTH, headerHeight);
+    drawHeader(ctx, config, theme, language);
+  }
   const messageInfo = drawMessages(
     ctx,
     config,

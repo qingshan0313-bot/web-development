@@ -23,6 +23,7 @@ const escape = (value) =>
       ],
   );
 const DRAFT_KEY = "frame-chat-project-v1";
+const KEYBOARD_DEFAULTS_VERSION = 1;
 const durationText = (seconds) =>
   `${Math.floor(Math.round(seconds * 10) / 600)
     .toString()
@@ -70,6 +71,13 @@ export function setupChatEditor(api) {
     stored = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
     if (stored) {
       project = normalizeChatProject(stored.project);
+      if (
+        (stored.keyboardDefaultsVersion ?? 0) < KEYBOARD_DEFAULTS_VERSION &&
+        project.keyboardLayout !== "none"
+      ) {
+        project.keyboardLanguage = "en";
+        project.keyboardLayout = "qwerty";
+      }
       schedule = buildChatSchedule(project);
       if (["script", "screen", "export"].includes(stored.tab)) tab = stored.tab;
     }
@@ -115,7 +123,10 @@ export function setupChatEditor(api) {
       <p class="setting-hint chat-script-hint">对方消息直接出现，自己的消息逐字输入。每句可单独设置停留时间，空白台词不会导出。长对话自动滚动。</p>
     </section>
     <section id="chat-panel-screen" class="chat-tab-panel" role="tabpanel" aria-labelledby="chat-tab-screen">
-      <h3 class="chat-section-title">输入节奏</h3>
+      <h3 class="chat-section-title">画面显示</h3>
+      ${check("显示上方栏", "showHeader")}
+      <p class="setting-hint">包含时间、电量、返回按钮和对话标题。取消勾选后，聊天区域延伸至顶部。</p>
+      <hr class="setting-divider"><h3 class="chat-section-title">输入节奏</h3>
       ${range("打字速度", "typingSpeed", "chat-speed", 1, 30, "字符 / 秒")}
       ${setting(
         "键盘布局",
@@ -191,7 +202,7 @@ export function setupChatEditor(api) {
       <p id="chat-background-note" class="chat-alpha-note" hidden>MOV 透明背景已开启：背景颜色和背景图暂不显示，原设置仍会保留。可在「导出文件」中关闭透明背景。</p>
       ${range("气泡字号", "fontSize", "chat-font", 24, 54, "px")}
       <div class="chat-color-grid">${color("对方气泡", "leftBubble")}${color("对方文字", "leftText")}${color("自己气泡", "rightBubble")}${color("自己文字", "rightText")}</div>
-      ${check("显示键帽放大提示", "showKeyHint")}${check("显示顶部返回栏", "showHeader")}
+      ${check("显示键帽放大提示", "showKeyHint")}
     </section>
     <section id="chat-panel-export" class="chat-tab-panel" role="tabpanel" aria-labelledby="chat-tab-export">
       <h3 class="chat-section-title">视频设置</h3>
@@ -365,6 +376,7 @@ export function setupChatEditor(api) {
       localStorage.setItem(
         DRAFT_KEY,
         JSON.stringify({
+          keyboardDefaultsVersion: KEYBOARD_DEFAULTS_VERSION,
           project: normalizeChatProject(project),
           backgroundData: assets.backgroundData,
           backgroundName: assets.backgroundName,
