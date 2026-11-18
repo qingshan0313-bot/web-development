@@ -59,6 +59,9 @@ export function setupMixEditor(api) {
     toast,
     errorToast,
     runOperation,
+    registerUndo,
+    recordEdit,
+    beginUndoEdit,
     escapeHTML: escape,
   } = api;
   let busy = false,
@@ -415,8 +418,9 @@ export function setupMixEditor(api) {
     loading++;
     imports[group] = [];
     syncControls();
-    let added = 0,
-      duplicates = 0;
+    const added = [];
+    const pendingKeys = [];
+    let duplicates = 0;
     try {
       for (const file of files) {
         checkActive();
@@ -436,11 +440,12 @@ export function setupMixEditor(api) {
           continue;
         }
         loadingKeys[group].add(key);
+        pendingKeys.push(key);
         let video;
         try {
           video = await loadVideo(file, { signal });
           checkActive();
-          session[group].push({
+          added.push({
             id: id(),
             key,
             name: file.name,
@@ -453,7 +458,6 @@ export function setupMixEditor(api) {
             volume: 1,
             selected: true,
           });
-          added++;
         } catch (error) {
           if (signal.aborted || error.name === "AbortError") throw error;
           imports[group].push(
@@ -461,16 +465,19 @@ export function setupMixEditor(api) {
           );
         } finally {
           if (video) disposeVideo(video);
-          loadingKeys[group].delete(key);
         }
       }
-      if (added || duplicates)
+      const additions = added.filter(({ key }) => !session[group].some((asset) => asset.key === key));
+      duplicates += added.length - additions.length;
+      if (additions.length) recordEdit(() => session[group].push(...additions));
+      if (additions.length || duplicates)
         imports[group].unshift(
-          `已添加 ${added} 个素材${duplicates ? `，跳过 ${duplicates} 个重复文件` : ""}。`,
+          `已添加 ${additions.length} 个素材${duplicates ? `，跳过 ${duplicates} 个重复文件` : ""}。`,
         );
     } catch (error) {
       if (!signal.aborted && error.name !== "AbortError") errorToast(error);
     } finally {
+      for (const key of pendingKeys) loadingKeys[group].delete(key);
       loading--;
       if (!signal.aborted) renderAssets(group);
     }
@@ -588,6 +595,7 @@ export function setupMixEditor(api) {
       (job) => job.selected && ["pending", "failed"].includes(job.status),
     );
     if (!jobs.length || locked()) return;
+    const finishEdit = beginUndoEdit();
     withOperation("正在生成混剪视频", async (operationSignal, update) => {
       const completed = [],
         failures = [];
@@ -672,6 +680,7 @@ export function setupMixEditor(api) {
           session.summary = `已生成 ${completed.length} 个视频，下载未完成：${error.message || "请重试下载。"} 可以从队列重新下载。`;
         throw error;
       } finally {
+        finishEdit();
         renderQueue();
       }
     });
@@ -771,15 +780,17 @@ export function setupMixEditor(api) {
         (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
       );
       const seen = new Set();
-      records = merged
-        .filter((record) => {
-          if (seen.has(record.key)) return false;
-          seen.add(record.key);
-          return true;
-        })
-        .slice(0, 500);
-      saveRecords();
-      renderRecords();
+      recordEdit(() => {
+        records = merged
+          .filter((record) => {
+            if (seen.has(record.key)) return false;
+            seen.add(record.key);
+            return true;
+          })
+          .slice(0, 500);
+        saveRecords();
+        renderRecords();
+      });
       toast(
         `已导入 ${imported.length} 条有效记录${list.length > imported.length ? `，忽略 ${list.length - imported.length} 条无效或超出上限的记录` : ""}。`,
       );
@@ -829,7 +840,7 @@ export function setupMixEditor(api) {
       removeJobs(
         session.queue.filter((job) => job.selected).map((job) => job.id),
       );
-    if (action === "export") exportQueue();
+    if (action === "export") queueMicrotask(exportQueue);
     if (action === "download-job") {
       const result = session.results.get(jobId);
       if (result) download(result.blob, result.name);
@@ -878,4 +889,23 @@ export function setupMixEditor(api) {
     session.queue.find((job) => job.id === session.previewId) ||
     session.queue[0];
   if (initialJob) previewJob(initialJob);
+  registerUndo({
+    capture: () => ({ session, records }),
+    restore(state) {
+      trimDialog.close();
+      Object.assign(session, state.session);
+      records = state.records;
+      saveRecords();
+      for (const control of $$("[data-mix-setting]", root)) {
+        const value = settings()[control.dataset.mixSetting];
+        if (control.type === "checkbox") control.checked = value;
+        else control.value = value;
+      }
+      $("#mix-resolution").value = `${settings().width}x${settings().height}`;
+      renderAssets("hooks");
+      renderAssets("bodies");
+      renderRecords();
+      previewJob(session.queue.find((job) => job.id === session.previewId));
+    },
+  });
 }

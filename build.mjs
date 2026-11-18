@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 const root = new URL("./", import.meta.url);
 const modules = [
+  "undo-history",
   "media",
   "prores-export",
   "video-export",

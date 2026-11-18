@@ -1,4 +1,58 @@
 /* Frame Studio · browser-local tools; media library bundled alongside */
+const undo_historyModule = (() => {
+// Copy editable data while retaining references to files, blobs and decoded images.
+function copyUndoState(value) {
+  if (Array.isArray(value)) return value.map(copyUndoState);
+  if (value instanceof Map)
+    return new Map([...value].map(([key, item]) => [key, copyUndoState(item)]));
+  if (value && Object.getPrototypeOf(value) === Object.prototype)
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, copyUndoState(item)]),
+    );
+  return value;
+}
+
+function sameState(left, right) {
+  if (Object.is(left, right)) return true;
+  if (!left || !right || Object.getPrototypeOf(left) !== Object.getPrototypeOf(right))
+    return false;
+  if (left instanceof Map)
+    return left.size === right.size &&
+      [...left].every(([key, value]) => right.has(key) && sameState(value, right.get(key)));
+  if (Array.isArray(left) || Object.getPrototypeOf(left) === Object.prototype) {
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length &&
+      keys.every((key) => Object.hasOwn(right, key) && sameState(left[key], right[key]));
+  }
+  return false;
+}
+
+function createUndoHistory(limit = 50) {
+  const entries = [];
+  let mergeKey = null;
+  return {
+    get latest() { return entries.at(-1); },
+    breakGroup() { mergeKey = null; },
+    record(tool, before, after, key) {
+      if (sameState(before, after)) return;
+      const previous = entries.at(-1);
+      if (key && key === mergeKey && previous?.tool === tool) {
+        if (sameState(previous.before, after)) entries.pop();
+      } else {
+        entries.push({ tool, before });
+        if (entries.length > limit) entries.shift();
+      }
+      mergeKey = key || null;
+    },
+    pop() {
+      mergeKey = null;
+      return entries.pop();
+    },
+  };
+}
+
+return { copyUndoState, createUndoHistory };
+})();
 const mediaModule = (() => {
 /** Browser-local file helpers. No runtime dependencies or network requests. */
 function download(blob, filename = "download") {
@@ -2558,6 +2612,8 @@ function setupChatEditor(api) {
     toast,
     errorToast,
     runOperation,
+    registerUndo,
+    recordEdit,
   } = api;
   let project = normalizeChatProject(CHAT_DEFAULTS);
   let schedule = buildChatSchedule(project);
@@ -2571,7 +2627,6 @@ function setupChatEditor(api) {
     loadRevision = 0,
     loading = false,
     invalid = "",
-    removed = null,
     timeline;
   let stored;
   try {
@@ -2619,7 +2674,7 @@ function setupChatEditor(api) {
       ${field("对话标题", control("title", input("chat-title", project.title, "text", 'maxlength="80"')), "长标题自动缩小，超出部分省略显示")}
       <div class="chat-list-heading"><span id="chat-message-count">${project.messages.length} / 20 条台词</span><button data-chat-action="paste">批量粘贴</button></div>
       <div id="chat-messages" class="chat-messages">${messageMarkup()}</div>
-      <button class="button secondary chat-add" data-chat-action="add">${icon("plus")}添加一句</button><button class="chat-undo" data-chat-action="undo-delete" hidden>撤销刚才的删除</button>
+      <button class="button secondary chat-add" data-chat-action="add">${icon("plus")}添加一句</button>
       <p class="setting-hint chat-script-hint">对方消息直接出现，自己的消息逐字输入。每句可单独设置停留时间，空白台词不会导出。长对话自动滚动。</p>
     </section>
     <section id="chat-panel-screen" class="chat-tab-panel" role="tabpanel" aria-labelledby="chat-tab-screen">
@@ -2845,7 +2900,6 @@ function setupChatEditor(api) {
       `${project.messages.length} / 20 条台词`;
     $('[data-chat-action="add"]', settings).disabled =
       project.messages.length >= 20;
-    $('[data-chat-action="undo-delete"]', settings).hidden = !removed;
     $("#chat-project-summary").textContent =
       `${schedule.messages.length} 条台词 · ${durationText(schedule.duration)}`;
     $("#chat-export-duration").textContent = durationText(schedule.duration);
@@ -2956,12 +3010,14 @@ function setupChatEditor(api) {
         throw new Error("背景图压缩后仍过大，请选择更小的图片。");
       const savedImage = await loadImage(data);
       if (signal.aborted || revision !== loadRevision) return;
-      assets = {
-        backgroundImage: savedImage,
-        backgroundData: data,
-        backgroundName: file.name,
-      };
-      refresh();
+      recordEdit(() => {
+        assets = {
+          backgroundImage: savedImage,
+          backgroundData: data,
+          backgroundName: file.name,
+        };
+        refresh();
+      });
     } finally {
       finishLoad(revision);
     }
@@ -3006,11 +3062,12 @@ function setupChatEditor(api) {
             : "项目背景图";
       }
       if (signal.aborted || revision !== loadRevision) return;
-      project = next;
-      assets = nextAssets;
-      removed = null;
-      renderSettings();
-      timeline.seek(0);
+      recordEdit(() => {
+        project = next;
+        assets = nextAssets;
+        renderSettings();
+        timeline.seek(0);
+      });
       toast("项目已导入，可继续编辑。");
     } finally {
       finishLoad(revision);
@@ -3045,10 +3102,11 @@ function setupChatEditor(api) {
           hold: 1.2,
         };
       });
-      project = normalizeChatProject({ ...project, messages });
-      removed = null;
-      renderMessages();
-      timeline.seek(0);
+      recordEdit(() => {
+        project = normalizeChatProject({ ...project, messages });
+        renderMessages();
+        timeline.seek(0);
+      });
       pasteDialog.close();
       toast(`已导入 ${messages.length} 条台词。`);
     } catch (error) {
@@ -3193,17 +3251,7 @@ function setupChatEditor(api) {
           ?.focus();
       }
       if (action === "delete" && index >= 0) {
-        removed = { message: project.messages[index], index };
         project.messages.splice(index, 1);
-        renderMessages();
-      }
-      if (action === "undo-delete" && removed && project.messages.length < 20) {
-        project.messages.splice(
-          Math.min(removed.index, project.messages.length),
-          0,
-          removed.message,
-        );
-        removed = null;
         renderMessages();
       }
       if (["up", "down"].includes(action) && index >= 0) {
@@ -3286,7 +3334,6 @@ function setupChatEditor(api) {
           backgroundData: "",
           backgroundName: "",
         };
-        removed = null;
         renderSettings();
         timeline.seek(0);
       }
@@ -3347,29 +3394,40 @@ function setupChatEditor(api) {
 
   showTab(tab, false);
   syncControls();
-  if (
-    stored?.backgroundData &&
-    /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(
-      stored.backgroundData,
-    ) &&
-    stored.backgroundData.length <= 3500000
-  ) {
+  function loadDraftBackground() {
+    const { backgroundData } = assets;
     const revision = beginLoad();
-    loadImage(stored.backgroundData)
+    loadImage(backgroundData)
       .then((image) => {
         if (signal.aborted || revision !== loadRevision) return;
-        assets = {
-          backgroundImage: image,
-          backgroundData: stored.backgroundData,
-          backgroundName: String(stored.backgroundName || "草稿背景图"),
-        };
+        assets.backgroundImage = image;
         refresh();
       })
       .catch(() => {
-        if (!signal.aborted) toast("草稿背景图无法读取，请重新选择。");
+        if (!signal.aborted && revision === loadRevision)
+          toast("草稿背景图无法读取，请重新选择。");
       })
       .finally(() => finishLoad(revision));
   }
+  if (
+    stored?.backgroundData &&
+    /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(stored.backgroundData) &&
+    stored.backgroundData.length <= 3500000
+  ) {
+    assets.backgroundData = stored.backgroundData;
+    assets.backgroundName = String(stored.backgroundName || "草稿背景图");
+    loadDraftBackground();
+  }
+  registerUndo({
+    capture: () => ({ project, assets }),
+    restore(state) {
+      loadRevision++;
+      loading = false;
+      ({ project, assets } = state);
+      renderSettings();
+      if (assets.backgroundData && !assets.backgroundImage) loadDraftBackground();
+    },
+  });
   addCleanup(() => {
     saveDraft();
     clearTimeout(saveTimer);
@@ -5112,6 +5170,9 @@ function setupMixEditor(api) {
     toast,
     errorToast,
     runOperation,
+    registerUndo,
+    recordEdit,
+    beginUndoEdit,
     escapeHTML: escape,
   } = api;
   let busy = false,
@@ -5468,8 +5529,9 @@ function setupMixEditor(api) {
     loading++;
     imports[group] = [];
     syncControls();
-    let added = 0,
-      duplicates = 0;
+    const added = [];
+    const pendingKeys = [];
+    let duplicates = 0;
     try {
       for (const file of files) {
         checkActive();
@@ -5489,11 +5551,12 @@ function setupMixEditor(api) {
           continue;
         }
         loadingKeys[group].add(key);
+        pendingKeys.push(key);
         let video;
         try {
           video = await loadVideo(file, { signal });
           checkActive();
-          session[group].push({
+          added.push({
             id: id(),
             key,
             name: file.name,
@@ -5506,7 +5569,6 @@ function setupMixEditor(api) {
             volume: 1,
             selected: true,
           });
-          added++;
         } catch (error) {
           if (signal.aborted || error.name === "AbortError") throw error;
           imports[group].push(
@@ -5514,16 +5576,19 @@ function setupMixEditor(api) {
           );
         } finally {
           if (video) disposeVideo(video);
-          loadingKeys[group].delete(key);
         }
       }
-      if (added || duplicates)
+      const additions = added.filter(({ key }) => !session[group].some((asset) => asset.key === key));
+      duplicates += added.length - additions.length;
+      if (additions.length) recordEdit(() => session[group].push(...additions));
+      if (additions.length || duplicates)
         imports[group].unshift(
-          `已添加 ${added} 个素材${duplicates ? `，跳过 ${duplicates} 个重复文件` : ""}。`,
+          `已添加 ${additions.length} 个素材${duplicates ? `，跳过 ${duplicates} 个重复文件` : ""}。`,
         );
     } catch (error) {
       if (!signal.aborted && error.name !== "AbortError") errorToast(error);
     } finally {
+      for (const key of pendingKeys) loadingKeys[group].delete(key);
       loading--;
       if (!signal.aborted) renderAssets(group);
     }
@@ -5641,6 +5706,7 @@ function setupMixEditor(api) {
       (job) => job.selected && ["pending", "failed"].includes(job.status),
     );
     if (!jobs.length || locked()) return;
+    const finishEdit = beginUndoEdit();
     withOperation("正在生成混剪视频", async (operationSignal, update) => {
       const completed = [],
         failures = [];
@@ -5725,6 +5791,7 @@ function setupMixEditor(api) {
           session.summary = `已生成 ${completed.length} 个视频，下载未完成：${error.message || "请重试下载。"} 可以从队列重新下载。`;
         throw error;
       } finally {
+        finishEdit();
         renderQueue();
       }
     });
@@ -5824,15 +5891,17 @@ function setupMixEditor(api) {
         (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
       );
       const seen = new Set();
-      records = merged
-        .filter((record) => {
-          if (seen.has(record.key)) return false;
-          seen.add(record.key);
-          return true;
-        })
-        .slice(0, 500);
-      saveRecords();
-      renderRecords();
+      recordEdit(() => {
+        records = merged
+          .filter((record) => {
+            if (seen.has(record.key)) return false;
+            seen.add(record.key);
+            return true;
+          })
+          .slice(0, 500);
+        saveRecords();
+        renderRecords();
+      });
       toast(
         `已导入 ${imported.length} 条有效记录${list.length > imported.length ? `，忽略 ${list.length - imported.length} 条无效或超出上限的记录` : ""}。`,
       );
@@ -5882,7 +5951,7 @@ function setupMixEditor(api) {
       removeJobs(
         session.queue.filter((job) => job.selected).map((job) => job.id),
       );
-    if (action === "export") exportQueue();
+    if (action === "export") queueMicrotask(exportQueue);
     if (action === "download-job") {
       const result = session.results.get(jobId);
       if (result) download(result.blob, result.name);
@@ -5931,6 +6000,25 @@ function setupMixEditor(api) {
     session.queue.find((job) => job.id === session.previewId) ||
     session.queue[0];
   if (initialJob) previewJob(initialJob);
+  registerUndo({
+    capture: () => ({ session, records }),
+    restore(state) {
+      trimDialog.close();
+      Object.assign(session, state.session);
+      records = state.records;
+      saveRecords();
+      for (const control of $$("[data-mix-setting]", root)) {
+        const value = settings()[control.dataset.mixSetting];
+        if (control.type === "checkbox") control.checked = value;
+        else control.value = value;
+      }
+      $("#mix-resolution").value = `${settings().width}x${settings().height}`;
+      renderAssets("hooks");
+      renderAssets("bodies");
+      renderRecords();
+      previewJob(session.queue.find((job) => job.id === session.previewId));
+    },
+  });
 }
 
 return { setupMixEditor };
@@ -7295,9 +7383,12 @@ function setupSmartEditor(api) {
     toast,
     errorToast,
     runOperation,
+    registerUndo,
+    recordEdit,
     escapeHTML: escape,
   } = api;
   let loading = false;
+  const analysisPrevious = new Map();
   let exporting = false;
   let analysisController = null;
   let analysisId = null;
@@ -7766,14 +7857,14 @@ function setupSmartEditor(api) {
     }
     loading = true;
     syncControls();
-    let added = 0;
+    const added = [];
     const failures = [];
     try {
       for (const [index, file] of candidates.entries()) {
         if (signal.aborted) break;
         $("#smart-import-status").textContent =
           `正在读取 ${index + 1} / ${candidates.length} · ${file.name}`;
-        const duplicate = session.assets.some(
+        const duplicate = [...session.assets, ...added].some(
           (asset) =>
             asset.file.name === file.name &&
             asset.file.size === file.size &&
@@ -7786,7 +7877,7 @@ function setupSmartEditor(api) {
         try {
           const result = await inspectSmartMedia(file, { signal });
           if (signal.aborted) break;
-          session.assets.push({
+          added.push({
             id: uid(),
             file,
             originalName: file.name,
@@ -7799,8 +7890,6 @@ function setupSmartEditor(api) {
             status: "idle",
             summary: "",
           });
-          added++;
-          renderAssets();
         } catch (error) {
           if (error.name === "AbortError" || signal.aborted) break;
           failures.push(`${file.name}：${error.message || "无法读取素材"}`);
@@ -7809,9 +7898,15 @@ function setupSmartEditor(api) {
     } finally {
       loading = false;
       if (!signal.aborted) {
+        const additions = added.filter(({ file }) => !session.assets.some((asset) =>
+          asset.file.name === file.name &&
+          asset.file.size === file.size &&
+          asset.file.lastModified === file.lastModified,
+        ));
+        if (additions.length) recordEdit(() => session.assets.push(...additions));
         $("#smart-files").value = "";
         $("#smart-import-status").textContent =
-          `已添加 ${added} 个素材${failures.length ? `，${failures.length} 个未添加。${failures.slice(0, 3).join("；")}` : ""}`;
+          `已添加 ${additions.length} 个素材${failures.length ? `，${failures.length} 个未添加。${failures.slice(0, 3).join("；")}` : ""}`;
         renderAssets();
       }
     }
@@ -7888,6 +7983,7 @@ function setupSmartEditor(api) {
         if (controller.signal.aborted) break;
         const asset = getAsset(assetId);
         if (!asset) continue;
+        analysisPrevious.set(assetId, { status: asset.status, summary: asset.summary, analysisId: asset.analysisId });
         setAsset(assetId, {
           ...asset,
           analysisId: runId,
@@ -7921,11 +8017,11 @@ function setupSmartEditor(api) {
             throw new DOMException("已取消分析", "AbortError");
           const latest = getAsset(assetId);
           if (latest?.analysisId === runId)
-            setAsset(assetId, {
+            recordEdit(() => setAsset(assetId, {
               ...applySmartFields(latest, result.fields, { source: "ai" }),
               status: "ready",
               summary: result.summary || "分析完成，请检查命名字段后下载。",
-            });
+            }));
           completed++;
         } catch (error) {
           const latest = getAsset(assetId);
@@ -7940,18 +8036,19 @@ function setupSmartEditor(api) {
           }
           failed++;
           if (latest?.analysisId === runId)
-            setAsset(assetId, {
+            recordEdit(() => setAsset(assetId, {
               ...latest,
               status: "failed",
               summary:
                 error.message || "分析失败，请检查模型与 API 配置后重试。",
-            });
+            }));
         }
         renderAssets();
       }
       if (!signal.aborted)
         session.summary = `${controller.signal.aborted ? "已停止分析" : "本轮分析完成"}：成功 ${completed} 个${failed ? `，失败 ${failed} 个` : ""}。已完成结果和手动修改均已保留。`;
     } finally {
+      analysisPrevious.clear();
       signal.removeEventListener("abort", abort);
       analysisController = null;
       analysisId = null;
@@ -8304,11 +8401,47 @@ function setupSmartEditor(api) {
   });
   renderOptions();
   renderAssets();
+  registerUndo({
+    controls: "[data-smart-setting], #smart-template, #smart-separator, #smart-model, #smart-base-url",
+    capture: () => ({
+      assets: session.assets.map((asset) => asset.status === "analyzing"
+        ? { ...asset, ...analysisPrevious.get(asset.id) }
+        : asset),
+      settings: session.settings,
+      options: session.options,
+      config: session.config,
+      summary: session.summary,
+      uniformValues,
+      uniformEnabled: [...uniformEnabled],
+      sequenceEdited,
+      settingsError,
+    }),
+    restore(state) {
+      analysisController?.abort();
+      const { assets, settings, options, config, summary } = state;
+      Object.assign(session, { assets, settings, options, config, summary });
+      save(CONFIG_KEY, config);
+      ({ sequenceEdited, settingsError } = state);
+      Object.assign(uniformValues, state.uniformValues);
+      uniformEnabled.clear();
+      state.uniformEnabled.forEach((key) => uniformEnabled.add(key));
+      for (const control of $$("[data-smart-uniform]", root))
+        control.value = uniformValues[control.dataset.smartUniform];
+      for (const control of $$("[data-smart-uniform-enable]", root))
+        control.checked = uniformEnabled.has(control.dataset.smartUniformEnable);
+      persistSettings();
+      persistUniform();
+      save(OPTIONS_KEY, session.options);
+      renderOptions();
+      renderAssets();
+    },
+  });
 }
 
 return { setupSmartEditor };
 })();
 (() => {
+const { copyUndoState, createUndoHistory } = undo_historyModule;
 const { download, zipFiles, loadImage, canvasBlob } = mediaModule;
 const {
   loadVideo,
@@ -8697,8 +8830,89 @@ function renderTools() {
       : "试试其他关键词，或切换分类。";
   renderNavigation();
 }
+const undoHistory = createUndoHistory();
+const toolStates = new Map();
+let undoEditor = null;
+let recordingUndo = false;
+
+function syncUndoButton() {
+  const button = $("#undo");
+  const latest = undoHistory.latest;
+  button.disabled = !latest || Boolean(operationController);
+  button.title = latest
+    ? `撤销${tools.find(({ id }) => id === latest.tool).name}的上一步（Ctrl / ⌘ + Z）`
+    : "撤销（Ctrl / ⌘ + Z）";
+}
+
+const settingsControls =
+  "#settings input[id]:not([type=file]):not([type=password]), #settings textarea[id], #settings select[id]";
+
+function registerUndo({ capture = () => null, restore = () => {}, controls }) {
+  const fields = controls ? $$(controls) : [];
+  const readFields = () => fields.map((field) =>
+    field.type === "checkbox" ? field.checked : field.value,
+  );
+  let previousFields = readFields();
+  undoEditor = {
+    capture: () => ({ model: copyUndoState(capture()), fields: readFields() }),
+    before: () => ({ model: copyUndoState(capture()), fields: previousFields }),
+    refreshFields: () => { previousFields = readFields(); },
+    restore(state) {
+      fields.forEach((field, index) => {
+        if (field.type === "checkbox") field.checked = state.fields[index];
+        else field.value = state.fields[index];
+      });
+      restore(copyUndoState(state.model));
+      previousFields = readFields();
+    },
+  };
+}
+
+function recordEdit(edit, key) {
+  const editor = undoEditor;
+  if (!editor || recordingUndo) return edit();
+  const tool = currentTool;
+  const before = editor.before();
+  recordingUndo = true;
+  try {
+    return edit();
+  } finally {
+    recordingUndo = false;
+    if (undoEditor === editor) {
+      undoHistory.record(tool, before, editor.capture(), key);
+      editor.refreshFields();
+      syncUndoButton();
+    }
+  }
+}
+
+// Used when a modal operation owns the editor until its asynchronous work finishes.
+function beginUndoEdit() {
+  const editor = undoEditor;
+  const tool = currentTool;
+  const before = editor.capture();
+  return () => {
+    if (undoEditor !== editor) return;
+    undoHistory.record(tool, before, editor.capture());
+    syncUndoButton();
+  };
+}
+
+function undoLastEdit() {
+  if (operationController || !undoHistory.latest) return false;
+  const { tool, before } = undoHistory.pop();
+  if (currentTool !== tool) openTool(tool, activeCategory, before);
+  else undoEditor.restore(before);
+  syncUndoButton();
+  toast(`已撤销${tools.find(({ id }) => id === tool).name}的上一步。`);
+  return true;
+}
+
 function closeWorkspace() {
   mobileNavigationOpen = false;
+  if (currentTool && undoEditor) toolStates.set(currentTool, undoEditor.capture());
+  undoEditor = null;
+  undoHistory.breakGroup();
   toolController?.abort();
   cleanups.forEach((fn) => {
     try {
@@ -8713,7 +8927,17 @@ function closeWorkspace() {
   renderTools();
 }
 function on(element, event, handler) {
-  element.addEventListener(event, handler, { signal: toolController.signal });
+  const signal = toolController.signal;
+  const track = ["input", "change", "click", "submit", "focusout"].includes(event)
+    && $("#workspace").contains(element);
+  element.addEventListener(event, track ? (e) => {
+    const key = (e.type === "input" || e.type === "change") &&
+      e.target.matches('textarea,input:not([type="checkbox"]):not([type="radio"])')
+      ? e.target : null;
+    const result = recordEdit(() => handler(e), key);
+    if (e.type === "change") undoHistory.breakGroup();
+    return result;
+  } : handler, { signal });
 }
 function field(label, control, hint = "") {
   return `<label class="field"><span>${label}${hint ? `<small>${hint}</small>` : ""}</span>${control}</label>`;
@@ -9048,6 +9272,7 @@ function errorToast(error) {
 async function runOperation(title, action) {
   if (operationController) return;
   operationController = new AbortController();
+  syncUndoButton();
   const overlay = document.createElement("div");
   overlay.className = "processing-overlay";
   overlay.setAttribute("role", "dialog");
@@ -9074,6 +9299,7 @@ async function runOperation(title, action) {
     else errorToast(error);
   } finally {
     operationController = null;
+    syncUndoButton();
     overlay.remove();
     $(".app-shell").inert = oldInert;
     $("#export")?.focus();
@@ -9133,6 +9359,7 @@ function setupCompose() {
     selected = 0,
     loadRevision = 0,
     backgroundRevision = 0,
+    backgroundName = "",
     frame = 0;
   let completedResults = [],
     batchFailures = [],
@@ -9271,17 +9498,27 @@ function setupCompose() {
       showVideo(Math.min(selected, Math.max(0, files.length - 1)));
     }
   });
+  function renderBackground() {
+    const status = $("#background-status");
+    status.hidden = !background;
+    status.innerHTML = background
+      ? `已添加：${escapeHTML(backgroundName)} <button id="remove-background" class="text-link">移除</button>`
+      : "";
+  }
   on($("#background"), "change", async (e) => {
     const revision = ++backgroundRevision;
     const file = e.target.files[0];
+    if (!file) return;
+    e.target.value = "";
     try {
       const image = await imageFile(file);
       if (signal.aborted || revision !== backgroundRevision) return;
-      background = image;
-      $("#background-status").hidden = false;
-      $("#background-status").innerHTML =
-        `已添加：${escapeHTML(file.name)} <button id="remove-background" class="text-link">移除</button>`;
-      draw();
+      recordEdit(() => {
+        background = image;
+        backgroundName = file.name;
+        renderBackground();
+        draw();
+      });
     } catch (error) {
       if (!signal.aborted && revision === backgroundRevision) errorToast(error);
     }
@@ -9292,7 +9529,8 @@ function setupCompose() {
     backgroundRevision++;
     background = null;
     $("#background").value = "";
-    $("#background-status").hidden = true;
+    backgroundName = "";
+    renderBackground();
     draw();
   });
   on($("#batch-report"), "click", (e) => {
@@ -9389,6 +9627,21 @@ function setupCompose() {
   });
   updateFiles();
   draw();
+  registerUndo({
+    controls: settingsControls,
+    capture: () => ({ files, selected, background, backgroundName }),
+    restore(state) {
+      const reload = files.length !== state.files.length ||
+        files.some((file, index) => file !== state.files[index]) ||
+        selected !== state.selected;
+      ({ files, selected, background, backgroundName } = state);
+      backgroundRevision++;
+      $("#background").value = "";
+      renderBackground();
+      if (reload) showVideo(selected);
+      else draw();
+    },
+  });
 }
 
 function setupRename() {
@@ -9505,6 +9758,14 @@ function setupRename() {
     });
   });
   render();
+  registerUndo({
+    controls: settingsControls,
+    capture: () => ({ files, names }),
+    restore(state) {
+      ({ files, names } = state);
+      render();
+    },
+  });
 }
 
 function formatTime(seconds, srt = false) {
@@ -9557,7 +9818,7 @@ function setupSubtitles() {
       exportButton("导出 SRT 字幕"),
     '<div id="subtitle-list" class="subtitle-list"></div><button id="add-subtitle" class="button secondary add-subtitle">添加一条字幕</button><div class="preview-caption"><span id="subtitle-info"></span><span>精确至毫秒</span></div>',
   );
-  let rows = [];
+  let rows = [], importRevision = 0;
   function render() {
     $("#subtitle-list").innerHTML = rows
       .map(
@@ -9607,11 +9868,13 @@ function setupSubtitles() {
   on($("#srt-file"), "change", async (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    e.target.value = "";
+    const revision = ++importRevision;
     try {
       const text = (await file.text())
         .replace(/^\uFEFF/, "")
         .replace(/\r/g, "");
-      if (signal.aborted) return;
+      if (signal.aborted || revision !== importRevision) return;
       const parsed = text
         .split(/\n\s*\n/)
         .filter((s) => s.trim())
@@ -9636,8 +9899,10 @@ function setupSubtitles() {
           };
         });
       if (!parsed.length) throw new Error("字幕文件为空。");
-      rows = parsed;
-      render();
+      recordEdit(() => {
+        rows = parsed;
+        render();
+      });
       toast(`已导入 ${rows.length} 条字幕。`);
     } catch (error) {
       errorToast(error);
@@ -9675,6 +9940,15 @@ function setupSubtitles() {
     toast("SRT 字幕已导出。");
   });
   generate();
+  registerUndo({
+    controls: settingsControls,
+    capture: () => (rows),
+    restore(state) {
+      importRevision++;
+      rows = state;
+      render();
+    },
+  });
 }
 
 function setupPolaroid() {
@@ -9719,12 +9993,17 @@ function setupPolaroid() {
     ctx.globalAlpha = 1;
   }
   on($("#photo"), "change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    e.target.value = "";
     const current = ++revision;
     try {
-      const result = await imageFile(e.target.files[0]);
+      const result = await imageFile(file);
       if (current !== revision || signal.aborted) return;
-      photo = result;
-      draw();
+      recordEdit(() => {
+        photo = result;
+        draw();
+      });
     } catch (error) {
       errorToast(error);
     }
@@ -9739,6 +10018,15 @@ function setupPolaroid() {
     }
   });
   draw();
+  registerUndo({
+    controls: settingsControls,
+    capture: () => (photo),
+    restore(state) {
+      revision++;
+      photo = state;
+      draw();
+    },
+  });
 }
 function setupBubbles() {
   mountTool(
@@ -9817,6 +10105,12 @@ function setupBubbles() {
     }
   });
   draw();
+  registerUndo({
+    controls: settingsControls,
+    restore(state) {
+      draw();
+    },
+  });
 }
 
 function editorApi() {
@@ -9832,6 +10126,9 @@ function editorApi() {
     createTimeline: createAnimationTimeline,
     on,
     signal: toolController.signal,
+    registerUndo,
+    recordEdit,
+    beginUndoEdit,
     addCleanup: (cleanup) => cleanups.push(cleanup),
     toast,
     errorToast,
@@ -10201,6 +10498,13 @@ function setupAnimation(id) {
       }
     });
   });
+  registerUndo({
+    controls: settingsControls,
+    restore(state) {
+      validateChoices();
+      timeline.refresh();
+    },
+  });
 }
 
 function setupPalette() {
@@ -10220,7 +10524,8 @@ function setupPalette() {
   );
   const { canvas, ctx } = previewContext();
   let colors = ["#346495", "#6495bd", "#99b9d4", "#c9def2", "#f3f8ff"],
-    revision = 0;
+    revision = 0,
+    image = null;
   async function copy(value) {
     try {
       await navigator.clipboard.writeText(value.toUpperCase());
@@ -10293,26 +10598,39 @@ function setupPalette() {
     showColors();
     if (colors[0]) setColor(colors[0]);
   }
-  scene(ctx, 0, 0, 1000, 650);
+  function drawImage() {
+    if (!image) {
+      canvas.width = 1000;
+      canvas.height = 650;
+      scene(ctx, 0, 0, 1000, 650);
+      $("#preview-info").textContent = "1000 × 650 · 实时预览";
+      return;
+    }
+    const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
+    canvas.width = Math.round(image.naturalWidth * scale);
+    canvas.height = Math.round(image.naturalHeight * scale);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    $("#preview-info").textContent =
+      `${image.naturalWidth} × ${image.naturalHeight} · 点击图片取色`;
+  }
+  drawImage();
   showColors();
   $("#canvas").style.cursor = "crosshair";
   on($("#palette-image"), "change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    e.target.value = "";
     const current = ++revision;
     try {
-      const photo = await imageFile(e.target.files[0]);
+      const photo = await imageFile(file);
       if (current !== revision || signal.aborted) return;
-      const scale = Math.min(
-        1,
-        1200 / Math.max(photo.naturalWidth, photo.naturalHeight),
-      );
-      canvas.width = Math.round(photo.naturalWidth * scale);
-      canvas.height = Math.round(photo.naturalHeight * scale);
-      ctx.drawImage(photo, 0, 0, canvas.width, canvas.height);
-      $("#preview-info").textContent =
-        `${photo.naturalWidth} × ${photo.naturalHeight} · 点击图片取色`;
-      extract();
+      recordEdit(() => {
+        image = photo;
+        drawImage();
+        extract();
+      });
     } catch (error) {
-      errorToast(error);
+      if (!signal.aborted && current === revision) errorToast(error);
     }
   });
   on(canvas, "click", (e) => {
@@ -10373,9 +10691,20 @@ function setupPalette() {
       errorToast(error);
     }
   });
+  registerUndo({
+    controls: settingsControls,
+    capture: () => ({ image, colors }),
+    restore(state) {
+      revision++;
+      ({ image, colors } = state);
+      drawImage();
+      showColors();
+      setColor($("#picked-color").value);
+    },
+  });
 }
 
-function openTool(id, sourceCategory = activeCategory) {
+function openTool(id, sourceCategory = activeCategory, undoState) {
   const tool = tools.find((item) => item.id === id);
   if (!tool) return;
   activeCategory =
@@ -10401,6 +10730,10 @@ function openTool(id, sourceCategory = activeCategory) {
     timer: () => setupAnimation("timer"),
     choices: () => setupAnimation("choices"),
   })[id]();
+  const state = undoState || toolStates.get(id);
+  toolStates.delete(id);
+  if (state) undoEditor.restore(state);
+  syncUndoButton();
   renderNavigation();
   window.scrollTo({ top: 0, behavior: "instant" });
   const heading = $(".workspace-heading h1");
@@ -10496,6 +10829,7 @@ document.addEventListener("click", (e) => {
         }),
       );
   }
+  if (action === "undo") undoLastEdit();
   if (action === "help") $("#help-dialog").showModal();
   if (action === "close-help") $("#help-dialog").close();
   if (action === "reset-search") {
@@ -10521,7 +10855,15 @@ compactNavigation.addEventListener("change", () => {
 });
 window.addEventListener("resize", positionNavigationMenu);
 $("#navigation").addEventListener("scroll", positionNavigationMenu);
+document.addEventListener("focusout", () => undoHistory.breakGroup(), true);
 document.addEventListener("keydown", (e) => {
+  if (!e.defaultPrevented && !e.isComposing && !e.shiftKey && !e.altKey &&
+      (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" &&
+      !e.target.closest('[contenteditable="true"], input[type="password"], #search, #chat-paste-content, #smart-option-form') &&
+      !$("dialog[open]") && undoLastEdit()) {
+    e.preventDefault();
+    return;
+  }
   if (e.key === "Escape" && mobileNavigationOpen) {
     e.preventDefault();
     closeNavigationMenu(true);
