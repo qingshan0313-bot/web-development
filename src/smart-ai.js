@@ -1,4 +1,4 @@
-const DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3";
+export const DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/plan/v3";
 const FIELD_IDS = [
   "country",
   "language",
@@ -205,13 +205,13 @@ async function useLocalRelay(endpoint, signal) {
       signal,
     });
     if (signal.aborted) throw cancelled();
-    if (!response.ok) return (relayCapability = false);
+    if (!response.ok) return false;
     const capabilities = await response.json();
     return (relayCapability = capabilities?.smartAiRelay === true);
   } catch (error) {
     if (signal.aborted) throw cancelled();
     // Static hosting has no relay; user-defined CORS-enabled APIs still work.
-    return (relayCapability = false);
+    return false;
   }
 }
 
@@ -253,6 +253,7 @@ export async function analyzeSmartFrames(
     timedOut = true;
     controller.abort();
   }, 90000);
+  let relay = false;
   try {
     if (signal?.aborted) throw cancelled();
     const payload = {
@@ -274,7 +275,7 @@ export async function analyzeSmartFrames(
         },
       ],
     };
-    const relay = await useLocalRelay(endpoint, controller.signal);
+    relay = await useLocalRelay(endpoint, controller.signal);
     if (controller.signal.aborted) throw cancelled();
     const response = await fetch(relay ? "/api/smart/analyze" : endpoint, {
       method: "POST",
@@ -317,7 +318,11 @@ export async function analyzeSmartFrames(
     if (error?.name === "AbortError") throw cancelled();
     if (error instanceof TypeError)
       throw new Error(
-        "无法连接 AI 接口，请检查网络与地址。若浏览器拦截跨域请求，请使用支持跨域的服务入口。",
+        relay
+          ? "无法连接本工具台的 AI 转发服务，请确认工具台服务仍在运行后重试。"
+          : endpoint.startsWith("https://ark.cn-beijing.volces.com/")
+            ? "浏览器无法直连火山方舟。请双击项目中的「打开工具台.command」（Mac）或「打开工具台.cmd」（Windows），在打开的本地工具台中重试。"
+            : "无法连接 AI 接口，请检查 Base URL、网络和接口的跨域设置。",
       );
     throw error;
   } finally {

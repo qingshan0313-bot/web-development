@@ -95,7 +95,7 @@ export const SMART_FIELDS = Object.freeze([
     ["PLT", "实拍 · 剧情"],
     ["JUQ", "KOL 二创 · 剧情"],
   ]),
-  field("creator", "创意人", ["ZYY", "WZC", "LXF", "WW", "YG"], {
+  field("creator", "创意人", ["ZYY", "WZC", "LXF", "WW", "YG", "DXP"], {
     hint: "手动填写创意人缩写，与命名规则中的剪辑人缩写分开记录。",
     manual: true,
   }),
@@ -258,7 +258,7 @@ export const SMART_DEFAULTS = Object.freeze({
   start: 1,
   padding: 2,
   separator: "_",
-  shorthand: "QS",
+  shorthand: "XQS",
   template:
     "{country}_{date}_{shorthand}_{sequence}_{gender}_{role}_{form}_{category}_{creator}_{ratio}_{type}_{product}_{marketing}_{quality}_{duration}_{risk}_{channel}_{femaleCategory}_{competitor}_{custom}",
 });
@@ -376,7 +376,7 @@ export function normalizeSmartOptions(input = {}) {
 }
 
 /** One-time upgrade of old bare-code dictionaries; normal edits still replace defaults. */
-export function upgradeSmartOptions(input = {}) {
+export function upgradeSmartOptions(input = {}, revision = 0) {
   const source = isObject(input) ? input : {};
   const result = normalizeSmartOptions(source);
   const addedCodes = {
@@ -384,8 +384,10 @@ export function upgradeSmartOptions(input = {}) {
     form: ["hunjian"],
     product: ["CSH"],
     channel: ["TT", "DSP"],
+    creator: ["DXP"],
   };
   for (const { id, options } of SMART_FIELDS) {
+    if (revision >= 2 && id !== "creator") continue;
     // Missing or invalid dictionaries already receive the current defaults.
     // A deliberately emptied field must remain empty.
     if (!Array.isArray(source[id]) || !result[id].length) continue;

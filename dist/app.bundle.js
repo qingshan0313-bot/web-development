@@ -6140,7 +6140,7 @@ const SMART_FIELDS = Object.freeze([
     ["PLT", "实拍 · 剧情"],
     ["JUQ", "KOL 二创 · 剧情"],
   ]),
-  field("creator", "创意人", ["ZYY", "WZC", "LXF", "WW", "YG"], {
+  field("creator", "创意人", ["ZYY", "WZC", "LXF", "WW", "YG", "DXP"], {
     hint: "手动填写创意人缩写，与命名规则中的剪辑人缩写分开记录。",
     manual: true,
   }),
@@ -6303,7 +6303,7 @@ const SMART_DEFAULTS = Object.freeze({
   start: 1,
   padding: 2,
   separator: "_",
-  shorthand: "QS",
+  shorthand: "XQS",
   template:
     "{country}_{date}_{shorthand}_{sequence}_{gender}_{role}_{form}_{category}_{creator}_{ratio}_{type}_{product}_{marketing}_{quality}_{duration}_{risk}_{channel}_{femaleCategory}_{competitor}_{custom}",
 });
@@ -6421,7 +6421,7 @@ function normalizeSmartOptions(input = {}) {
 }
 
 /** One-time upgrade of old bare-code dictionaries; normal edits still replace defaults. */
-function upgradeSmartOptions(input = {}) {
+function upgradeSmartOptions(input = {}, revision = 0) {
   const source = isObject(input) ? input : {};
   const result = normalizeSmartOptions(source);
   const addedCodes = {
@@ -6429,8 +6429,10 @@ function upgradeSmartOptions(input = {}) {
     form: ["hunjian"],
     product: ["CSH"],
     channel: ["TT", "DSP"],
+    creator: ["DXP"],
   };
   for (const { id, options } of SMART_FIELDS) {
+    if (revision >= 2 && id !== "creator") continue;
     // Missing or invalid dictionaries already receive the current defaults.
     // A deliberately emptied field must remain empty.
     if (!Array.isArray(source[id]) || !result[id].length) continue;
@@ -6961,7 +6963,7 @@ async function extractSmartFrames(
 return { inspectSmartMedia, extractSmartFrames };
 })();
 const smart_aiModule = (() => {
-const DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3";
+const DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/plan/v3";
 const FIELD_IDS = [
   "country",
   "language",
@@ -7168,13 +7170,13 @@ async function useLocalRelay(endpoint, signal) {
       signal,
     });
     if (signal.aborted) throw cancelled();
-    if (!response.ok) return (relayCapability = false);
+    if (!response.ok) return false;
     const capabilities = await response.json();
     return (relayCapability = capabilities?.smartAiRelay === true);
   } catch (error) {
     if (signal.aborted) throw cancelled();
     // Static hosting has no relay; user-defined CORS-enabled APIs still work.
-    return (relayCapability = false);
+    return false;
   }
 }
 
@@ -7216,6 +7218,7 @@ async function analyzeSmartFrames(
     timedOut = true;
     controller.abort();
   }, 90000);
+  let relay = false;
   try {
     if (signal?.aborted) throw cancelled();
     const payload = {
@@ -7237,7 +7240,7 @@ async function analyzeSmartFrames(
         },
       ],
     };
-    const relay = await useLocalRelay(endpoint, controller.signal);
+    relay = await useLocalRelay(endpoint, controller.signal);
     if (controller.signal.aborted) throw cancelled();
     const response = await fetch(relay ? "/api/smart/analyze" : endpoint, {
       method: "POST",
@@ -7280,7 +7283,11 @@ async function analyzeSmartFrames(
     if (error?.name === "AbortError") throw cancelled();
     if (error instanceof TypeError)
       throw new Error(
-        "无法连接 AI 接口，请检查网络与地址。若浏览器拦截跨域请求，请使用支持跨域的服务入口。",
+        relay
+          ? "无法连接本工具台的 AI 转发服务，请确认工具台服务仍在运行后重试。"
+          : endpoint.startsWith("https://ark.cn-beijing.volces.com/")
+            ? "浏览器无法直连火山方舟。请双击项目中的「打开工具台.command」（Mac）或「打开工具台.cmd」（Windows），在打开的本地工具台中重试。"
+            : "无法连接 AI 接口，请检查 Base URL、网络和接口的跨域设置。",
       );
     throw error;
   } finally {
@@ -7289,7 +7296,7 @@ async function analyzeSmartFrames(
   }
 }
 
-return { normalizeSmartApiConfig, buildSmartEndpoint, analyzeSmartFrames };
+return { DEFAULT_BASE_URL, normalizeSmartApiConfig, buildSmartEndpoint, analyzeSmartFrames };
 })();
 const smart_uiModule = (() => {
 const {
@@ -7304,13 +7311,17 @@ const {
   smartCsv,
 } = smart_modelModule;
 const { inspectSmartMedia, extractSmartFrames } = smart_mediaModule;
-const { normalizeSmartApiConfig, analyzeSmartFrames } = smart_aiModule;
+const { DEFAULT_BASE_URL, normalizeSmartApiConfig, analyzeSmartFrames } = smart_aiModule;
 const { download, zipFiles } = mediaModule;
 
 const SETTINGS_KEY = "frame-smart-settings-v1";
 const OPTIONS_KEY = "frame-smart-options-v1";
 const OPTIONS_REVISION_KEY = "frame-smart-options-revision";
+const OPTIONS_REVISION = 3;
 const CONFIG_KEY = "frame-smart-api-v1";
+const DEFAULT_MODEL = "doubao-seed-2.1-lite";
+const LEGACY_MODEL = "doubao-seed-2.1-turbo";
+const LEGACY_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3";
 const SECRET_KEY = "frame-smart-key-v1";
 const SEQUENCE_KEY = "frame-smart-sequence-v1";
 const UNIFORM_KEY = "frame-smart-uniform-v1";
@@ -7339,11 +7350,18 @@ const sequenceMap = () => {
 const nextSequence = (date) =>
   Math.min(999999, Math.max(1, Number(sequenceMap()[date]) || 1));
 const initialSettings = () => {
+  const stored = readStored(SETTINGS_KEY, {});
+  if (readStored(OPTIONS_REVISION_KEY, 0) < OPTIONS_REVISION && stored.shorthand === "QS") {
+    stored.shorthand = SMART_DEFAULTS.shorthand;
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(stored));
+    } catch {}
+  }
   let saved;
   try {
     saved = normalizeSmartSettings({
       ...SMART_DEFAULTS,
-      ...readStored(SETTINGS_KEY, {}),
+      ...stored,
       date: localDate(),
     });
   } catch {
@@ -7353,21 +7371,33 @@ const initialSettings = () => {
 };
 const initialOptions = () => {
   const saved = readStored(OPTIONS_KEY, {});
-  if (readStored(OPTIONS_REVISION_KEY, 0) >= 2)
-    return normalizeSmartOptions(saved);
-  const upgraded = upgradeSmartOptions(saved);
+  const revision = readStored(OPTIONS_REVISION_KEY, 0);
+  if (revision >= OPTIONS_REVISION) return normalizeSmartOptions(saved);
+  const upgraded = upgradeSmartOptions(saved, revision);
   try {
     localStorage.setItem(OPTIONS_KEY, JSON.stringify(upgraded));
-    localStorage.setItem(OPTIONS_REVISION_KEY, "2");
+    localStorage.setItem(OPTIONS_REVISION_KEY, String(OPTIONS_REVISION));
   } catch {}
   return upgraded;
 };
+const savedConfig = readStored(CONFIG_KEY, {});
+const savedModel = String(savedConfig.model ?? "").trim();
+const savedBaseURL = String(savedConfig.baseURL ?? "").trim();
+const usePlanDefaults =
+  !savedBaseURL || savedBaseURL.replace(/\/+$/, "") === LEGACY_BASE_URL;
+
 // Media and non-remembered credentials live only in this browser tab.
 const session = {
   assets: [],
   settings: initialSettings(),
   options: initialOptions(),
-  config: normalizeSmartApiConfig(readStored(CONFIG_KEY, {})),
+  config: normalizeSmartApiConfig({
+    ...savedConfig,
+    baseURL: usePlanDefaults ? DEFAULT_BASE_URL : savedBaseURL,
+    model: !savedModel || (usePlanDefaults && savedModel === LEGACY_MODEL)
+      ? DEFAULT_MODEL
+      : savedModel,
+  }),
   apiKey: String(readStored(SECRET_KEY, "") || ""),
   rememberKey: Boolean(readStored(SECRET_KEY, "")),
   summary: "",
@@ -7491,7 +7521,7 @@ function setupSmartEditor(api) {
         ${field("API Key", input("smart-api-key", session.apiKey, "password", 'autocomplete="off" spellcheck="false" placeholder="填写你的 API Key"'))}
         <div class="smart-key-actions"><label class="smart-check"><input id="smart-remember-key" type="checkbox" ${session.rememberKey ? "checked" : ""}><span>在此浏览器记住 Key</span></label><button type="button" data-smart-action="clear-key">清除 Key</button></div>
         ${field("识别模型 / 接入点 ID", input("smart-model", session.config.model, "text", 'autocomplete="off" placeholder="填写控制台已启用的模型或 ep-接入点 ID"'))}
-        ${field("Base URL", input("smart-base-url", session.config.baseURL, "url", 'spellcheck="false" placeholder="https://ark.cn-beijing.volces.com/api/v3"'))}
+        ${field("Base URL", input("smart-base-url", session.config.baseURL, "url", `spellcheck="false" placeholder="${DEFAULT_BASE_URL}"`))}
         <p class="smart-note">支持火山方舟及兼容 Chat Completions 的视觉模型。请填写当前账号已启用的模型。未配置 API 也可手动命名。</p>
         <label class="smart-consent"><input id="smart-consent" type="checkbox"><span>允许将所选素材的抽帧图片发送到上方 API 进行分析<small>火山接口可经本应用服务转发，Key 仅用于调用；原文件和音频不上传。AI 调用使用你的账号额度，结果可手动修正。</small></span></label>
         <button type="button" id="smart-analyze" class="button primary smart-full" data-smart-action="analyze">${icon("search")}分析所选素材</button>

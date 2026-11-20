@@ -10,13 +10,17 @@ import {
   smartCsv,
 } from "./smart-model.js";
 import { inspectSmartMedia, extractSmartFrames } from "./smart-media.js";
-import { normalizeSmartApiConfig, analyzeSmartFrames } from "./smart-ai.js";
+import { DEFAULT_BASE_URL, normalizeSmartApiConfig, analyzeSmartFrames } from "./smart-ai.js";
 import { download, zipFiles } from "./media.js";
 
 const SETTINGS_KEY = "frame-smart-settings-v1";
 const OPTIONS_KEY = "frame-smart-options-v1";
 const OPTIONS_REVISION_KEY = "frame-smart-options-revision";
+const OPTIONS_REVISION = 3;
 const CONFIG_KEY = "frame-smart-api-v1";
+const DEFAULT_MODEL = "doubao-seed-2.1-lite";
+const LEGACY_MODEL = "doubao-seed-2.1-turbo";
+const LEGACY_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3";
 const SECRET_KEY = "frame-smart-key-v1";
 const SEQUENCE_KEY = "frame-smart-sequence-v1";
 const UNIFORM_KEY = "frame-smart-uniform-v1";
@@ -45,11 +49,18 @@ const sequenceMap = () => {
 const nextSequence = (date) =>
   Math.min(999999, Math.max(1, Number(sequenceMap()[date]) || 1));
 const initialSettings = () => {
+  const stored = readStored(SETTINGS_KEY, {});
+  if (readStored(OPTIONS_REVISION_KEY, 0) < OPTIONS_REVISION && stored.shorthand === "QS") {
+    stored.shorthand = SMART_DEFAULTS.shorthand;
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(stored));
+    } catch {}
+  }
   let saved;
   try {
     saved = normalizeSmartSettings({
       ...SMART_DEFAULTS,
-      ...readStored(SETTINGS_KEY, {}),
+      ...stored,
       date: localDate(),
     });
   } catch {
@@ -59,21 +70,33 @@ const initialSettings = () => {
 };
 const initialOptions = () => {
   const saved = readStored(OPTIONS_KEY, {});
-  if (readStored(OPTIONS_REVISION_KEY, 0) >= 2)
-    return normalizeSmartOptions(saved);
-  const upgraded = upgradeSmartOptions(saved);
+  const revision = readStored(OPTIONS_REVISION_KEY, 0);
+  if (revision >= OPTIONS_REVISION) return normalizeSmartOptions(saved);
+  const upgraded = upgradeSmartOptions(saved, revision);
   try {
     localStorage.setItem(OPTIONS_KEY, JSON.stringify(upgraded));
-    localStorage.setItem(OPTIONS_REVISION_KEY, "2");
+    localStorage.setItem(OPTIONS_REVISION_KEY, String(OPTIONS_REVISION));
   } catch {}
   return upgraded;
 };
+const savedConfig = readStored(CONFIG_KEY, {});
+const savedModel = String(savedConfig.model ?? "").trim();
+const savedBaseURL = String(savedConfig.baseURL ?? "").trim();
+const usePlanDefaults =
+  !savedBaseURL || savedBaseURL.replace(/\/+$/, "") === LEGACY_BASE_URL;
+
 // Media and non-remembered credentials live only in this browser tab.
 const session = {
   assets: [],
   settings: initialSettings(),
   options: initialOptions(),
-  config: normalizeSmartApiConfig(readStored(CONFIG_KEY, {})),
+  config: normalizeSmartApiConfig({
+    ...savedConfig,
+    baseURL: usePlanDefaults ? DEFAULT_BASE_URL : savedBaseURL,
+    model: !savedModel || (usePlanDefaults && savedModel === LEGACY_MODEL)
+      ? DEFAULT_MODEL
+      : savedModel,
+  }),
   apiKey: String(readStored(SECRET_KEY, "") || ""),
   rememberKey: Boolean(readStored(SECRET_KEY, "")),
   summary: "",
@@ -197,7 +220,7 @@ export function setupSmartEditor(api) {
         ${field("API Key", input("smart-api-key", session.apiKey, "password", 'autocomplete="off" spellcheck="false" placeholder="填写你的 API Key"'))}
         <div class="smart-key-actions"><label class="smart-check"><input id="smart-remember-key" type="checkbox" ${session.rememberKey ? "checked" : ""}><span>在此浏览器记住 Key</span></label><button type="button" data-smart-action="clear-key">清除 Key</button></div>
         ${field("识别模型 / 接入点 ID", input("smart-model", session.config.model, "text", 'autocomplete="off" placeholder="填写控制台已启用的模型或 ep-接入点 ID"'))}
-        ${field("Base URL", input("smart-base-url", session.config.baseURL, "url", 'spellcheck="false" placeholder="https://ark.cn-beijing.volces.com/api/v3"'))}
+        ${field("Base URL", input("smart-base-url", session.config.baseURL, "url", `spellcheck="false" placeholder="${DEFAULT_BASE_URL}"`))}
         <p class="smart-note">支持火山方舟及兼容 Chat Completions 的视觉模型。请填写当前账号已启用的模型。未配置 API 也可手动命名。</p>
         <label class="smart-consent"><input id="smart-consent" type="checkbox"><span>允许将所选素材的抽帧图片发送到上方 API 进行分析<small>火山接口可经本应用服务转发，Key 仅用于调用；原文件和音频不上传。AI 调用使用你的账号额度，结果可手动修正。</small></span></label>
         <button type="button" id="smart-analyze" class="button primary smart-full" data-smart-action="analyze">${icon("search")}分析所选素材</button>
