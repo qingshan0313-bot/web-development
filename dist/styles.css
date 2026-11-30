@@ -2773,8 +2773,12 @@ h2 {
   justify-content: center;
 }
 .button.auth-chatgpt-btn {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 8px;
   width: 100%;
   min-height: var(--auth-button-height);
+  padding-inline: 12px;
   border-radius: 4px;
   font-size: 14px;
 }

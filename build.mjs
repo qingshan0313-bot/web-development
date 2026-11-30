@@ -12,6 +12,7 @@ const browserFiles = [
   "mix.css",
   "smart.css",
   "icon.svg",
+  "chatgpt-icon.svg",
 ];
 const modules = [
   "undo-history",
