@@ -11712,7 +11712,6 @@ followToolLink();
   const dialog = $("#auth-gate-dialog");
   const status = $("#auth-gate-status");
   const googleBtnBox = $("#auth-google-btn-container");
-  const chatGptBtn = $("#auth-chatgpt-btn");
   const profileBox = $("#global-user-profile");
   const avatar = $("#global-user-avatar");
   const userName = $("#global-user-name");
@@ -11791,14 +11790,22 @@ followToolLink();
             }
           },
         });
-        window.google.accounts.id.renderButton(googleBtnBox, {
-          theme: "outline",
-          size: "large",
-          text: "signin_with",
-          shape: "rectangular",
-          width: 280,
-          locale: "zh-CN",
+        let renderedWidth = 0;
+        const buttonResizeObserver = new ResizeObserver(() => {
+          const width = googleBtnBox.clientWidth;
+          if (!width || width === renderedWidth) return;
+          renderedWidth = width;
+          googleBtnBox.replaceChildren();
+          window.google.accounts.id.renderButton(googleBtnBox, {
+            theme: "outline",
+            size: "large",
+            text: "signin_with",
+            shape: "rectangular",
+            width,
+            locale: "zh-CN",
+          });
         });
+        buttonResizeObserver.observe(googleBtnBox);
       };
       document.head.appendChild(script);
     } else {
