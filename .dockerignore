@@ -4,3 +4,10 @@
 !THIRD_PARTY_NOTICES.txt
 !src/
 !src/**
+!package.json
+!server.mjs
+!smart-relay.mjs
+!auth.mjs
+!preset-store.mjs
+!worker/
+!worker/**
