@@ -2701,3 +2701,88 @@ h2 {
   padding: 0 12px;
   white-space: nowrap;
 }
+
+/* 全局用户资料与前置登录遮罩 */
+.global-user-profile {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 12px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.global-user-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  object-fit: cover;
+}
+.button.mini {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.auth-gate-dialog {
+  border: none;
+  border-radius: 16px;
+  padding: 0;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35);
+  background: var(--bg, #ffffff);
+  color: var(--text, #111827);
+  max-width: 420px;
+  width: 90vw;
+  margin: auto;
+}
+.auth-gate-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.85);
+  backdrop-filter: blur(8px);
+}
+.auth-gate-content {
+  padding: 32px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 20px;
+}
+.auth-gate-brand h2 {
+  font-size: 20px;
+  margin: 12px 0 8px;
+  font-weight: 600;
+}
+.auth-gate-brand p {
+  font-size: 13px;
+  color: var(--text-muted, #64748b);
+  line-height: 1.5;
+  margin: 0;
+}
+.auth-gate-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+.auth-google-btn-container {
+  min-height: 44px;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+.button.full-width {
+  width: 100%;
+  justify-content: center;
+}
+.auth-gate-status {
+  font-size: 13px;
+  color: #ef4444;
+  min-height: 18px;
+}
+.auth-gate-footer {
+  font-size: 11px;
+  color: var(--text-muted, #94a3b8);
+  border-top: 1px solid var(--line, #e2e8f0);
+  padding-top: 14px;
+  width: 100%;
+}
+

@@ -2458,3 +2458,107 @@ function followToolLink() {
 }
 window.addEventListener("hashchange", followToolLink);
 followToolLink();
+
+// 全站前置登录 Gatekeeper 逻辑
+(async function initGlobalAuthGate() {
+  const dialog = $("#auth-gate-dialog");
+  const status = $("#auth-gate-status");
+  const googleBtnBox = $("#auth-google-btn-container");
+  const chatGptBtn = $("#auth-chatgpt-btn");
+  const profileBox = $("#global-user-profile");
+  const avatar = $("#global-user-avatar");
+  const userName = $("#global-user-name");
+  const logoutBtn = $("#global-logout-btn");
+
+  if (!dialog) return;
+
+  function updateProfileUI(user) {
+    if (user && (user.name || user.email || user.id)) {
+      if (profileBox) profileBox.hidden = false;
+      if (userName) userName.textContent = user.name || user.email || "已登录";
+      if (user.picture && avatar) {
+        avatar.src = user.picture;
+        avatar.hidden = false;
+      } else if (avatar) {
+        avatar.hidden = true;
+      }
+      if (dialog.open) dialog.close();
+    } else {
+      if (profileBox) profileBox.hidden = true;
+      if (!dialog.open) dialog.showModal();
+    }
+  }
+
+  // 防止用户按 ESC 关闭弹窗
+  dialog.addEventListener("cancel", (e) => {
+    e.preventDefault();
+  });
+
+  if (logoutBtn) {
+    logoutBtn.addEventListener("click", async () => {
+      try {
+        await fetch("/api/auth/logout", { method: "POST" });
+      } catch {}
+      location.reload();
+    });
+  }
+
+  try {
+    const res = await fetch("/api/auth/config");
+    if (!res.ok) throw new Error("无法连接认证服务");
+    const data = await res.json();
+    if (data.user) {
+      updateProfileUI(data.user);
+      return;
+    }
+
+    // 未登录，弹出强登录窗口
+    updateProfileUI(null);
+
+    const clientId = data.googleClientId;
+    if (clientId) {
+      const script = document.createElement("script");
+      script.src = "https://accounts.google.com/gsi/client";
+      script.async = true;
+      script.defer = true;
+      script.onload = () => {
+        if (!window.google?.accounts?.id) return;
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: async (resp) => {
+            if (!resp?.credential) return;
+            status.textContent = "正在验证登录…";
+            try {
+              const authRes = await fetch("/api/auth/google", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ credential: resp.credential }),
+              });
+              const authData = await authRes.json();
+              if (!authRes.ok) throw new Error(authData.error || "登录失败");
+              updateProfileUI(authData.user);
+              location.reload();
+            } catch (err) {
+              status.textContent = err.message || "登录失败，请重试";
+            }
+          },
+        });
+        window.google.accounts.id.renderButton(googleBtnBox, {
+          theme: "outline",
+          size: "large",
+          text: "signin_with",
+          shape: "rectangular",
+          width: 280,
+          locale: "zh-CN",
+        });
+      };
+      document.head.appendChild(script);
+    } else {
+      googleBtnBox.innerHTML = '<span style="font-size:12px;color:#94a3b8;">Google 登录未配置</span>';
+    }
+  } catch (err) {
+    // 离线或纯静态模式下若无 auth 服务，弹出提示但不完全卡死
+    console.warn("Auth config check error:", err);
+  }
+})();
+

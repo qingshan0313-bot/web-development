@@ -48,6 +48,11 @@
             <strong id="breadcrumb-current">工作台</strong>
           </div>
           <div class="topbar-right">
+            <div id="global-user-profile" class="global-user-profile" hidden>
+              <img id="global-user-avatar" class="global-user-avatar" alt="" hidden />
+              <span id="global-user-name"></span>
+              <button id="global-logout-btn" type="button" class="button secondary mini">退出</button>
+            </div>
             <button id="undo" type="button" class="button secondary undo-button"
               data-action="undo" aria-keyshortcuts="Control+Z Meta+Z"
               title="撤销（Ctrl / ⌘ + Z）" disabled>撤销</button>
@@ -61,6 +66,29 @@
             ></button>
           </div>
         </header>
+
+        <!-- 全站前置登录遮罩弹窗 -->
+        <dialog id="auth-gate-dialog" class="auth-gate-dialog">
+          <div class="auth-gate-content">
+            <div class="auth-gate-brand">
+              <span class="brand-mark">
+                <svg viewBox="0 0 24 24"><path d="M8 4H4v5M16 4h4v5M4 15v5h4M20 15v5h-4M9 9h6v6H9z"/></svg>
+              </span>
+              <h2>欢迎使用 Frame 素材工具台</h2>
+              <p>请先登录您的账号以解锁全部创作工具与云端预设同步功能。</p>
+            </div>
+            <div id="auth-gate-status" class="auth-gate-status" role="status"></div>
+            <div class="auth-gate-actions">
+              <div id="auth-google-btn-container" class="auth-google-btn-container"></div>
+              <a id="auth-chatgpt-btn" class="button secondary full-width" href="/signin-with-chatgpt?return_to=%2F" target="_top">
+                使用 ChatGPT 登录
+              </a>
+            </div>
+            <div class="auth-gate-footer">
+              <span>所有素材仅在本地浏览器处理，保护您的创作隐私与资产安全。</span>
+            </div>
+          </div>
+        </dialog>
         <main id="home" class="home">
           <section class="hero">
             <div class="hero-copy">
