@@ -6,8 +6,9 @@ node_modules/
 .DS_Store
 Thumbs.db
 
-# Local media, exports and deployment archives
+# Local media, exports, data and deployment archives
 local-media/
 exports/
+data/
 *.tar.gz
 *.zip

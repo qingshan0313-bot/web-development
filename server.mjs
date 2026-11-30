@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { handleSmartRequest } from "./smart-relay.mjs";
+import { handleAuthRequest } from "./auth.mjs";
+import { handlePresetRequest } from "./preset-store.mjs";
 
 const development = process.argv.includes("--dev");
 const production = process.argv.includes("--production");
@@ -41,6 +43,8 @@ const types = {
 };
 
 const server = http.createServer(async (request, response) => {
+  if (await handleAuthRequest(request, response)) return;
+  if (await handlePresetRequest(request, response)) return;
   if (await handleSmartRequest(request, response)) return;
   if (!["GET", "HEAD"].includes(request.method)) {
     response.writeHead(405, { Allow: "GET, HEAD" });

@@ -162,7 +162,12 @@ export function setupSmartEditor(api) {
   let privateUniform = false;
   let presets = [];
   let presetsBusy = false;
+  let authConfig = { loaded: false, googleClientId: null, user: null };
+  let googleScriptPromise = null;
   const presetURL = "/api/smart/presets";
+  const authConfigURL = "/api/auth/config";
+  const googleAuthURL = "/api/auth/google";
+  const logoutURL = "/api/auth/logout";
   const selectedAssets = () => session.assets.filter((asset) => asset.selected);
   const getAsset = (id) => session.assets.find((asset) => asset.id === id);
   const setAsset = (id, value) => {
@@ -250,7 +255,7 @@ export function setupSmartEditor(api) {
       <p class="smart-note smart-session-note">文件和分析结果仅保留在当前标签页，切换工具不会丢失；刷新后需重新导入。建议及时导出命名清单。</p>
     </div>`,
     `<div class="smart-output">
-      <section class="smart-uniform-section"><div class="smart-section-heading"><h3>统一修改</h3><button type="button" class="smart-text-button" data-smart-action="options">管理字段选项</button></div><p class="smart-note">勾选并填写字段后，待分析素材会自动预填。分析结果优先，逐条手动修改的字段会保留。要批量更改已分析的素材，可点「应用统一修改」。</p><div class="smart-uniform-grid">${uniformMarkup()}</div><div class="smart-uniform-actions"><select id="smart-uniform-scope" aria-label="统一修改范围"><option value="selected">应用到所选素材</option><option value="all">应用到全部素材</option></select><button type="button" class="button secondary" data-smart-action="apply-uniform">应用统一修改</button><button type="button" class="smart-text-button" data-smart-action="clear-uniform">清空统一设置</button><button type="button" class="button secondary" data-smart-action="presets" aria-haspopup="dialog" aria-controls="smart-presets-dialog">保存 / 载入预设</button></div></section>
+      <section class="smart-uniform-section"><div class="smart-section-heading"><h3>统一修改</h3><button type="button" class="smart-text-button" data-smart-action="options">管理字段选项</button></div><p class="smart-note">勾选并填写字段后，待分析素材会自动预填。分析结果优先，逐条手动修改的字段会保留。要批量更改已分析的素材，可点「应用统一修改」。</p><div class="smart-uniform-grid">${uniformMarkup()}</div><div class="smart-uniform-actions"><select id="smart-uniform-scope" aria-label="统一修改范围"><option value="selected">应用到所选素材</option><option value="all">应用到全部素材</option></select><button type="button" class="button secondary" data-smart-action="apply-uniform">应用统一修改</button><button type="button" class="smart-text-button" data-smart-action="clear-uniform">清空统一设置</button><button type="button" class="button secondary" data-smart-action="presets" aria-haspopup="dialog" aria-controls="smart-presets-dialog">保存 / 载入预设</button><button type="button" id="smart-account-btn" class="smart-text-button" data-smart-action="presets">Google 账号登录</button></div></section>
       <div class="smart-list-toolbar"><label class="smart-check"><input id="smart-select-all" type="checkbox"><span id="smart-selection-count">已选 0 / 0</span></label><div><button type="button" data-smart-action="unlock-selected">解除所选字段保护</button><button type="button" data-smart-action="remove-selected">移除所选</button></div></div>
       <p id="smart-summary" class="smart-summary" role="status" hidden></p><p id="smart-name-error" class="smart-error" role="alert" hidden></p>
       <div id="smart-assets" class="smart-assets"></div>
@@ -258,7 +263,18 @@ export function setupSmartEditor(api) {
     </div>
     <dialog id="smart-presets-dialog" class="smart-dialog" aria-labelledby="smart-presets-title">
       <form method="dialog" class="smart-dialog-heading"><h3 id="smart-presets-title">统一修改预设</h3><button type="submit" class="smart-icon-button" aria-label="关闭预设">${icon("close")}</button></form>
+      <div id="smart-presets-account" class="smart-presets-account" hidden>
+        <div class="smart-presets-user">
+          <img id="smart-presets-avatar" class="smart-presets-avatar" alt="" hidden>
+          <div>
+            <strong id="smart-presets-user-name"></strong>
+            <span id="smart-presets-user-email" class="smart-note"></span>
+          </div>
+        </div>
+        <button type="button" id="smart-presets-logout" class="smart-text-button" data-smart-action="logout-account">退出登录</button>
+      </div>
       <p id="smart-presets-status" class="smart-note" role="status"></p>
+      <div id="smart-google-signin" class="smart-google-signin" hidden></div>
       <a id="smart-presets-signin" class="button primary" href="/signin-with-chatgpt?return_to=%2F%23smart" target="_top" hidden>用 ChatGPT 登录</a>
       <div id="smart-presets-controls" class="smart-presets-controls" hidden>
         <form id="smart-preset-form">
@@ -268,6 +284,7 @@ export function setupSmartEditor(api) {
         <div class="smart-preset-picker">
           <label class="field"><span>我的预设</span><select id="smart-preset-list"></select></label>
           <button type="button" class="button secondary" data-smart-action="load-preset">载入预设</button>
+          <button type="button" class="smart-text-button" data-smart-action="delete-preset">删除</button>
         </div>
       </div>
     </dialog>
@@ -343,12 +360,152 @@ export function setupSmartEditor(api) {
     if (!privateUniform) save(UNIFORM_KEY, uniformSnapshot());
   };
 
+  function updateAccountUI() {
+    const accountBtn = $("#smart-account-btn");
+    const accountBar = $("#smart-presets-account");
+    const avatar = $("#smart-presets-avatar");
+    const userName = $("#smart-presets-user-name");
+    const userEmail = $("#smart-presets-user-email");
+    const logoutBtn = $("#smart-presets-logout");
+    const user = authConfig.user;
+    if (accountBtn) {
+      accountBtn.textContent = user?.name || user?.email
+        ? `已登录：${user.name || user.email}`
+        : user
+          ? "已登录"
+          : "Google 账号登录";
+    }
+    if (!accountBar) return;
+    if (user && (user.name || user.email || user.provider === "google")) {
+      accountBar.hidden = false;
+      userName.textContent = user.name || user.email || "已登录账号";
+      userEmail.textContent = user.name && user.email ? user.email : "";
+      if (user.picture) {
+        avatar.src = user.picture;
+        avatar.hidden = false;
+      } else {
+        avatar.hidden = true;
+      }
+      logoutBtn.hidden = user.provider !== "google";
+    } else {
+      accountBar.hidden = true;
+    }
+  }
+
+  async function loadAuthConfig(force = false) {
+    if (authConfig.loaded && !force) return authConfig;
+    try {
+      const response = await fetch(authConfigURL, { signal });
+      if (response.ok && response.headers.get("Content-Type")?.includes("application/json")) {
+        const data = await response.json();
+        authConfig = {
+          loaded: true,
+          googleClientId: data.googleClientId || null,
+          user: data.user || null,
+        };
+      } else {
+        authConfig = { loaded: true, googleClientId: null, user: null };
+      }
+    } catch {
+      authConfig = { loaded: true, googleClientId: null, user: null };
+    }
+    updateAccountUI();
+    return authConfig;
+  }
+
+  function loadGoogleIdentityScript() {
+    if (window.google?.accounts?.id) return Promise.resolve(window.google.accounts.id);
+    if (googleScriptPromise) return googleScriptPromise;
+    googleScriptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://accounts.google.com/gsi/client";
+      script.async = true;
+      script.defer = true;
+      script.onload = () => {
+        if (window.google?.accounts?.id) resolve(window.google.accounts.id);
+        else reject(new Error("Google 登录组件初始化失败。"));
+      };
+      script.onerror = () => {
+        googleScriptPromise = null;
+        reject(new Error("无法加载 Google 登录服务，请检查网络。"));
+      };
+      document.head.appendChild(script);
+    });
+    return googleScriptPromise;
+  }
+
+  async function handleGoogleCredential(response) {
+    const status = $("#smart-presets-status");
+    const googleBox = $("#smart-google-signin");
+    if (!response?.credential) return;
+    status.textContent = "正在验证 Google 登录…";
+    try {
+      const res = await fetch(googleAuthURL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential: response.credential }),
+        signal,
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error || "Google 登录失败，请重试。");
+      authConfig = { ...authConfig, loaded: true, user: result.user || null };
+      updateAccountUI();
+      if (googleBox) googleBox.hidden = true;
+      await requestPresets();
+    } catch (error) {
+      if (!signal.aborted) {
+        status.textContent = error?.message || "Google 登录失败，请重试。";
+      }
+    }
+  }
+
+  async function renderGoogleSignIn() {
+    const googleBox = $("#smart-google-signin");
+    const status = $("#smart-presets-status");
+    if (!googleBox || !authConfig.googleClientId) return false;
+    try {
+      const gsi = await loadGoogleIdentityScript();
+      gsi.initialize({
+        client_id: authConfig.googleClientId,
+        callback: handleGoogleCredential,
+      });
+      googleBox.replaceChildren();
+      gsi.renderButton(googleBox, {
+        theme: "outline",
+        size: "large",
+        text: "signin_with",
+        shape: "rectangular",
+        locale: "zh-CN",
+      });
+      googleBox.hidden = false;
+      return true;
+    } catch (error) {
+      status.textContent = error?.message || "无法加载 Google 登录按钮。";
+      return false;
+    }
+  }
+
+  async function logoutAccount() {
+    const status = $("#smart-presets-status");
+    try {
+      await fetch(logoutURL, { method: "POST", signal });
+    } catch {}
+    authConfig = { ...authConfig, user: null };
+    presets = [];
+    updateAccountUI();
+    showPresets();
+    status.textContent = "已退出登录。";
+    await requestPresets();
+  }
+
   function showPresets(selected = "") {
     const list = $("#smart-preset-list");
     list.replaceChildren(new Option(presets.length ? "选择预设" : "暂无预设", ""));
     for (const { id, name } of presets) list.add(new Option(name, id));
     list.value = selected;
     $("[data-smart-action='load-preset']", root).disabled = !list.value;
+    const delBtn = $("[data-smart-action='delete-preset']", root);
+    if (delBtn) delBtn.disabled = !list.value;
   }
 
   async function requestPresets(name) {
@@ -357,14 +514,17 @@ export function setupSmartEditor(api) {
     const status = $("#smart-presets-status");
     const controls = $("#smart-presets-controls");
     const signIn = $("#smart-presets-signin");
+    const googleBox = $("#smart-google-signin");
     const saveButton = $("#smart-preset-form button");
     saveButton.disabled = true;
     if (!name) {
       controls.hidden = true;
       signIn.hidden = true;
+      if (googleBox) googleBox.hidden = true;
     }
     status.textContent = name ? "正在保存…" : "正在读取预设…";
     try {
+      await loadAuthConfig();
       const response = await fetch(presetURL, {
         signal,
         ...(name ? {
@@ -375,9 +535,17 @@ export function setupSmartEditor(api) {
       });
       if (response.status === 401) {
         controls.hidden = true;
-        signIn.hidden = false;
         presets = [];
-        status.textContent = "登录后可保存个人预设，并在其他设备载入。";
+        updateAccountUI();
+        if (authConfig.googleClientId) {
+          signIn.hidden = true;
+          status.textContent = "使用 Google 账号登录后，可保存个人预设并在其他设备载入。";
+          await renderGoogleSignIn();
+        } else {
+          if (googleBox) googleBox.hidden = true;
+          signIn.hidden = false;
+          status.textContent = "登录后可保存个人预设，并在其他设备载入（当前部署未配置 GOOGLE_CLIENT_ID）。";
+        }
         return;
       }
       if (!response.headers.get("Content-Type")?.includes("application/json"))
@@ -393,6 +561,8 @@ export function setupSmartEditor(api) {
         presets = result.presets;
         showPresets();
         controls.hidden = false;
+        if (googleBox) googleBox.hidden = true;
+        signIn.hidden = true;
         status.textContent = "预设会保存勾选状态和字段值。";
       }
     } catch (error) {
@@ -404,6 +574,30 @@ export function setupSmartEditor(api) {
     } finally {
       presetsBusy = false;
       saveButton.disabled = false;
+    }
+  }
+
+  async function deleteSelectedPreset() {
+    const list = $("#smart-preset-list");
+    const id = list?.value;
+    if (!id || presetsBusy) return;
+    presetsBusy = true;
+    const status = $("#smart-presets-status");
+    status.textContent = "正在删除预设…";
+    try {
+      const response = await fetch(`${presetURL}?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        signal,
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "删除失败，请重试。");
+      presets = presets.filter((item) => item.id !== id);
+      showPresets();
+      status.textContent = "预设已删除。";
+    } catch (error) {
+      if (!signal.aborted) status.textContent = error?.message || "删除失败，请重试。";
+    } finally {
+      presetsBusy = false;
     }
   }
 
@@ -1144,7 +1338,10 @@ export function setupSmartEditor(api) {
     void requestPresets(name);
   });
   on($("#smart-preset-list"), "change", (event) => {
-    $("[data-smart-action='load-preset']", root).disabled = !event.target.value;
+    const empty = !event.target.value;
+    $("[data-smart-action='load-preset']", root).disabled = empty;
+    const delBtn = $("[data-smart-action='delete-preset']", root);
+    if (delBtn) delBtn.disabled = empty;
   });
   on($("#smart-option-form"), "submit", (event) => {
     event.preventDefault();
@@ -1325,6 +1522,10 @@ export function setupSmartEditor(api) {
     } else if (action === "presets") {
       $("#smart-presets-dialog").showModal();
       void requestPresets();
+    } else if (action === "logout-account") {
+      void logoutAccount();
+    } else if (action === "delete-preset") {
+      void deleteSelectedPreset();
     } else if (action === "load-preset") {
       const preset = presets.find(({ id }) => id === $("#smart-preset-list").value);
       if (!preset) return;
@@ -1472,4 +1673,5 @@ export function setupSmartEditor(api) {
       renderOptions();
     },
   });
+  void loadAuthConfig();
 }
