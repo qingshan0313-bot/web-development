@@ -1,15 +1,48 @@
 .choice-workspace {
-  max-width: 1650px;
+  max-width: 1730px;
+  padding-inline: clamp(16px, 2.1vw, 34px);
 }
 
 .choice-workspace .editor-layout {
-  grid-template-columns: minmax(330px, 405px) minmax(0, 1fr);
-  gap: clamp(16px, 2vw, 28px);
+  grid-template-columns: minmax(250px, 1.06fr) minmax(290px, 1.7fr) minmax(224px, 0.9fr);
+  grid-template-areas: "settings preview tools";
+  gap: clamp(12px, 1.35vw, 22px);
+}
+
+.choice-workspace .editor-layout > .settings-panel {
+  grid-area: settings;
+  min-width: 0;
 }
 
 .choice-workspace .preview-panel {
+  grid-area: preview;
   position: sticky;
   top: 76px;
+  min-width: 0;
+}
+
+.choice-workspace .editor-layout > .choice-tools {
+  grid-area: tools;
+  min-width: 0;
+  scroll-margin-top: 72px;
+}
+
+.choice-tools .panel-heading {
+  margin: 0;
+}
+
+.choice-tools-body {
+  padding: 15px;
+}
+
+.choice-export-fields {
+  border-top: 1px solid #e7edf5;
+  margin-top: 15px;
+  padding-top: 14px;
+}
+
+#choice-tools-jump {
+  display: none;
 }
 
 .choice-workspace .panel-heading small,
@@ -27,7 +60,7 @@
 
 .choice-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   background: #f5f7fb;
   gap: 4px;
   padding: 4px;
@@ -58,11 +91,13 @@
 }
 
 .choice-tab-panel .field,
+.choice-tools .field,
 .choice-slider {
   margin-bottom: 15px;
 }
 
 .choice-tab-panel .field > span,
+.choice-tools .field > span,
 .choice-slider label,
 .choice-check {
   font-size: 14px;
@@ -72,13 +107,15 @@
 .choice-tab-panel .field input[type="text"],
 .choice-tab-panel .field select,
 .choice-tab-panel .field textarea,
+.choice-tools .field select,
 .choice-option .text-input {
   background-color: #f9fbfe;
   border-color: #dfe6f0;
   font-size: 14px;
 }
 
-.choice-tab-panel .field input[type="color"] {
+.choice-tab-panel .field input[type="color"],
+.choice-tools .field input[type="color"] {
   border-color: #dfe6f0;
   background: #fff;
 }
@@ -224,14 +261,19 @@
 
 .choice-presets {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .choice-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  min-width: 0;
   overflow: hidden;
-  text-align: left;
-  padding: 5px;
+  text-align: center;
+  padding: 4px;
   border: 1px solid #e2e9f2;
   border-radius: 8px;
   background-color: #fff;
@@ -256,9 +298,14 @@
   border-radius: 4px;
 }
 
+.choice-preset[data-choice-preset="softOutline"] canvas {
+  background: repeating-conic-gradient(#dce5ee 0% 25%, #f8fbff 0% 50%) 0 0 / 12px 12px;
+}
+
 .choice-preset span {
   display: block;
-  margin: 5px 3px 1px;
+  margin: 5px 0 1px;
+  line-height: 1.3;
 }
 
 .choice-slider {
@@ -292,7 +339,7 @@
   border-radius: 7px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  margin: 16px 0 7px;
+  margin: 8px 0 14px;
 }
 
 .choice-preview-toolbar {
@@ -329,7 +376,7 @@
 }
 
 .choice-workspace .preview-surface canvas {
-  max-height: clamp(210px, calc(100dvh - 445px), 670px);
+  max-height: clamp(210px, calc(100dvh - 500px), 670px);
   width: auto;
   height: auto;
   max-width: 100%;
@@ -361,23 +408,33 @@
   white-space: nowrap;
 }
 
-@media (max-width: 1200px) and (min-width: 841px) {
+@media (max-width: 1120px) {
   .choice-workspace .editor-layout {
-    grid-template-columns: minmax(280px, 37%) minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 840px) {
-  .choice-workspace .editor-layout {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(248px, 0.85fr) minmax(0, 1.15fr);
+    grid-template-areas:
+      "settings preview"
+      "settings tools";
   }
 
   .choice-workspace .preview-panel {
     position: static;
-    grid-row: 1;
+  }
+
+  #choice-tools-jump {
+    display: inline-flex;
+    margin-right: auto;
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+}
+
+@media (max-width: 740px) {
+  .choice-workspace .editor-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "preview" "settings" "tools";
   }
 
   .choice-workspace .preview-surface canvas {
-    max-height: min(54vh, 460px);
+    max-height: min(52vh, 460px);
   }
 }

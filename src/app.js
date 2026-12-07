@@ -654,7 +654,7 @@ function createAnimationTimeline({ duration, draw, segments, loop = () => false,
   return { pause, refresh, render, play, seek, getCurrentTime: () => current };
 }
 
-function mountTool(id, settings, preview) {
+function mountTool(id, settings, preview, sidebar = "") {
   $("#workspace").classList.toggle("chat-workspace", id === "chat");
   $("#workspace").classList.toggle("choice-workspace", id === "choices");
   $("#workspace").classList.toggle("mix-workspace", id === "mix");
@@ -663,7 +663,7 @@ function mountTool(id, settings, preview) {
     id === "smart" ? "可选 AI 分析" : "浏览器处理";
   const tool = tools.find((t) => t.id === id);
   $("#workspace").innerHTML =
-    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><span class="workspace-badge">${tool.format}</span></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section></div>`;
+    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><span class="workspace-badge">${tool.format}</span></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
   $("#breadcrumb-current").textContent = tool.name;
   $$(".upload-box").forEach((box) => {
     const fileInput = $("input", box);

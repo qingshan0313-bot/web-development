@@ -3492,6 +3492,12 @@ const choice_modelModule = (() => {
 const CHOICE_LIMIT = 8;
 
 const CHOICE_PRESETS = {
+  softOutline: {
+    label: "轻透线框", finish: "flat", shape: "rounded",
+    fill: "#6e8aa4", border: "#59738e", text: "#223a53",
+    active: "#327ba5", activeText: "#123a55", opacity: 14, activeOpacity: 25,
+    stroke: 2, radius: 14, shadow: 0,
+  },
   frame: { label: "瓷白 · Frame", finish: "sheen", shape: "rounded", fill: "#ffffff", border: "#d4dfe9", text: "#35506c", active: "#285cda", activeText: "#ffffff", opacity: 100, stroke: 1, radius: 16 },
   ink: { label: "午夜蓝", finish: "sheen", shape: "rounded", fill: "#172439", border: "#40516b", text: "#f4f7fb", active: "#365fba", activeText: "#ffffff", opacity: 95, stroke: 2, radius: 18 },
   outline: { label: "细白描边", finish: "flat", shape: "rounded", fill: "#ffffff", border: "#ffffff", text: "#ffffff", active: "#ffffff", activeText: "#163053", opacity: 0, stroke: 3, radius: 12 },
@@ -3525,7 +3531,7 @@ const CHOICE_FONTS = {
 
 function choicePreset(key) {
   const { label, ...style } = CHOICE_PRESETS[key];
-  return { ...style, hoverColor: style.active };
+  return { activeOpacity: 100, ...style, hoverColor: style.active };
 }
 
 const CHOICE_DEFAULTS = {
@@ -3540,7 +3546,6 @@ const CHOICE_DEFAULTS = {
   final: 1,
   preset: "frame",
   ...choicePreset("frame"),
-  activeOpacity: 100,
   columns: 1,
   width: 82,
   height: 98,
@@ -3979,7 +3984,7 @@ const { VIDEO_FORMATS, exportCanvasVideo, videoFilename } = video_exportModule;
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-const TABS = [["content", "内容"], ["appearance", "外观"], ["animation", "动画"], ["export", "导出"]];
+const TABS = [["content", "内容"], ["appearance", "外观"], ["animation", "动画"]];
 const COLORS = [["fill", "底板"], ["border", "描边"], ["text", "文字"], ["active", "选中底色"], ["activeText", "选中文字"]];
 const OPTION_LIMIT = 160;
 const frameCount = (schedule, fps) => Math.ceil(schedule.duration * fps - 1e-7);
@@ -4014,11 +4019,6 @@ function setupChoiceEditor(api) {
       <p id="choice-paste-status" class="choice-feedback" role="status"></p>
     </details>`;
   const appearance = `
-    ${heading("底板预设")}
-    <div class="choice-presets">${Object.entries(CHOICE_PRESETS).map(([key, preset]) => `
-      <button type="button" data-choice-preset="${key}" class="choice-preset" aria-pressed="false">
-        <canvas width="264" height="100" aria-hidden="true"></canvas><span>${preset.label}</span>
-      </button>`).join("")}</div>
     ${heading("底板与排版")}
     ${pair(menu("形状", "shape", [["rounded", "圆角矩形"], ["pill", "胶囊"], ["ticket", "票券切口"], ["bevel", "四角切边"]]),
       menu("表面", "finish", [["flat", "纯色"], ["sheen", "微光渐变"], ["glass", "玻璃亮面"], ["neon", "发光描边"]]))}
@@ -4057,6 +4057,8 @@ function setupChoiceEditor(api) {
       ${pair(check("确认音", "click"), slider("确认音量", "clickVolume", 0, 100, "%"))}
     </div>`;
   const output = `
+    <button type="button" id="export" class="button primary export-button">${icon("download")}<span></span></button>
+    <div class="choice-export-summary" id="choice-export-summary"></div>
     ${menu("画幅与分辨率", "resolution", Object.entries(CHOICE_SIZES).map(([key, size], index) =>
       [key, `${["竖屏", "竖屏", "横屏", "横屏", "方形"][index]} · ${size.join(" × ")}`]))}
     ${menu("帧率", "fps", [24, 25, 30, 50, 60].map((fps) => [fps, `${fps} fps`]))}
@@ -4064,23 +4066,38 @@ function setupChoiceEditor(api) {
     <div id="choice-codec-fields">${menu("WebM 编码", "codec", [["vp9", "VP9"], ["vp8", "VP8"]])}</div>
     <div id="choice-alpha-fields">${check("透明背景", "alpha")}</div>
     <div id="choice-background-fields">${color("背景颜色", "background")}</div>
-    <p id="choice-format-note" class="choice-note"></p>
-    <div class="choice-export-summary" id="choice-export-summary"></div>
-    <button type="button" id="export" class="button primary export-button">${icon("download")}<span></span></button>`;
+    <p id="choice-format-note" class="choice-note"></p>`;
 
   mountTool("choices",
     `<div class="choice-tabs" role="tablist" aria-label="选项动画设置">${TABS.map(([key, label]) =>
       `<button type="button" role="tab" id="choice-tab-${key}" aria-controls="choice-panel-${key}" data-choice-tab="${key}">${label}</button>`).join("")}</div>
-    ${[content, appearance, animation, output].map((html, index) => {
+    ${[content, appearance, animation].map((html, index) => {
       const key = TABS[index][0];
       return `<section id="choice-panel-${key}" class="choice-tab-panel" role="tabpanel" aria-labelledby="choice-tab-${key}">${html}</section>`;
     }).join("")}`,
     `<div class="choice-preview-toolbar">
+      <button type="button" id="choice-tools-jump" class="button secondary" aria-controls="choice-tools">预设与导出</button>
       <label class="choice-check"><input id="choice-loop" type="checkbox">循环</label>
       <label><span>衬底</span>${select("choice-preview-bg", [["checker", "棋盘格"], ["dark", "深色"], ["light", "浅色"]], "checker")}</label>
-    </div>${canvasPreview(720, 1280, "", true)}`);
+    </div>${canvasPreview(720, 1280, "", true)}`,
+    `<aside class="choice-tools settings-panel" id="choice-tools" aria-labelledby="choice-tools-heading">
+      <h2 class="panel-heading" id="choice-tools-heading" tabindex="-1">预设与导出</h2>
+      <div class="choice-tools-body">
+        ${heading("底板预设")}
+        <div class="choice-presets">${Object.entries(CHOICE_PRESETS).map(([key, preset]) => `
+          <button type="button" data-choice-preset="${key}" class="choice-preset" aria-pressed="false">
+            <canvas width="264" height="116" aria-hidden="true"></canvas><span>${preset.label}</span>
+          </button>`).join("")}</div>
+        <section class="choice-export-fields" aria-labelledby="choice-export-heading">
+          <h3 class="choice-section-heading" id="choice-export-heading">导出设置</h3>
+          ${output}
+        </section>
+      </div>
+    </aside>`);
 
-  const settings = $("#settings");
+  const editor = $(".editor-layout");
+  const settings = $("#settings", editor);
+  const tools = $("#choice-tools", editor);
   const canvas = $("#canvas");
   const ctx = canvas.getContext("2d");
   const stage = $(".preview-surface");
@@ -4122,7 +4139,7 @@ function setupChoiceEditor(api) {
   }
 
   function syncFields() {
-    for (const control of $$("[data-choice-key]", settings)) {
+    for (const control of $$("[data-choice-key]", editor)) {
       const value = project[control.dataset.choiceKey];
       if (control.type === "checkbox") control.checked = value;
       else if (control.value !== String(value)) control.value = value;
@@ -4136,7 +4153,7 @@ function setupChoiceEditor(api) {
       button.textContent = selected ? "最终选择" : "设为最终";
       button.setAttribute("aria-pressed", String(selected));
     });
-    $$("[data-choice-preset]", settings).forEach((button) => {
+    $$("[data-choice-preset]", tools).forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.choicePreset === project.preset));
     });
     $("#choice-question-fields").hidden = !project.showQuestion;
@@ -4217,10 +4234,10 @@ function setupChoiceEditor(api) {
     onPause: stopSound,
   });
 
-  for (const button of $$("[data-choice-preset]", settings)) {
+  for (const button of $$("[data-choice-preset]", tools)) {
     const sample = {
       ...structuredClone(CHOICE_DEFAULTS), ...choicePreset(button.dataset.choicePreset),
-      showQuestion: false, letters: false, options: [{ text: "Aa 选项" }],
+      showQuestion: false, letters: false, options: [{ text: "Aa" }],
       final: 0, width: 82, height: 340, size: 152, alignment: "center", format: "png",
       radius: CHOICE_PRESETS[button.dataset.choicePreset].radius * 2.8,
       stroke: CHOICE_PRESETS[button.dataset.choicePreset].stroke * 2.1,
@@ -4252,6 +4269,17 @@ function setupChoiceEditor(api) {
     update();
   };
   on(settings, "input", changeSetting);
+  on(tools, "input", changeSetting);
+  on(tools, "click", (event) => {
+    const preset = event.target.closest("[data-choice-preset]")?.dataset.choicePreset;
+    if (!preset) return;
+    Object.assign(project, choicePreset(preset), { preset });
+    update();
+  });
+  on($("#choice-tools-jump"), "click", () => {
+    $("#choice-tools-heading").focus({ preventScroll: true });
+    tools.scrollIntoView({ block: "start" });
+  });
   on($("#choice-preview-bg"), "input", () => { stage.dataset.backdrop = $("#choice-preview-bg").value; });
 
   on($(".choice-tabs", settings), "keydown", (event) => {
@@ -4273,12 +4301,6 @@ function setupChoiceEditor(api) {
     if (!button) return;
     if (button.dataset.choiceTab) {
       selectTab(button.dataset.choiceTab);
-      return;
-    }
-    const preset = button.dataset.choicePreset;
-    if (preset) {
-      Object.assign(project, choicePreset(preset), { preset });
-      update();
       return;
     }
     const row = button.closest("[data-choice-index]");
@@ -10826,7 +10848,7 @@ function createAnimationTimeline({ duration, draw, segments, loop = () => false,
   return { pause, refresh, render, play, seek, getCurrentTime: () => current };
 }
 
-function mountTool(id, settings, preview) {
+function mountTool(id, settings, preview, sidebar = "") {
   $("#workspace").classList.toggle("chat-workspace", id === "chat");
   $("#workspace").classList.toggle("choice-workspace", id === "choices");
   $("#workspace").classList.toggle("mix-workspace", id === "mix");
@@ -10835,7 +10857,7 @@ function mountTool(id, settings, preview) {
     id === "smart" ? "可选 AI 分析" : "浏览器处理";
   const tool = tools.find((t) => t.id === id);
   $("#workspace").innerHTML =
-    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><span class="workspace-badge">${tool.format}</span></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section></div>`;
+    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><span class="workspace-badge">${tool.format}</span></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
   $("#breadcrumb-current").textContent = tool.name;
   $$(".upload-box").forEach((box) => {
     const fileInput = $("input", box);

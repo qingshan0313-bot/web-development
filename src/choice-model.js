@@ -1,6 +1,12 @@
 export const CHOICE_LIMIT = 8;
 
 export const CHOICE_PRESETS = {
+  softOutline: {
+    label: "轻透线框", finish: "flat", shape: "rounded",
+    fill: "#6e8aa4", border: "#59738e", text: "#223a53",
+    active: "#327ba5", activeText: "#123a55", opacity: 14, activeOpacity: 25,
+    stroke: 2, radius: 14, shadow: 0,
+  },
   frame: { label: "瓷白 · Frame", finish: "sheen", shape: "rounded", fill: "#ffffff", border: "#d4dfe9", text: "#35506c", active: "#285cda", activeText: "#ffffff", opacity: 100, stroke: 1, radius: 16 },
   ink: { label: "午夜蓝", finish: "sheen", shape: "rounded", fill: "#172439", border: "#40516b", text: "#f4f7fb", active: "#365fba", activeText: "#ffffff", opacity: 95, stroke: 2, radius: 18 },
   outline: { label: "细白描边", finish: "flat", shape: "rounded", fill: "#ffffff", border: "#ffffff", text: "#ffffff", active: "#ffffff", activeText: "#163053", opacity: 0, stroke: 3, radius: 12 },
@@ -34,7 +40,7 @@ export const CHOICE_FONTS = {
 
 export function choicePreset(key) {
   const { label, ...style } = CHOICE_PRESETS[key];
-  return { ...style, hoverColor: style.active };
+  return { activeOpacity: 100, ...style, hoverColor: style.active };
 }
 
 export const CHOICE_DEFAULTS = {
@@ -49,7 +55,6 @@ export const CHOICE_DEFAULTS = {
   final: 1,
   preset: "frame",
   ...choicePreset("frame"),
-  activeOpacity: 100,
   columns: 1,
   width: 82,
   height: 98,

@@ -9,7 +9,7 @@ import { VIDEO_FORMATS, exportCanvasVideo, videoFilename } from "./video-export.
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-const TABS = [["content", "内容"], ["appearance", "外观"], ["animation", "动画"], ["export", "导出"]];
+const TABS = [["content", "内容"], ["appearance", "外观"], ["animation", "动画"]];
 const COLORS = [["fill", "底板"], ["border", "描边"], ["text", "文字"], ["active", "选中底色"], ["activeText", "选中文字"]];
 const OPTION_LIMIT = 160;
 const frameCount = (schedule, fps) => Math.ceil(schedule.duration * fps - 1e-7);
@@ -44,11 +44,6 @@ export function setupChoiceEditor(api) {
       <p id="choice-paste-status" class="choice-feedback" role="status"></p>
     </details>`;
   const appearance = `
-    ${heading("底板预设")}
-    <div class="choice-presets">${Object.entries(CHOICE_PRESETS).map(([key, preset]) => `
-      <button type="button" data-choice-preset="${key}" class="choice-preset" aria-pressed="false">
-        <canvas width="264" height="100" aria-hidden="true"></canvas><span>${preset.label}</span>
-      </button>`).join("")}</div>
     ${heading("底板与排版")}
     ${pair(menu("形状", "shape", [["rounded", "圆角矩形"], ["pill", "胶囊"], ["ticket", "票券切口"], ["bevel", "四角切边"]]),
       menu("表面", "finish", [["flat", "纯色"], ["sheen", "微光渐变"], ["glass", "玻璃亮面"], ["neon", "发光描边"]]))}
@@ -87,6 +82,8 @@ export function setupChoiceEditor(api) {
       ${pair(check("确认音", "click"), slider("确认音量", "clickVolume", 0, 100, "%"))}
     </div>`;
   const output = `
+    <button type="button" id="export" class="button primary export-button">${icon("download")}<span></span></button>
+    <div class="choice-export-summary" id="choice-export-summary"></div>
     ${menu("画幅与分辨率", "resolution", Object.entries(CHOICE_SIZES).map(([key, size], index) =>
       [key, `${["竖屏", "竖屏", "横屏", "横屏", "方形"][index]} · ${size.join(" × ")}`]))}
     ${menu("帧率", "fps", [24, 25, 30, 50, 60].map((fps) => [fps, `${fps} fps`]))}
@@ -94,23 +91,38 @@ export function setupChoiceEditor(api) {
     <div id="choice-codec-fields">${menu("WebM 编码", "codec", [["vp9", "VP9"], ["vp8", "VP8"]])}</div>
     <div id="choice-alpha-fields">${check("透明背景", "alpha")}</div>
     <div id="choice-background-fields">${color("背景颜色", "background")}</div>
-    <p id="choice-format-note" class="choice-note"></p>
-    <div class="choice-export-summary" id="choice-export-summary"></div>
-    <button type="button" id="export" class="button primary export-button">${icon("download")}<span></span></button>`;
+    <p id="choice-format-note" class="choice-note"></p>`;
 
   mountTool("choices",
     `<div class="choice-tabs" role="tablist" aria-label="选项动画设置">${TABS.map(([key, label]) =>
       `<button type="button" role="tab" id="choice-tab-${key}" aria-controls="choice-panel-${key}" data-choice-tab="${key}">${label}</button>`).join("")}</div>
-    ${[content, appearance, animation, output].map((html, index) => {
+    ${[content, appearance, animation].map((html, index) => {
       const key = TABS[index][0];
       return `<section id="choice-panel-${key}" class="choice-tab-panel" role="tabpanel" aria-labelledby="choice-tab-${key}">${html}</section>`;
     }).join("")}`,
     `<div class="choice-preview-toolbar">
+      <button type="button" id="choice-tools-jump" class="button secondary" aria-controls="choice-tools">预设与导出</button>
       <label class="choice-check"><input id="choice-loop" type="checkbox">循环</label>
       <label><span>衬底</span>${select("choice-preview-bg", [["checker", "棋盘格"], ["dark", "深色"], ["light", "浅色"]], "checker")}</label>
-    </div>${canvasPreview(720, 1280, "", true)}`);
+    </div>${canvasPreview(720, 1280, "", true)}`,
+    `<aside class="choice-tools settings-panel" id="choice-tools" aria-labelledby="choice-tools-heading">
+      <h2 class="panel-heading" id="choice-tools-heading" tabindex="-1">预设与导出</h2>
+      <div class="choice-tools-body">
+        ${heading("底板预设")}
+        <div class="choice-presets">${Object.entries(CHOICE_PRESETS).map(([key, preset]) => `
+          <button type="button" data-choice-preset="${key}" class="choice-preset" aria-pressed="false">
+            <canvas width="264" height="116" aria-hidden="true"></canvas><span>${preset.label}</span>
+          </button>`).join("")}</div>
+        <section class="choice-export-fields" aria-labelledby="choice-export-heading">
+          <h3 class="choice-section-heading" id="choice-export-heading">导出设置</h3>
+          ${output}
+        </section>
+      </div>
+    </aside>`);
 
-  const settings = $("#settings");
+  const editor = $(".editor-layout");
+  const settings = $("#settings", editor);
+  const tools = $("#choice-tools", editor);
   const canvas = $("#canvas");
   const ctx = canvas.getContext("2d");
   const stage = $(".preview-surface");
@@ -152,7 +164,7 @@ export function setupChoiceEditor(api) {
   }
 
   function syncFields() {
-    for (const control of $$("[data-choice-key]", settings)) {
+    for (const control of $$("[data-choice-key]", editor)) {
       const value = project[control.dataset.choiceKey];
       if (control.type === "checkbox") control.checked = value;
       else if (control.value !== String(value)) control.value = value;
@@ -166,7 +178,7 @@ export function setupChoiceEditor(api) {
       button.textContent = selected ? "最终选择" : "设为最终";
       button.setAttribute("aria-pressed", String(selected));
     });
-    $$("[data-choice-preset]", settings).forEach((button) => {
+    $$("[data-choice-preset]", tools).forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.choicePreset === project.preset));
     });
     $("#choice-question-fields").hidden = !project.showQuestion;
@@ -247,10 +259,10 @@ export function setupChoiceEditor(api) {
     onPause: stopSound,
   });
 
-  for (const button of $$("[data-choice-preset]", settings)) {
+  for (const button of $$("[data-choice-preset]", tools)) {
     const sample = {
       ...structuredClone(CHOICE_DEFAULTS), ...choicePreset(button.dataset.choicePreset),
-      showQuestion: false, letters: false, options: [{ text: "Aa 选项" }],
+      showQuestion: false, letters: false, options: [{ text: "Aa" }],
       final: 0, width: 82, height: 340, size: 152, alignment: "center", format: "png",
       radius: CHOICE_PRESETS[button.dataset.choicePreset].radius * 2.8,
       stroke: CHOICE_PRESETS[button.dataset.choicePreset].stroke * 2.1,
@@ -282,6 +294,17 @@ export function setupChoiceEditor(api) {
     update();
   };
   on(settings, "input", changeSetting);
+  on(tools, "input", changeSetting);
+  on(tools, "click", (event) => {
+    const preset = event.target.closest("[data-choice-preset]")?.dataset.choicePreset;
+    if (!preset) return;
+    Object.assign(project, choicePreset(preset), { preset });
+    update();
+  });
+  on($("#choice-tools-jump"), "click", () => {
+    $("#choice-tools-heading").focus({ preventScroll: true });
+    tools.scrollIntoView({ block: "start" });
+  });
   on($("#choice-preview-bg"), "input", () => { stage.dataset.backdrop = $("#choice-preview-bg").value; });
 
   on($(".choice-tabs", settings), "keydown", (event) => {
@@ -303,12 +326,6 @@ export function setupChoiceEditor(api) {
     if (!button) return;
     if (button.dataset.choiceTab) {
       selectTab(button.dataset.choiceTab);
-      return;
-    }
-    const preset = button.dataset.choicePreset;
-    if (preset) {
-      Object.assign(project, choicePreset(preset), { preset });
-      update();
       return;
     }
     const row = button.closest("[data-choice-index]");
