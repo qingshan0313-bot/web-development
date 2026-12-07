@@ -857,12 +857,12 @@ function abortError() {
 function checkAbort(signal) {
   if (signal?.aborted) throw abortError();
 }
-function mediaLibrary() {
+function mediaLibrary(format = "mp4") {
   if (!globalThis.Mediabunny)
     throw new Error("视频编码组件未加载，请保留完整工具目录并刷新页面。");
   if (typeof VideoEncoder === "undefined")
     throw new Error(
-      "当前浏览器不支持 H.264 导出，请使用新版 Chrome / Edge 打开本地页面或 HTTPS 网站，或选择 WebM。",
+      `当前浏览器不支持 ${format === "webm" ? "WebM" : "H.264"} 硬件或软件编码，请使用新版 Chrome / Edge 打开本地页面或 HTTPS 网站。`,
     );
   return globalThis.Mediabunny;
 }
@@ -897,7 +897,7 @@ async function requireH264(
     );
 }
 
-/** Deterministic fixed-frame H.264 rendering; WebM retains native real-time recording. */
+/** Fixed-frame H.264 and explicit VP8/VP9; legacy WebM callers use real-time recording. */
 async function exportCanvasVideo(
   canvas,
   draw,
@@ -907,6 +907,9 @@ async function exportCanvasVideo(
     fps = 30,
     videoBitsPerSecond = 6000000,
     audioBlob,
+    audioBuffer,
+    webmCodec,
+    alpha = false,
     onProgress,
     signal,
   } = {},
@@ -936,7 +939,7 @@ async function exportCanvasVideo(
       signal,
       onProgress,
     });
-  if (format === "webm")
+  if (format === "webm" && !webmCodec)
     return recordCanvas(canvas, draw, {
       duration,
       fps,
@@ -950,22 +953,43 @@ async function exportCanvasVideo(
     canvas.width % 2 ||
     canvas.height % 2
   )
-    throw new Error("H.264 视频的画布宽高必须是正偶数。");
-  const library = mediaLibrary();
-  onProgress?.(0, "正在准备 H.264 编码器");
-  await requireH264(
-    library,
-    { width: canvas.width, height: canvas.height, fps, videoBitsPerSecond },
-    signal,
-  );
-  const output = createOutput(library);
+    throw new Error("视频画布的宽高必须是正偶数。");
+  const library = mediaLibrary(format);
+  const webm = format === "webm";
+  const codec = webm ? webmCodec : "avc";
+  if (webm && !["vp8", "vp9"].includes(codec)) throw new Error("请选择 VP8 或 VP9 编码。");
+  const quality = new library.Quality({ bitrate: videoBitsPerSecond });
+  onProgress?.(0, `正在准备 ${webm ? codec.toUpperCase() : "H.264"} 编码器`);
+  if (webm) {
+    if (!(await library.canEncodeVideo(codec, {
+      width: canvas.width, height: canvas.height, frameRate: fps, quality,
+    }))) throw new Error(`当前浏览器无法编码所选尺寸的 ${codec.toUpperCase()} 视频。请切换编码或降低分辨率。`);
+  } else {
+    await requireH264(
+      library,
+      { width: canvas.width, height: canvas.height, fps, videoBitsPerSecond },
+      signal,
+    );
+  }
+  const output = webm
+    ? new library.Output({ format: new library.WebMOutputFormat(), target: new library.BufferTarget() })
+    : createOutput(library);
   const source = new library.CanvasSource(canvas, {
-    codec: "avc",
-    quality: new library.Quality({ bitrate: videoBitsPerSecond }),
-    alpha: "discard",
+    codec, quality,
+    alpha: webm && alpha ? "keep" : "discard",
     keyFrameInterval: 2,
   });
   output.addVideoTrack(source, { frameRate: fps });
+  let audio;
+  if (audioBuffer) {
+    const audioCodec = webm ? "opus" : "aac";
+    const bitrate = 96000;
+    if (!(await library.canEncodeAudio(audioCodec, {
+      numberOfChannels: audioBuffer.numberOfChannels, sampleRate: audioBuffer.sampleRate, bitrate,
+    }))) throw new Error(`当前浏览器不支持 ${audioCodec.toUpperCase()} 音效编码。可切换视频格式或关闭音效。`);
+    audio = new library.AudioBufferSource({ codec: audioCodec, bitrate });
+    output.addAudioTrack(audio);
+  }
   const cancel = () => {
     void output.cancel().catch(() => {});
   };
@@ -973,6 +997,10 @@ async function exportCanvasVideo(
   try {
     checkAbort(signal);
     await output.start();
+    if (audio) {
+      await audio.add(audioBuffer);
+      audio.close();
+    }
     for (let index = 0; index < frameCount; index++) {
       checkAbort(signal);
       draw(index / fps);
@@ -3459,6 +3487,902 @@ function setupChatEditor(api) {
 }
 
 return { setupChatEditor };
+})();
+const choice_modelModule = (() => {
+const CHOICE_LIMIT = 8;
+
+const CHOICE_PRESETS = {
+  frame: { label: "瓷白 · Frame", finish: "sheen", shape: "rounded", fill: "#ffffff", border: "#d4dfe9", text: "#35506c", active: "#285cda", activeText: "#ffffff", opacity: 100, stroke: 1, radius: 16 },
+  ink: { label: "午夜蓝", finish: "sheen", shape: "rounded", fill: "#172439", border: "#40516b", text: "#f4f7fb", active: "#365fba", activeText: "#ffffff", opacity: 95, stroke: 2, radius: 18 },
+  outline: { label: "细白描边", finish: "flat", shape: "rounded", fill: "#ffffff", border: "#ffffff", text: "#ffffff", active: "#ffffff", activeText: "#163053", opacity: 0, stroke: 3, radius: 12 },
+  mint: { label: "海盐薄荷", finish: "glass", shape: "pill", fill: "#bcefe2", border: "#5cbaaa", text: "#113e3b", active: "#14786e", activeText: "#ffffff", opacity: 87, stroke: 2, radius: 22 },
+  ticket: { label: "琥珀票券", finish: "sheen", shape: "ticket", fill: "#ffefd4", border: "#d89853", text: "#624125", active: "#9d4b27", activeText: "#ffffff", opacity: 100, stroke: 2, radius: 12 },
+  bevel: { label: "钛灰切角", finish: "sheen", shape: "bevel", fill: "#465875", border: "#adc8ef", text: "#f2f6ff", active: "#1a45aa", activeText: "#ffffff", opacity: 96, stroke: 2, radius: 18 },
+  frosted: { label: "薄雾玻璃", finish: "glass", shape: "rounded", fill: "#c3e1ff", border: "#f2f8ff", text: "#132e54", active: "#254b9b", activeText: "#ffffff", opacity: 64, stroke: 2, radius: 24 },
+  neon: { label: "蓝紫微光", finish: "neon", shape: "pill", fill: "#171a3c", border: "#87dcff", text: "#e6f8ff", active: "#6340ae", activeText: "#ffffff", opacity: 83, stroke: 3, radius: 22 },
+};
+
+const CHOICE_MODES = [
+  ["reveal", "定时揭晓", "等待指定时间，直接亮起最终选项。"],
+  ["cursor", "光标点选", "光标依次移到选项上，最后点选并显示点击波纹。"],
+  ["scale", "交替缩放", "轮到的选项会放大，最终选项回弹一次。"],
+  ["highlight", "无光标高亮", "高亮在选项间来回切换并逐渐放慢，最后落在最终选项。"],
+];
+
+const CHOICE_SIZES = {
+  portrait: [720, 1280],
+  portraitHD: [1080, 1920],
+  landscape: [1280, 720],
+  landscapeHD: [1920, 1080],
+  square: [1080, 1080],
+};
+
+const CHOICE_FONTS = {
+  sans: '"Inter", "PingFang SC", "Microsoft YaHei", sans-serif',
+  serif: '"Noto Serif CJK SC", "Songti SC", SimSun, Georgia, serif',
+  mono: '"SFMono-Regular", Consolas, "PingFang SC", monospace',
+};
+
+function choicePreset(key) {
+  const { label, ...style } = CHOICE_PRESETS[key];
+  return { ...style, hoverColor: style.active };
+}
+
+const CHOICE_DEFAULTS = {
+  showQuestion: true,
+  question: "今天，想去哪里？",
+  options: [
+    { text: "去山野，听风" },
+    { text: "去海边，放空" },
+    { text: "留在家，看一场电影" },
+  ],
+  first: 0,
+  final: 1,
+  preset: "frame",
+  ...choicePreset("frame"),
+  activeOpacity: 100,
+  columns: 1,
+  width: 82,
+  height: 98,
+  gap: 22,
+  x: 50,
+  y: 50,
+  alignment: "left",
+  letters: true,
+  font: "sans",
+  size: 28,
+  weight: 500,
+  questionSize: 40,
+  questionColor: "#253955",
+  shadow: 0,
+  mode: "reveal",
+  delay: 2,
+  hold: 2,
+  passes: 2,
+  interval: 0.45,
+  movement: 0.24,
+  cursorStyle: "arrow",
+  cursorColor: "#ffffff",
+  cursorSize: 100,
+  ripple: true,
+  scale: 8,
+  lock: false,
+  target: 6.5,
+  audio: false,
+  hover: true,
+  hoverVolume: 40,
+  click: true,
+  clickVolume: 65,
+  resolution: "portrait",
+  fps: 30,
+  format: "mp4",
+  alpha: true,
+  background: "#e5ecf5",
+  codec: "vp9",
+};
+
+function choiceHasAlpha(project) {
+  return project.format !== "mp4" && project.alpha;
+}
+
+function buildChoiceSchedule(project) {
+  const { first, final, mode, delay, hold } = project;
+  const steps = [];
+  let time = delay;
+  if (mode !== "reveal") {
+    const order = [first];
+    let index = first;
+    let direction = index === project.options.length - 1 ? -1 : 1;
+    for (let pass = 0; pass < project.passes; pass++) {
+      const end = direction > 0 ? project.options.length - 1 : 0;
+      while (index !== end) {
+        index += direction;
+        order.push(index);
+      }
+      direction *= -1;
+    }
+    if (order.at(-1) === final) order.pop();
+    order.forEach((option, index) => {
+      const progress = index / Math.max(1, order.length - 1);
+      const travel = mode === "cursor" ? project.movement : 0;
+      const dwell = project.interval * (mode === "highlight" ? 0.6 + 0.8 * progress : 1);
+      steps.push({ option, start: time, arrival: time + travel, end: time + travel + dwell });
+      time += travel + dwell;
+    });
+    if (mode === "cursor") {
+      steps.push({ option: final, start: time, arrival: time + project.movement, end: time + project.movement });
+      time += project.movement;
+    }
+  }
+  const rate = project.lock ? project.target / (time + hold) : 1;
+  const chosenAt = time * rate;
+  const duration = project.lock ? project.target : time + hold;
+  const spans = [delay * rate, chosenAt - delay * rate, duration - chosenAt];
+  const segments = ["等待", "切换选项", "最终选择"]
+    .map((label, index) => ({ label, length: spans[index] }))
+    .filter(({ length }) => length > 1e-7);
+  return {
+    steps,
+    rate,
+    chosenAt,
+    duration,
+    segments,
+    sounds: [
+      ...steps.filter(({ arrival }) => arrival < time).map(({ arrival }) => ({ at: arrival * rate, type: "hover" })),
+      { at: chosenAt, type: "click" },
+    ],
+  };
+}
+
+function getChoiceFrame(project, schedule, seconds) {
+  const time = seconds / schedule.rate;
+  const index = schedule.steps.findIndex(({ start, end }) => time >= start && time < end);
+  const step = schedule.steps[index];
+  const selected = seconds >= schedule.chosenAt;
+  const hover = step && time >= step.arrival ? step.option : -1;
+  const from = index > 0 ? schedule.steps[index - 1].option : -1;
+  const progress = step && step.arrival > step.start
+    ? Math.min(1, (time - step.start) / (step.arrival - step.start))
+    : 1;
+  const since = seconds - schedule.chosenAt;
+  const bounce = selected && project.mode !== "reveal"
+    ? Math.sin(Math.PI * Math.min(1, since / 0.32))
+    : 0;
+  const hoverPulse = hover >= 0
+    ? Math.min(1, (time - step.arrival) / Math.min(0.12, (step.end - step.arrival) / 2),
+      (step.end - time) / Math.min(0.12, (step.end - step.arrival) / 2))
+    : 0;
+  return { selected, hover, hoverPulse, bounce, from, to: step?.option ?? project.final, progress, since };
+}
+
+return { CHOICE_LIMIT, CHOICE_PRESETS, CHOICE_MODES, CHOICE_SIZES, CHOICE_FONTS, choicePreset, CHOICE_DEFAULTS, choiceHasAlpha, buildChoiceSchedule, getChoiceFrame };
+})();
+const choice_rendererModule = (() => {
+const { CHOICE_FONTS, choiceHasAlpha, getChoiceFrame } = choice_modelModule;
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+function textLines(ctx, text, width) {
+  const lines = [];
+  let line = "";
+  for (const token of text.match(/\s+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[^\s\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu) || []) {
+    if (line && ctx.measureText(line + token).width > width) {
+      lines.push(line.trimEnd());
+      line = "";
+    }
+    if (!line && !token.trim()) continue;
+    for (const character of token) {
+      if (line && ctx.measureText(line + character).width > width) {
+        lines.push(line.trimEnd());
+        line = "";
+      }
+      line += character;
+    }
+  }
+  if (line) lines.push(line.trimEnd());
+  return lines;
+}
+
+function fitText(ctx, text, width, height, requestedSize, weight, family) {
+  let size = Math.max(8, Math.min(requestedSize, Math.floor(height / 1.27)));
+  let lines, font, lineHeight;
+  do {
+    font = `${weight} ${size}px ${family}`;
+    ctx.font = font;
+    lines = textLines(ctx, text, width);
+    lineHeight = size * 1.27;
+    if (lines.length * lineHeight <= height || size === 8) break;
+    size--;
+  } while (true);
+  const capacity = Math.max(1, Math.floor(height / lineHeight));
+  if (lines.length > capacity) {
+    lines.length = capacity;
+    const tail = Array.from(lines[capacity - 1]);
+    while (tail.length && ctx.measureText(tail.join("") + "…").width > width) tail.pop();
+    lines[capacity - 1] = tail.join("") + "…";
+  }
+  return { lines, font, lineHeight };
+}
+
+function measureChoices(ctx, project) {
+  const { width, height } = ctx.canvas;
+  const unit = Math.min(width, height) / 720;
+  const question = project.showQuestion ? project.question.trim() : "";
+  const questionHeight = question ? Math.min(height * 0.22, project.questionSize * unit * 2.65) : 0;
+  const questionGap = question ? 24 * unit : 0;
+  const horizontalMargin = 16 * unit;
+  const verticalMargin = 26 * unit;
+  const scaleRoom = project.mode === "scale" ? project.scale / 100 : project.mode === "reveal" ? 0 : 0.06;
+  const count = project.options.length;
+  const columns = Math.min(project.columns, count);
+  const rows = Math.ceil(count / columns);
+  const maxWidth = width - 2 * horizontalMargin;
+  const groupWidth = Math.min(maxWidth, width * project.width / 100);
+  const requestedHeight = project.height * unit;
+  const requestedGap = project.gap * unit;
+  const available = height - 2 * verticalMargin - questionHeight - questionGap;
+  const fit = Math.min(1, available / (requestedHeight * (rows + scaleRoom) + requestedGap * (rows - 1)));
+  const cardHeight = requestedHeight * fit;
+  const gap = requestedGap * fit;
+  const horizontalGap = columns === 1 ? 0 : Math.min(gap, groupWidth * 0.18);
+  const cardWidth = (groupWidth - horizontalGap) / (columns + scaleRoom);
+  const contentWidth = (cardWidth * (columns + scaleRoom) + horizontalGap) / 2;
+  const widthEdge = horizontalMargin + contentWidth;
+  const centerX = clamp(width * project.x / 100, widthEdge, width - widthEdge);
+  const groupHeight = questionHeight + questionGap + rows * cardHeight + (rows - 1) * gap;
+  const topEdge = verticalMargin + cardHeight * scaleRoom / 2;
+  const groupTop = clamp(height * project.y / 100 - groupHeight / 2, topEdge, height - topEdge - groupHeight);
+  const padding = Math.min(cardWidth * 0.09, 25 * unit);
+  const letterWidth = project.letters ? Math.min(cardWidth * 0.18, 44 * unit) : 0;
+  const family = CHOICE_FONTS[project.font];
+  const textWidth = cardWidth - 2 * padding - letterWidth * (project.alignment === "center" ? 2 : 1);
+  return {
+    unit, groupTop, questionHeight, centerX, cardWidth, cardHeight, padding, letterWidth,
+    heading: fitText(ctx, question, Math.min(groupWidth, 2 * (Math.min(centerX, width - centerX) - horizontalMargin)),
+      questionHeight || 1, project.questionSize * unit, 700, family),
+    cards: project.options.map((option, index) => ({
+      x: centerX + (columns === 2 && !(count % 2 && index === count - 1)
+        ? (index % 2 ? 1 : -1) * (cardWidth + horizontalGap) / 2 : 0),
+      y: groupTop + questionHeight + questionGap + cardHeight / 2 + Math.floor(index / columns) * (cardHeight + gap),
+      style: option.colors || {},
+      text: fitText(ctx, option.text.trim(), textWidth, cardHeight * 0.78, project.size * unit, project.weight, family),
+    })),
+  };
+}
+
+function cardPath(ctx, width, height, radius, shape) {
+  const x = -width / 2, y = -height / 2;
+  let r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  if (shape === "bevel") {
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(-x - r, y);
+    ctx.lineTo(-x, y + r);
+    ctx.lineTo(-x, -y - r);
+    ctx.lineTo(-x - r, -y);
+    ctx.lineTo(x + r, -y);
+    ctx.lineTo(x, -y - r);
+    ctx.lineTo(x, y + r);
+    ctx.closePath();
+  } else if (shape === "ticket") {
+    const notch = Math.min(height * 0.17, width * 0.1);
+    r = Math.min(r, height / 2 - notch);
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(-x, y, -x, 0, r);
+    ctx.lineTo(-x, -notch);
+    ctx.arc(-x, 0, notch, -Math.PI / 2, Math.PI / 2, true);
+    ctx.arcTo(-x, -y, 0, -y, r);
+    ctx.arcTo(x, -y, x, 0, r);
+    ctx.lineTo(x, notch);
+    ctx.arc(x, 0, notch, Math.PI / 2, -Math.PI / 2, true);
+    ctx.arcTo(x, y, 0, y, r);
+    ctx.closePath();
+  } else {
+    ctx.roundRect(x, y, width, height, shape === "pill" ? height / 2 : r);
+  }
+}
+
+function surfaceFill(ctx, color, height, finish) {
+  if (finish === "flat") return color;
+  const tint = finish === "glass" ? 32 : finish === "neon" ? 15 : 12;
+  const channels = color.slice(1).match(/../g).map((value) => parseInt(value, 16));
+  const mix = (target, percentage) =>
+    `rgb(${channels.map((channel) => Math.round(channel + (target - channel) * percentage / 100)).join(" ")})`;
+  const gradient = ctx.createLinearGradient(0, -height / 2, 0, height / 2);
+  gradient.addColorStop(0, mix(255, tint));
+  gradient.addColorStop(0.48, color);
+  gradient.addColorStop(1, mix(0, finish === "neon" ? 23 : 4));
+  return gradient;
+}
+
+function drawText(ctx, text, x, y, color, alignment = "center") {
+  ctx.font = text.font;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = alignment;
+  ctx.fillStyle = color;
+  text.lines.forEach((line, index) => {
+    ctx.fillText(line, x, y + (index - (text.lines.length - 1) / 2) * text.lineHeight);
+  });
+}
+
+function cursor(ctx, x, y, unit, opacity, project) {
+  ctx.save();
+  ctx.translate(x, y);
+  const scale = unit * project.cursorSize / 100;
+  ctx.scale(scale, scale);
+  ctx.globalAlpha = opacity;
+  ctx.beginPath();
+  if (project.cursorStyle === "dot") {
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+  } else {
+    ctx.moveTo(0, 0);
+    ctx.lineTo(2, 36);
+    ctx.lineTo(10, 28);
+    ctx.lineTo(17, 40);
+    ctx.lineTo(23, 36);
+    ctx.lineTo(16, 25);
+    ctx.lineTo(28, 24);
+    ctx.closePath();
+  }
+  ctx.fillStyle = project.cursorColor;
+  ctx.strokeStyle = "#122041";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 2;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function renderChoices(ctx, project, schedule, layout, seconds) {
+  const { width, height } = ctx.canvas;
+  ctx.clearRect(0, 0, width, height);
+  if (!choiceHasAlpha(project)) {
+    ctx.fillStyle = project.background;
+    ctx.fillRect(0, 0, width, height);
+  }
+  const frame = getChoiceFrame(project, schedule, seconds);
+  const { centerX, cardWidth, cardHeight, unit, padding, letterWidth, cards } = layout;
+  drawText(ctx, layout.heading, centerX, layout.groupTop + layout.questionHeight / 2, project.questionColor);
+
+  cards.forEach((card, index) => {
+    const chosen = frame.selected && index === project.final;
+    const hovering = !frame.selected && frame.hover === index;
+    const emphasis = chosen ? 1 : hovering ? (project.mode === "highlight" ? 0.52 : 0.33) * frame.hoverPulse : 0;
+    const bounceSize = project.mode === "scale" ? Math.min(project.scale, 6) : 6;
+    const scale = 1 + (chosen ? frame.bounce * bounceSize :
+      hovering && project.mode === "scale" ? project.scale * frame.hoverPulse : 0) / 100;
+    const { fill = project.fill, border = project.border, text = project.text, active = project.active, activeText = project.activeText } = card.style;
+
+    ctx.save();
+    const highlight = chosen ? active : project.hoverColor;
+    ctx.translate(card.x, card.y);
+    ctx.scale(scale, scale);
+    cardPath(ctx, cardWidth, cardHeight, project.radius * unit, project.shape);
+    ctx.shadowColor = "#10193270";
+    ctx.shadowBlur = project.shadow * unit;
+    ctx.shadowOffsetY = project.shadow * unit * 0.38;
+    ctx.globalAlpha = project.opacity / 100 * (1 - emphasis);
+    ctx.fillStyle = surfaceFill(ctx, fill, cardHeight, project.finish);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.globalAlpha = project.activeOpacity / 100 * emphasis;
+    ctx.fillStyle = surfaceFill(ctx, highlight, cardHeight, project.finish);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    if (project.stroke) {
+      ctx.strokeStyle = chosen || hovering ? highlight : border;
+      ctx.lineWidth = project.stroke * unit;
+      if (project.finish === "neon") {
+        ctx.shadowColor = ctx.strokeStyle;
+        ctx.shadowBlur = 12 * unit;
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+    if (project.letters) {
+      ctx.font = `700 ${Math.min(project.size * 0.73 * unit, cardHeight * 0.42)}px ${CHOICE_FONTS[project.font]}`;
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      ctx.fillStyle = chosen ? activeText : text;
+      ctx.globalAlpha = 0.67;
+      ctx.fillText(String.fromCharCode(65 + index), -cardWidth / 2 + padding, 0);
+      ctx.globalAlpha = 1;
+    }
+    drawText(ctx, card.text, project.alignment === "center" ? 0 : -cardWidth / 2 + padding + letterWidth,
+      0, chosen ? activeText : text, project.alignment);
+    ctx.restore();
+  });
+
+  if (project.mode !== "cursor" || seconds < project.delay * schedule.rate) return;
+  const to = cards[frame.to];
+  const from = cards[frame.from] ?? { x: to.x + unit * 76, y: to.y + unit * 64 };
+  const progress = frame.selected ? 1 : 1 - (1 - frame.progress) ** 3;
+  const cursorX = Math.min(width - 32 * unit * project.cursorSize / 100,
+    from.x + (to.x - from.x) * progress + cardWidth * 0.36);
+  const cursorY = from.y + (to.y - from.y) * progress + cardHeight * 0.14;
+  if (project.ripple && frame.selected && frame.since < 0.35) {
+    const ripple = frame.since / 0.35;
+    ctx.save();
+    ctx.globalAlpha = (1 - ripple) * 0.8;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2.5 * unit;
+    ctx.beginPath();
+    ctx.arc(cursorX, cursorY, (5 + ripple * 20) * unit, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  cursor(ctx, cursorX, cursorY, unit, frame.selected ? clamp(1 - (frame.since - 0.24) / 0.24, 0, 1) : 1, project);
+}
+
+return { measureChoices, renderChoices };
+})();
+const choice_audioModule = (() => {
+function createChoiceAudio(project, schedule, duration) {
+  const enabled = schedule.sounds.filter(({ type }) =>
+    project.audio && project[type] && project[`${type}Volume`] > 0,
+  );
+  if (!enabled.length) return undefined;
+  const sampleRate = 48000;
+  const buffer = new AudioBuffer({ numberOfChannels: 1, sampleRate, length: Math.round(duration * sampleRate) });
+  const samples = buffer.getChannelData(0);
+  for (const { at, type } of enabled) {
+    const click = type === "click";
+    const length = click ? 0.14 : 0.055;
+    const volume = project[`${type}Volume`] / 100 * (click ? 0.43 : 0.29);
+    const offset = Math.round(at * sampleRate);
+    const count = Math.min(samples.length - offset, Math.floor(length * sampleRate));
+    for (let index = 0; index < count; index++) {
+      const time = index / sampleRate;
+      const envelope = Math.min(1, time / 0.003) * (1 - time / length) ** 2;
+      const tone = Math.sin(2 * Math.PI * (click ? 620 : 880) * time)
+        + (click ? 0.34 * Math.sin(2 * Math.PI * 1046 * time) : 0);
+      samples[offset + index] += tone * envelope * volume;
+    }
+  }
+  return buffer;
+}
+
+function choiceAudioWav(buffer) {
+  if (!buffer) return undefined;
+  const bytes = new ArrayBuffer(44 + buffer.length * 2);
+  const data = new DataView(bytes);
+  for (const [offset, name] of [[0, "RIFF"], [8, "WAVE"], [12, "fmt "], [36, "data"]]) {
+    [...name].forEach((character, index) => data.setUint8(offset + index, character.charCodeAt(0)));
+  }
+  data.setUint32(4, bytes.byteLength - 8, true);
+  data.setUint32(16, 16, true);
+  data.setUint16(20, 1, true);
+  data.setUint16(22, 1, true);
+  data.setUint32(24, buffer.sampleRate, true);
+  data.setUint32(28, buffer.sampleRate * 2, true);
+  data.setUint16(32, 2, true);
+  data.setUint16(34, 16, true);
+  data.setUint32(40, buffer.length * 2, true);
+  buffer.getChannelData(0).forEach((sample, index) =>
+    data.setInt16(44 + index * 2, Math.round(Math.max(-1, Math.min(1, sample)) * 32767), true),
+  );
+  return new Blob([bytes], { type: "audio/wav" });
+}
+
+return { createChoiceAudio, choiceAudioWav };
+})();
+const choice_uiModule = (() => {
+const {
+  CHOICE_DEFAULTS, CHOICE_FONTS, CHOICE_LIMIT, CHOICE_MODES, CHOICE_PRESETS,
+  CHOICE_SIZES, buildChoiceSchedule, choiceHasAlpha, choicePreset,
+} = choice_modelModule;
+const { measureChoices, renderChoices } = choice_rendererModule;
+const { createChoiceAudio, choiceAudioWav } = choice_audioModule;
+const { canvasBlob, download, zipFiles } = mediaModule;
+const { VIDEO_FORMATS, exportCanvasVideo, videoFilename } = video_exportModule;
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const TABS = [["content", "内容"], ["appearance", "外观"], ["animation", "动画"], ["export", "导出"]];
+const COLORS = [["fill", "底板"], ["border", "描边"], ["text", "文字"], ["active", "选中底色"], ["activeText", "选中文字"]];
+const OPTION_LIMIT = 160;
+const frameCount = (schedule, fps) => Math.ceil(schedule.duration * fps - 1e-7);
+
+function setupChoiceEditor(api) {
+  const { mountTool, canvasPreview, field, input, select, escapeHTML, icon,
+    createTimeline, on, addCleanup, registerUndo, runOperation } = api;
+  let project = structuredClone(CHOICE_DEFAULTS);
+  let schedule, layout, timeline, audioContext, audioSource;
+  let tab = "content";
+
+  const keyed = (key, html) => html.replace(/<(input|select)\b/, `<$1 data-choice-key="${key}"`);
+  const text = (label, key, length) => field(label, keyed(key, input(`choice-${key}`, project[key], "text", `maxlength="${length}"`)));
+  const menu = (label, key, entries) => field(label, keyed(key, select(`choice-${key}`, entries, project[key])));
+  const color = (label, key) => field(label, keyed(key, input(`choice-${key}`, project[key], "color")));
+  const check = (label, key) => `<label class="choice-check"><input type="checkbox" id="choice-${key}" data-choice-key="${key}">${label}</label>`;
+  const slider = (label, key, min, max, unit, step = 1) =>
+    `<div class="choice-slider"><label for="choice-${key}">${label}</label><output for="choice-${key}" data-choice-output="${key}" data-unit="${unit}"></output>
+    ${keyed(key, input(`choice-${key}`, project[key], "range", `min="${min}" max="${max}" step="${step}"`))}</div>`;
+  const heading = (title) => `<h3 class="choice-section-heading">${title}</h3>`;
+  const pair = (first, second) => `<div class="field-row">${first}${second}</div>`;
+  const positionMenu = (label, key) => menu(label, key, []);
+  const content = `
+    ${check("显示问题", "showQuestion")}
+    <div id="choice-question-fields">${text("问题文字", "question", 120)}</div>
+    <div class="choice-list-heading"><h3>选项</h3><span id="choice-count"></span></div>
+    <div id="choice-rows"></div>
+    <button type="button" id="choice-add" class="button secondary choice-add" data-choice-action="add">${icon("plus")}添加选项</button>
+    <details class="choice-details"><summary>批量粘贴选项</summary>
+      ${field("每行一个选项", '<textarea id="choice-paste" rows="3" placeholder="粘贴后替换当前选项"></textarea>')}
+      <button type="button" class="button secondary" data-choice-action="paste">应用到选项</button>
+      <p id="choice-paste-status" class="choice-feedback" role="status"></p>
+    </details>`;
+  const appearance = `
+    ${heading("底板预设")}
+    <div class="choice-presets">${Object.entries(CHOICE_PRESETS).map(([key, preset]) => `
+      <button type="button" data-choice-preset="${key}" class="choice-preset" aria-pressed="false">
+        <canvas width="264" height="100" aria-hidden="true"></canvas><span>${preset.label}</span>
+      </button>`).join("")}</div>
+    ${heading("底板与排版")}
+    ${pair(menu("形状", "shape", [["rounded", "圆角矩形"], ["pill", "胶囊"], ["ticket", "票券切口"], ["bevel", "四角切边"]]),
+      menu("表面", "finish", [["flat", "纯色"], ["sheen", "微光渐变"], ["glass", "玻璃亮面"], ["neon", "发光描边"]]))}
+    ${menu("选项排列", "columns", [[1, "纵向单列"], [2, "横向双列"]])}
+    ${pair(slider("选项区宽度", "width", 32, 96, "%"), slider("选项高度", "height", 44, 240, "px"))}
+    ${pair(slider("选项间距", "gap", 0, 140, "px"), slider("圆角 / 切角", "radius", 0, 64, "px"))}
+    ${pair(slider("水平位置", "x", 0, 100, "%"), slider("垂直位置", "y", 0, 100, "%"))}
+    ${pair(slider("描边宽度", "stroke", 0, 12, "px"), slider("底板阴影", "shadow", 0, 32, "px"))}
+    ${pair(slider("底板不透明度", "opacity", 0, 100, "%"), slider("选中不透明度", "activeOpacity", 0, 100, "%"))}
+    ${heading("字体与配色")}
+    ${pair(menu("字体", "font", Object.keys(CHOICE_FONTS).map((name, index) => [name, ["无衬线", "衬线", "等宽"][index]])),
+      menu("字重", "weight", [[400, "常规"], [500, "中等"], [700, "加粗"]]))}
+    ${pair(slider("选项字号", "size", 14, 84, "px"), slider("问题字号", "questionSize", 16, 84, "px"))}
+    ${pair(menu("选项对齐", "alignment", [["left", "靠左"], ["center", "居中"]]), check("显示 A / B / C", "letters"))}
+    <div class="choice-color-grid">${COLORS.map(([key, label]) => color(label, key)).join("")}${color("悬停颜色", "hoverColor")}${color("问题文字", "questionColor")}</div>`;
+  const animation = `
+    ${menu("动画模式", "mode", CHOICE_MODES.map(([key, name]) => [key, name]))}
+    <p id="choice-mode-note" class="choice-note"></p>
+    <div id="choice-motion-fields">
+      ${pair(positionMenu("首个悬停", "first"), slider("来回趟数", "passes", 1, 6, "趟"))}
+      ${pair(slider("切换间隔", "interval", 0.1, 1.5, "秒", 0.05), slider("放大幅度", "scale", 0, 22, "%"))}
+      <div id="choice-cursor-fields">
+        ${pair(menu("光标形状", "cursorStyle", [["arrow", "箭头"], ["dot", "圆点"]]), color("光标颜色", "cursorColor"))}
+        ${pair(slider("光标大小", "cursorSize", 50, 180, "%"), slider("光标移动时间", "movement", 0.08, 0.8, "秒", 0.02))}
+        ${check("显示点击波纹", "ripple")}
+      </div>
+    </div>
+    ${positionMenu("最终选择", "final")}
+    ${pair(slider("开场等待", "delay", 0, 8, "秒", 0.05), slider("结尾停留", "hold", 0.2, 8, "秒", 0.05))}
+    ${check("锁定总时长", "lock")}
+    <div id="choice-target-fields">${slider("目标时长", "target", 0.5, 30, "秒", 0.05)}</div>
+    ${heading("音效")}
+    ${check("启用音效", "audio")}
+    <div id="choice-audio-fields">
+      ${pair(check("悬停音", "hover"), slider("悬停音量", "hoverVolume", 0, 100, "%"))}
+      ${pair(check("确认音", "click"), slider("确认音量", "clickVolume", 0, 100, "%"))}
+    </div>`;
+  const output = `
+    ${menu("画幅与分辨率", "resolution", Object.entries(CHOICE_SIZES).map(([key, size], index) =>
+      [key, `${["竖屏", "竖屏", "横屏", "横屏", "方形"][index]} · ${size.join(" × ")}`]))}
+    ${menu("帧率", "fps", [24, 25, 30, 50, 60].map((fps) => [fps, `${fps} fps`]))}
+    ${menu("文件格式", "format", [...VIDEO_FORMATS, ["png", "PNG 帧序列 · ZIP"]])}
+    <div id="choice-codec-fields">${menu("WebM 编码", "codec", [["vp9", "VP9"], ["vp8", "VP8"]])}</div>
+    <div id="choice-alpha-fields">${check("透明背景", "alpha")}</div>
+    <div id="choice-background-fields">${color("背景颜色", "background")}</div>
+    <p id="choice-format-note" class="choice-note"></p>
+    <div class="choice-export-summary" id="choice-export-summary"></div>
+    <button type="button" id="export" class="button primary export-button">${icon("download")}<span></span></button>`;
+
+  mountTool("choices",
+    `<div class="choice-tabs" role="tablist" aria-label="选项动画设置">${TABS.map(([key, label]) =>
+      `<button type="button" role="tab" id="choice-tab-${key}" aria-controls="choice-panel-${key}" data-choice-tab="${key}">${label}</button>`).join("")}</div>
+    ${[content, appearance, animation, output].map((html, index) => {
+      const key = TABS[index][0];
+      return `<section id="choice-panel-${key}" class="choice-tab-panel" role="tabpanel" aria-labelledby="choice-tab-${key}">${html}</section>`;
+    }).join("")}`,
+    `<div class="choice-preview-toolbar">
+      <label class="choice-check"><input id="choice-loop" type="checkbox">循环</label>
+      <label><span>衬底</span>${select("choice-preview-bg", [["checker", "棋盘格"], ["dark", "深色"], ["light", "浅色"]], "checker")}</label>
+    </div>${canvasPreview(720, 1280, "", true)}`);
+
+  const settings = $("#settings");
+  const canvas = $("#canvas");
+  const ctx = canvas.getContext("2d");
+  const stage = $(".preview-surface");
+  const feedback = $("#choice-paste-status");
+  const exportButton = $("#export");
+
+  function selectTab(key, focus = false) {
+    tab = key;
+    TABS.forEach(([id]) => {
+      const button = $(`#choice-tab-${id}`);
+      button.tabIndex = key === id ? 0 : -1;
+      button.setAttribute("aria-selected", String(key === id));
+      $(`#choice-panel-${id}`).hidden = key !== id;
+      if (focus && key === id) button.focus();
+    });
+  }
+
+  function renderRows() {
+    $("#choice-rows").innerHTML = project.options.map((option, index) => `
+      <article class="choice-option" data-choice-index="${index}">
+        <div class="choice-option-header">
+          <label for="choice-option-${index}">选项 ${index + 1}</label>
+          <button type="button" class="choice-pick" data-choice-action="choose"></button>
+          <button type="button" class="choice-remove" data-choice-action="remove" aria-label="删除第 ${index + 1} 项" ${project.options.length === 1 ? "disabled" : ""}>${icon("trash")}</button>
+        </div>
+        <input class="text-input" id="choice-option-${index}" type="text" maxlength="${OPTION_LIMIT}" data-choice-option="text" value="${escapeHTML(option.text)}">
+        <label class="choice-check">
+          <input type="checkbox" data-choice-option="custom" ${option.colors ? "checked" : ""}>单独配色
+        </label>
+        <div class="choice-color-grid" ${option.colors ? "" : "hidden"}>
+          ${COLORS.map(([key, label]) => field(label, `<input type="color" data-choice-option="${key}" value="${option.colors?.[key] ?? project[key]}">`)).join("")}
+        </div>
+      </article>`).join("");
+    $("#choice-count").textContent = `${project.options.length} / ${CHOICE_LIMIT} 项`;
+    $("#choice-add").disabled = project.options.length === CHOICE_LIMIT;
+    const entries = project.options.map((_, index) => `<option value="${index}">选项 ${index + 1}</option>`).join("");
+    $("#choice-first").innerHTML = entries;
+    $("#choice-final").innerHTML = entries;
+  }
+
+  function syncFields() {
+    for (const control of $$("[data-choice-key]", settings)) {
+      const value = project[control.dataset.choiceKey];
+      if (control.type === "checkbox") control.checked = value;
+      else if (control.value !== String(value)) control.value = value;
+    }
+    for (const output of $$("[data-choice-output]", settings)) {
+      const value = project[output.dataset.choiceOutput];
+      output.value = `${value} ${output.dataset.unit}`;
+    }
+    $$(".choice-pick", settings).forEach((button, index) => {
+      const selected = index === project.final;
+      button.textContent = selected ? "最终选择" : "设为最终";
+      button.setAttribute("aria-pressed", String(selected));
+    });
+    $$("[data-choice-preset]", settings).forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.choicePreset === project.preset));
+    });
+    $("#choice-question-fields").hidden = !project.showQuestion;
+    $("#choice-motion-fields").hidden = project.mode === "reveal";
+    $("#choice-cursor-fields").hidden = project.mode !== "cursor";
+    $("#choice-target-fields").hidden = !project.lock;
+    $("#choice-audio-fields").hidden = !project.audio;
+    $("#choice-hover").disabled = project.mode === "reveal";
+    $("#choice-hoverVolume").disabled = project.mode === "reveal" || !project.hover;
+    $("#choice-clickVolume").disabled = !project.click;
+    $("#choice-scale").disabled = project.mode !== "scale";
+    $("#choice-mode-note").textContent = CHOICE_MODES.find(([key]) => key === project.mode)[2];
+    $("#choice-codec-fields").hidden = project.format !== "webm";
+    $("#choice-alpha-fields").hidden = project.format === "mp4";
+    $("#choice-background-fields").hidden = choiceHasAlpha(project);
+    $("#choice-format-note").textContent = {
+      mp4: "H.264 视频，使用所选背景色。",
+      mov: "ProRes 4444，适合导入剪辑软件。",
+      webm: "适合用于网页或支持 WebM 的剪辑软件。",
+      png: "逐帧生成 PNG 并打包下载，适合导入为图像序列。",
+    }[project.format];
+    $("span", exportButton).textContent = project.format === "png" ? "导出 PNG 序列" : `导出 ${project.format.toUpperCase()}`;
+  }
+
+  function syncPreview() {
+    const [width, height] = CHOICE_SIZES[project.resolution];
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    schedule = buildChoiceSchedule(project);
+    layout = measureChoices(ctx, project);
+    stage.dataset.backdrop = $("#choice-preview-bg").value;
+    const size = `${width} × ${height} · ${project.fps} fps`;
+    const seconds = `${Number(schedule.duration.toFixed(2))} 秒`;
+    $("#preview-info").textContent = `${size} · ${seconds}${choiceHasAlpha(project) ? " · 透明" : ""}`;
+    $("#choice-export-summary").textContent = `${seconds} · ${frameCount(schedule, project.fps)} 帧`;
+    timeline?.refresh();
+  }
+
+  function stopSound() {
+    audioSource?.stop();
+    audioSource?.disconnect();
+    audioSource = null;
+  }
+
+  function startSound(time) {
+    if (!project.audio || !globalThis.AudioContext) return;
+    const audio = createChoiceAudio(project, schedule, schedule.duration);
+    if (!audio || time >= audio.duration) return;
+    audioContext ||= new AudioContext();
+    void audioContext.resume().catch(() => {});
+    audioSource = audioContext.createBufferSource();
+    audioSource.buffer = audio;
+    audioSource.connect(audioContext.destination);
+    audioSource.start(0, time);
+  }
+
+  addCleanup(() => {
+    stopSound();
+    if (audioContext) void audioContext.close().catch(() => {});
+  });
+
+  function update(rebuildRows = false) {
+    if (rebuildRows) renderRows();
+    syncFields();
+    syncPreview();
+  }
+
+  selectTab(tab);
+  update(true);
+  timeline = createTimeline({
+    duration: () => schedule.duration,
+    segments: () => schedule.segments,
+    draw: (time) => renderChoices(ctx, project, schedule, layout, time),
+    loop: () => $("#choice-loop").checked,
+    onPlay: startSound,
+    onPause: stopSound,
+  });
+
+  for (const button of $$("[data-choice-preset]", settings)) {
+    const sample = {
+      ...structuredClone(CHOICE_DEFAULTS), ...choicePreset(button.dataset.choicePreset),
+      showQuestion: false, letters: false, options: [{ text: "Aa 选项" }],
+      final: 0, width: 82, height: 340, size: 152, alignment: "center", format: "png",
+      radius: CHOICE_PRESETS[button.dataset.choicePreset].radius * 2.8,
+      stroke: CHOICE_PRESETS[button.dataset.choicePreset].stroke * 2.1,
+    };
+    const preview = $("canvas", button).getContext("2d");
+    renderChoices(preview, sample, buildChoiceSchedule(sample), measureChoices(preview, sample), 0);
+  }
+
+  const changeSetting = ({ target }) => {
+    const key = target.dataset.choiceKey;
+    if (!key) {
+      const optionKey = target.dataset.choiceOption;
+      if (!optionKey) return;
+      const row = target.closest("[data-choice-index]");
+      const option = project.options[Number(row.dataset.choiceIndex)];
+      if (optionKey === "text") option.text = target.value;
+      else if (optionKey === "custom") {
+        if (target.checked) {
+          option.colors = Object.fromEntries(COLORS.map(([name]) => [name, project[name]]));
+          $$('input[type="color"]', row).forEach((control) => control.value = option.colors[control.dataset.choiceOption]);
+        } else delete option.colors;
+        $(".choice-color-grid", row).hidden = !target.checked;
+      } else option.colors[optionKey] = target.value;
+    } else {
+      const value = typeof project[key] === "number" ? Number(target.value) :
+        target.type === "checkbox" ? target.checked : target.value;
+      project[key] = value;
+    }
+    update();
+  };
+  on(settings, "input", changeSetting);
+  on($("#choice-preview-bg"), "input", () => { stage.dataset.backdrop = $("#choice-preview-bg").value; });
+
+  on($(".choice-tabs", settings), "keydown", (event) => {
+    const index = TABS.findIndex(([key]) => key === event.target.dataset.choiceTab);
+    if (index < 0) return;
+    const next = {
+      ArrowLeft: (index + TABS.length - 1) % TABS.length,
+      ArrowRight: (index + 1) % TABS.length,
+      Home: 0,
+      End: TABS.length - 1,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    selectTab(TABS[next][0], true);
+  });
+
+  on(settings, "click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.dataset.choiceTab) {
+      selectTab(button.dataset.choiceTab);
+      return;
+    }
+    const preset = button.dataset.choicePreset;
+    if (preset) {
+      Object.assign(project, choicePreset(preset), { preset });
+      update();
+      return;
+    }
+    const row = button.closest("[data-choice-index]");
+    const index = Number(row?.dataset.choiceIndex);
+    switch (button.dataset.choiceAction) {
+      case "add":
+        project.options.push({ text: "" });
+        update(true);
+        $(`#choice-option-${project.options.length - 1}`).focus();
+        break;
+      case "choose":
+        project.final = index;
+        update();
+        if (timeline.getCurrentTime() >= schedule.chosenAt) timeline.seek(schedule.chosenAt);
+        break;
+      case "remove":
+        project.options.splice(index, 1);
+        for (const key of ["first", "final"]) {
+          project[key] = Math.min(project.options.length - 1, project[key] - Number(project[key] > index));
+        }
+        update(true);
+        $(`#choice-option-${Math.min(index, project.options.length - 1)}`).focus();
+        break;
+      case "paste": {
+        const lines = $("#choice-paste").value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        if (!lines.length || lines.length > CHOICE_LIMIT || lines.some((line) => line.length > OPTION_LIMIT)) {
+          feedback.textContent = `请输入 1–${CHOICE_LIMIT} 个选项，每项最多 ${OPTION_LIMIT} 字。`;
+          return;
+        }
+        project.options = lines.map((text, index) => ({ ...project.options[index], text }));
+        project.first = Math.min(project.first, lines.length - 1);
+        project.final = Math.min(project.final, lines.length - 1);
+        update(true);
+        feedback.textContent = `已应用 ${lines.length} 个选项。`;
+        break;
+      }
+    }
+  });
+
+  on(exportButton, "click", () => {
+    const empty = project.options.findIndex(({ text }) => !text.trim());
+    if (empty >= 0) {
+      selectTab("content");
+      const field = $(`#choice-option-${empty}`);
+      field.focus();
+      api.toast(`请填写或删除空白的选项 ${empty + 1}。`);
+      return;
+    }
+    timeline.pause();
+    const { format, fps, codec } = project;
+    const [width, height] = CHOICE_SIZES[project.resolution];
+    const snapshot = structuredClone(project);
+    const exportSchedule = buildChoiceSchedule(snapshot);
+    const frames = frameCount(exportSchedule, fps);
+    const renderCanvas = document.createElement("canvas");
+    renderCanvas.width = width;
+    renderCanvas.height = height;
+    const exportContext = renderCanvas.getContext("2d");
+    const exportLayout = measureChoices(exportContext, snapshot);
+    const draw = (time) => renderChoices(exportContext, snapshot, exportSchedule, exportLayout, time);
+    runOperation("正在导出选项动画", async (signal, updateProgress) => {
+      if (format === "png") {
+        const images = [];
+        let bytes = 0;
+        for (let index = 0; index < frames; index++) {
+          signal.throwIfAborted();
+          draw(index / fps);
+          const blob = await canvasBlob(renderCanvas);
+          bytes += blob.size;
+          if (bytes > 256 * 1024 * 1024) throw new Error("PNG 序列超过 256 MiB，请缩短时长或降低分辨率。");
+          images.push({ blob, name: `frame-${String(index + 1).padStart(5, "0")}.png` });
+          updateProgress((index + 1) / frames * 0.85, `正在生成帧 ${index + 1} / ${frames}`);
+        }
+        const zip = await zipFiles(images, {
+          signal, onProgress: (progress) => updateProgress(0.85 + progress * 0.15, "正在打包 PNG 序列"),
+        });
+        signal.throwIfAborted();
+        download(zip, "Frame_选项动画_PNG序列.zip");
+        return;
+      }
+      const audio = createChoiceAudio(snapshot, exportSchedule, frames / fps);
+      const blob = await exportCanvasVideo(renderCanvas, draw, {
+        format, fps, duration: exportSchedule.duration, webmCodec: codec,
+        alpha: choiceHasAlpha(snapshot),
+        audioBuffer: format !== "mov" ? audio : undefined,
+        audioBlob: format === "mov" ? choiceAudioWav(audio) : undefined,
+        onProgress: updateProgress, signal,
+      });
+      signal.throwIfAborted();
+      download(blob, videoFilename("Frame_选项动画", format));
+    });
+  });
+
+  registerUndo({
+    capture: () => project,
+    restore: (state) => {
+      project = state;
+      feedback.textContent = "";
+      update(true);
+    },
+  });
+}
+
+return { setupChoiceEditor };
 })();
 const mix_modelModule = (() => {
 /** Pure pairing, validation and duplicate detection for browser-local batch mixing. */
@@ -9255,6 +10179,7 @@ const {
   exportVideo,
 } = videoModule;
 const { setupChatEditor } = chat_uiModule;
+const { setupChoiceEditor } = choice_uiModule;
 const { setupMixEditor } = mix_uiModule;
 const { setupSmartEditor } = smart_uiModule;
 const {
@@ -9385,9 +10310,9 @@ const tools = [
     name: "选项动画",
     category: "video",
     description: "一个问题，让观众参与进来",
-    meta: "互动素材 · MP4 / MOV / WebM",
-    subtitle: "设置问题与选项，按时揭晓答案，导出完整动画。",
-    format: "720 × 1280 · MP4 / MOV / WebM",
+    meta: "互动素材 · 视频 / PNG 序列",
+    subtitle: "制作带问题的选项动画，或导出透明素材叠加到视频。",
+    format: "MP4 / MOV / WebM / PNG",
   },
   {
     id: "polaroid",
@@ -9769,7 +10694,7 @@ function previewTime(seconds) {
 }
 
 /** One playback clock drives the canvas, transport, and draggable playhead. */
-function createAnimationTimeline({ duration, draw, segments }) {
+function createAnimationTimeline({ duration, draw, segments, loop = () => false, onPlay, onPause }) {
   const panel = document.createElement("section");
   panel.className = "preview-timeline";
   panel.setAttribute("aria-label", "动画时间线");
@@ -9816,6 +10741,7 @@ function createAnimationTimeline({ duration, draw, segments }) {
   function pause() {
     cancelAnimationFrame(frame);
     frame = 0;
+    if (playing) onPause?.();
     playing = false;
     updateButton();
   }
@@ -9826,13 +10752,16 @@ function createAnimationTimeline({ duration, draw, segments }) {
     playing = true;
     updateButton();
     previousFrame = performance.now();
+    onPlay?.(current);
     render();
     function tick(now) {
       current += (now - previousFrame) / 1000;
       previousFrame = now;
       render();
-      if (current >= duration()) pause();
-      else frame = requestAnimationFrame(tick);
+      if (current >= duration()) {
+        pause();
+        if (loop()) play();
+      } else frame = requestAnimationFrame(tick);
     }
     frame = requestAnimationFrame(tick);
   }
@@ -9899,6 +10828,7 @@ function createAnimationTimeline({ duration, draw, segments }) {
 
 function mountTool(id, settings, preview) {
   $("#workspace").classList.toggle("chat-workspace", id === "chat");
+  $("#workspace").classList.toggle("choice-workspace", id === "choices");
   $("#workspace").classList.toggle("mix-workspace", id === "mix");
   $("#workspace").classList.toggle("smart-workspace", id === "smart");
   $("#processing-label").textContent =
@@ -10953,328 +11883,111 @@ function setupSmart() {
   setupSmartEditor(editorApi());
 }
 
-function setupAnimation(id) {
-  let settings = "";
-  if (id === "timer")
-    settings =
-      field(
-        "倒计时秒数",
-        input("timer-seconds", 10, "number", 'min="1" max="60"'),
-        "1 – 60 秒",
-      ) +
-      field(
-        "标题",
-        input("timer-title", "好事，即将发生。", "text", 'maxlength="24"'),
-      ) +
-      field(
-        "结束文字",
-        input("timer-end", "现在，开始吧。", "text", 'maxlength="24"'),
-      ) +
-      field(
-        "画幅",
-        select(
-          "timer-ratio",
-          [
-            ["landscape", "横屏 · 1280 × 720"],
-            ["portrait", "竖屏 · 720 × 1280"],
-          ],
-          "landscape",
-        ),
-      ) +
-      `<div class="field-row">${field("背景色", input("timer-bg", "#214b97", "color"))}${field("文字色", input("timer-color", "#eef5ff", "color"))}</div>`;
-  if (id === "choices")
-    settings =
-      field(
-        "问题",
-        input("question", "今天，想去哪里？", "text", 'maxlength="60"'),
-      ) +
-      field(
-        "选项",
-        '<textarea id="choice-options" rows="4" aria-describedby="choice-feedback">去山野，听风\n去海边，放空\n留在家，看一场电影</textarea>',
-        "每行一项，最多 4 项、共 160 字",
-      ) +
-      '<p id="choice-feedback" class="setting-hint" role="status" aria-live="polite"></p>' +
-      field(
-        "揭晓选项",
-        select(
-          "choice-answer",
-          [
-            [0, "A · 第 1 项"],
-            [1, "B · 第 2 项"],
-            [2, "C · 第 3 项"],
-            [3, "D · 第 4 项"],
-          ],
-          1,
-        ),
-      ) +
-      field(
-        "揭晓时间",
-        select(
-          "choice-delay",
-          [
-            [1, "1 秒后"],
-            [2, "2 秒后"],
-            [3, "3 秒后"],
-          ],
-          2,
-        ),
-      );
+function setupTimer() {
+  const settings =
+    field(
+      "倒计时秒数",
+      input("timer-seconds", 10, "number", 'min="1" max="60"'),
+      "1 – 60 秒",
+    ) +
+    field(
+      "标题",
+      input("timer-title", "好事，即将发生。", "text", 'maxlength="24"'),
+    ) +
+    field(
+      "结束文字",
+      input("timer-end", "现在，开始吧。", "text", 'maxlength="24"'),
+    ) +
+    field(
+      "画幅",
+      select(
+        "timer-ratio",
+        [
+          ["landscape", "横屏 · 1280 × 720"],
+          ["portrait", "竖屏 · 720 × 1280"],
+        ],
+        "landscape",
+      ),
+    ) +
+    `<div class="field-row">${field("背景色", input("timer-bg", "#214b97", "color"))}${field("文字色", input("timer-color", "#eef5ff", "color"))}</div>`;
   mountTool(
-    id,
+    "timer",
     settings +
       field("输出格式", select("animation-format", VIDEO_FORMATS, "mp4")) +
       `<label id="animation-alpha-control" class="alpha-option" hidden><input id="animation-alpha" type="checkbox" checked>透明背景（MOV · Alpha）<small>导出 ProRes 4444，方便叠加在剪辑画面上。</small></label>` +
       `<hr class="setting-divider"><p class="setting-hint">在画面下方播放、暂停或拖动时间线。确认效果后，导出无声 MP4、MOV 或 WebM 动画。</p>` +
       exportButton("导出动画"),
-    canvasPreview(
-      id === "timer" ? 1280 : 720,
-      id === "timer" ? 720 : 1280,
-      "",
-      id !== "timer",
-    ),
+    canvasPreview(1280, 720),
   );
   const { canvas, ctx } = previewContext();
-  const choiceLines = () =>
-    $("#choice-options")
-      .value.replace(/\r\n?/g, "\n")
-      .split("\n")
-      .filter((line) => line.trim().length > 0);
-  const choiceState = () => {
-    const options = choiceLines();
-    const count = Array.from(
-      $("#choice-options").value.replace(/[\r\n]/g, ""),
-    ).length;
-    const errors = [];
-    if (!options.length) errors.push("请至少填写 1 个选项");
-    if (options.length > 4)
-      errors.push(`当前有 ${options.length} 项，最多支持 4 项`);
-    if (count > 160) errors.push(`当前共 ${count} 字，最多支持 160 字`);
-    return {
-      options,
-      count,
-      error: errors.length ? `${errors.join("；")}。` : "",
-    };
-  };
-  const validateChoices = () => {
-    if (id !== "choices") return;
-    const state = choiceState();
-    const feedback = $("#choice-feedback");
-    feedback.textContent =
-      state.error ||
-      `共 ${state.options.length} 项 · ${state.count} / 160 字（不含换行）`;
-    feedback.style.color = state.error ? "#ad493e" : "";
-    $("#choice-options").setCustomValidity(state.error);
-    $("#choice-options").setAttribute(
-      "aria-invalid",
-      String(Boolean(state.error)),
-    );
-    $("#export").disabled = Boolean(state.error);
-    return state;
-  };
-  validateChoices();
-  const duration = () =>
-    id === "timer"
-      ? Math.floor(number("#timer-seconds", 1, 60, 10)) + 1
-      : Number($("#choice-delay").value) + 2;
+  const duration = () => Math.floor(number("#timer-seconds", 1, 60, 10)) + 1;
   function draw(time = 0) {
     const mov = $("#animation-format").value === "mov";
     const transparent = mov && $("#animation-alpha").checked;
     $("#animation-alpha-control").hidden = !mov;
     $(".preview-surface").classList.toggle("is-transparent", transparent);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (id === "timer") {
-      const portrait = $("#timer-ratio").value === "portrait";
-      const w = portrait ? 720 : 1280,
-        h = portrait ? 1280 : 720;
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
-      }
-      const seconds = Math.floor(number("#timer-seconds", 1, 60, 10));
-      const remaining = Math.max(
-        0,
-        seconds - Math.floor(Number.isFinite(time) ? time : 0),
-      );
-      if (!transparent) {
-        ctx.fillStyle = $("#timer-bg").value;
-        ctx.fillRect(0, 0, w, h);
-      }
-      ctx.textAlign = "center";
-      ctx.fillStyle = $("#timer-color").value;
-      ctx.globalAlpha = 0.5;
-      ctx.font = font(15);
-      ctx.fillText("MAKE EVERY SECOND COUNT", w / 2, h * 0.26);
-      ctx.globalAlpha = 1;
-      ctx.font = font(portrait ? 107 : 150, 300);
-      ctx.fillText(
-        `${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`,
-        w / 2,
-        h * 0.54,
-      );
-      ctx.globalAlpha = 0.8;
-      ctx.font = font(27);
-      ctx.fillText(
-        remaining === 0 ? $("#timer-end").value : $("#timer-title").value,
-        w / 2,
-        h * 0.66,
-      );
-      ctx.globalAlpha = 0.18;
-      rounded(ctx, w * 0.3, h * 0.75, w * 0.4, 3, 2, $("#timer-color").value);
-      ctx.globalAlpha = 0.85;
-      rounded(
-        ctx,
-        w * 0.3,
-        h * 0.75,
-        w * 0.4 * (remaining / seconds),
-        3,
-        2,
-        $("#timer-color").value,
-      );
-      ctx.globalAlpha = 1;
-    } else {
-      if (!transparent) {
-        ctx.fillStyle = "#e5ecf5";
-        ctx.fillRect(0, 0, 720, 1280);
-      }
-      ctx.textBaseline = "alphabetic";
-      ctx.fillStyle = "#6e86a8";
-      ctx.font = font(17);
-      ctx.textAlign = "center";
-      ctx.fillText("A MOMENT TO CHOOSE", 360, 150);
-      const state = choiceState();
-      if (state.error) {
-        ctx.fillStyle = "#253955";
-        ctx.font = font(32, 500);
-        ctx.fillText("请调整选项内容", 360, 490);
-        ctx.fillStyle = "#8d574f";
-        ctx.font = font(25);
-        wrapText(ctx, state.error, 540).forEach((line, index) =>
-          ctx.fillText(line, 360, 560 + index * 39),
-        );
-        ctx.fillStyle = "#748bac";
-        ctx.font = font(21);
-        ctx.fillText("已保留完整输入，未删除内容。", 360, 770);
-        $("#preview-info").textContent = "请修改选项后预览或导出";
-        return;
-      }
-      ctx.fillStyle = "#253955";
-      let questionSize = 40;
-      ctx.font = font(questionSize, 500);
-      while (
-        wrapText(ctx, $("#question").value, 560).length > 3 &&
-        questionSize > 20
-      ) {
-        questionSize -= 1;
-        ctx.font = font(questionSize, 500);
-      }
-      const questionLines = wrapText(ctx, $("#question").value, 560);
-      const questionLineHeight = Math.round(questionSize * 1.45);
-      questionLines.forEach((line, index) =>
-        ctx.fillText(line, 360, 260 + index * questionLineHeight),
-      );
-      const questionBottom =
-        260 +
-        (questionLines.length - 1) * questionLineHeight +
-        questionSize * 0.3;
-      const cardsTop = Math.max(410, questionBottom + 64);
-      const availableHeight = 1044 - cardsTop;
-      const gap = 22;
-      let optionSize = 28;
-      let optionLineHeight;
-      let cards;
-      let cardsHeight;
-      do {
-        ctx.font = font(optionSize);
-        optionLineHeight = Math.round(optionSize * 1.4);
-        cards = state.options.map((text) => {
-          const lines = wrapText(ctx, text, 450);
-          return {
-            lines,
-            height: Math.max(98, lines.length * optionLineHeight + 40),
-          };
-        });
-        cardsHeight =
-          cards.reduce((sum, card) => sum + card.height, 0) +
-          gap * (cards.length - 1);
-        if (cardsHeight <= availableHeight || optionSize <= 18) break;
-        optionSize--;
-      } while (true);
-      const chosen = Math.min(
-        Number($("#choice-answer").value),
-        state.options.length - 1,
-      );
-      const reveal = time >= Number($("#choice-delay").value);
-      let cardY =
-        cardsTop +
-        Math.min(60, Math.max(0, (availableHeight - cardsHeight) / 4));
-      cards.forEach((card, i) => {
-        const active = reveal && i === chosen;
-        rounded(
-          ctx,
-          65,
-          cardY,
-          590,
-          card.height,
-          16,
-          active ? "#285cda" : "#fff",
-        );
-        ctx.fillStyle = active ? "#bdc7d5" : "#8fa0b7";
-        ctx.font = font(24, 500);
-        ctx.textAlign = "left";
-        ctx.fillText(
-          String.fromCharCode(65 + i),
-          94,
-          cardY + card.height / 2 + 8,
-        );
-        ctx.fillStyle = active ? "#ffffff" : "#52698a";
-        ctx.font = font(optionSize);
-        const firstLineY =
-          cardY +
-          (card.height - (card.lines.length - 1) * optionLineHeight) / 2 +
-          optionSize * 0.35;
-        card.lines.forEach((line, lineIndex) =>
-          ctx.fillText(line, 146, firstLineY + lineIndex * optionLineHeight),
-        );
-        cardY += card.height + gap;
-      });
-      ctx.textAlign = "center";
-      ctx.font = font(18);
-      ctx.fillStyle = "#748bac";
-      ctx.fillText(
-        reveal ? "跟随你的心意。" : "给自己一点思考的时间。",
-        360,
-        1100,
-      );
+    const portrait = $("#timer-ratio").value === "portrait";
+    const w = portrait ? 720 : 1280,
+      h = portrait ? 1280 : 720;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
     }
+    const seconds = Math.floor(number("#timer-seconds", 1, 60, 10));
+    const remaining = Math.max(
+      0,
+      seconds - Math.floor(Number.isFinite(time) ? time : 0),
+    );
+    if (!transparent) {
+      ctx.fillStyle = $("#timer-bg").value;
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.textAlign = "center";
+    ctx.fillStyle = $("#timer-color").value;
+    ctx.globalAlpha = 0.5;
+    ctx.font = font(15);
+    ctx.fillText("MAKE EVERY SECOND COUNT", w / 2, h * 0.26);
+    ctx.globalAlpha = 1;
+    ctx.font = font(portrait ? 107 : 150, 300);
+    ctx.fillText(
+      `${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`,
+      w / 2,
+      h * 0.54,
+    );
+    ctx.globalAlpha = 0.8;
+    ctx.font = font(27);
+    ctx.fillText(
+      remaining === 0 ? $("#timer-end").value : $("#timer-title").value,
+      w / 2,
+      h * 0.66,
+    );
+    ctx.globalAlpha = 0.18;
+    rounded(ctx, w * 0.3, h * 0.75, w * 0.4, 3, 2, $("#timer-color").value);
+    ctx.globalAlpha = 0.85;
+    rounded(
+      ctx,
+      w * 0.3,
+      h * 0.75,
+      w * 0.4 * (remaining / seconds),
+      3,
+      2,
+      $("#timer-color").value,
+    );
+    ctx.globalAlpha = 1;
     $("#preview-info").textContent =
       `${canvas.width} × ${canvas.height} · ${duration().toFixed(1)} 秒`;
   }
   const timeline = createAnimationTimeline({
     duration,
     draw,
-    segments: () => {
-      if (id === "timer")
-        return [
-          { label: "倒计时", length: duration() - 1 },
-          { label: "结束", length: 1 },
-        ];
-      if (id === "choices")
-        return [
-          { label: "等待选择", length: Number($("#choice-delay").value) },
-          { label: "揭晓答案", length: 2 },
-        ];
-      return [];
-    },
+    segments: () => [
+      { label: "倒计时", length: duration() - 1 },
+      { label: "结束", length: 1 },
+    ],
   });
-  on($("#settings"), "input", () => {
-    validateChoices();
-    timeline.refresh();
-  });
+  on($("#settings"), "input", timeline.refresh);
   on($("#export"), "click", () => {
-    if (id === "choices" && validateChoices().error) {
-      toast(choiceState().error);
-      return;
-    }
     timeline.pause();
     const format = $("#animation-format").value;
     const exportDuration = duration();
@@ -11296,7 +12009,7 @@ function setupAnimation(id) {
         if (signal.aborted) throw new DOMException("已取消", "AbortError");
         download(
           blob,
-          videoFilename(`Frame_${tools.find((t) => t.id === id).name}`, format),
+          videoFilename("Frame_数字计时器", format),
         );
       } finally {
         timeline.render();
@@ -11306,7 +12019,6 @@ function setupAnimation(id) {
   registerUndo({
     controls: settingsControls,
     restore(state) {
-      validateChoices();
       timeline.refresh();
     },
   });
@@ -11532,8 +12244,8 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
     bubbles: setupBubbles,
     palette: setupPalette,
     chat: setupChatAnimation,
-    timer: () => setupAnimation("timer"),
-    choices: () => setupAnimation("choices"),
+    timer: setupTimer,
+    choices: () => setupChoiceEditor(editorApi()),
   })[id]();
   const state = undoState || toolStates.get(id);
   toolStates.delete(id);

@@ -7,6 +7,7 @@ import {
   exportVideo,
 } from "./video.js";
 import { setupChatEditor } from "./chat-ui.js";
+import { setupChoiceEditor } from "./choice-ui.js";
 import { setupMixEditor } from "./mix-ui.js";
 import { setupSmartEditor } from "./smart-ui.js";
 import {
@@ -137,9 +138,9 @@ const tools = [
     name: "选项动画",
     category: "video",
     description: "一个问题，让观众参与进来",
-    meta: "互动素材 · MP4 / MOV / WebM",
-    subtitle: "设置问题与选项，按时揭晓答案，导出完整动画。",
-    format: "720 × 1280 · MP4 / MOV / WebM",
+    meta: "互动素材 · 视频 / PNG 序列",
+    subtitle: "制作带问题的选项动画，或导出透明素材叠加到视频。",
+    format: "MP4 / MOV / WebM / PNG",
   },
   {
     id: "polaroid",
@@ -521,7 +522,7 @@ function previewTime(seconds) {
 }
 
 /** One playback clock drives the canvas, transport, and draggable playhead. */
-function createAnimationTimeline({ duration, draw, segments }) {
+function createAnimationTimeline({ duration, draw, segments, loop = () => false, onPlay, onPause }) {
   const panel = document.createElement("section");
   panel.className = "preview-timeline";
   panel.setAttribute("aria-label", "动画时间线");
@@ -568,6 +569,7 @@ function createAnimationTimeline({ duration, draw, segments }) {
   function pause() {
     cancelAnimationFrame(frame);
     frame = 0;
+    if (playing) onPause?.();
     playing = false;
     updateButton();
   }
@@ -578,13 +580,16 @@ function createAnimationTimeline({ duration, draw, segments }) {
     playing = true;
     updateButton();
     previousFrame = performance.now();
+    onPlay?.(current);
     render();
     function tick(now) {
       current += (now - previousFrame) / 1000;
       previousFrame = now;
       render();
-      if (current >= duration()) pause();
-      else frame = requestAnimationFrame(tick);
+      if (current >= duration()) {
+        pause();
+        if (loop()) play();
+      } else frame = requestAnimationFrame(tick);
     }
     frame = requestAnimationFrame(tick);
   }
@@ -651,6 +656,7 @@ function createAnimationTimeline({ duration, draw, segments }) {
 
 function mountTool(id, settings, preview) {
   $("#workspace").classList.toggle("chat-workspace", id === "chat");
+  $("#workspace").classList.toggle("choice-workspace", id === "choices");
   $("#workspace").classList.toggle("mix-workspace", id === "mix");
   $("#workspace").classList.toggle("smart-workspace", id === "smart");
   $("#processing-label").textContent =
@@ -1705,328 +1711,111 @@ function setupSmart() {
   setupSmartEditor(editorApi());
 }
 
-function setupAnimation(id) {
-  let settings = "";
-  if (id === "timer")
-    settings =
-      field(
-        "倒计时秒数",
-        input("timer-seconds", 10, "number", 'min="1" max="60"'),
-        "1 – 60 秒",
-      ) +
-      field(
-        "标题",
-        input("timer-title", "好事，即将发生。", "text", 'maxlength="24"'),
-      ) +
-      field(
-        "结束文字",
-        input("timer-end", "现在，开始吧。", "text", 'maxlength="24"'),
-      ) +
-      field(
-        "画幅",
-        select(
-          "timer-ratio",
-          [
-            ["landscape", "横屏 · 1280 × 720"],
-            ["portrait", "竖屏 · 720 × 1280"],
-          ],
-          "landscape",
-        ),
-      ) +
-      `<div class="field-row">${field("背景色", input("timer-bg", "#214b97", "color"))}${field("文字色", input("timer-color", "#eef5ff", "color"))}</div>`;
-  if (id === "choices")
-    settings =
-      field(
-        "问题",
-        input("question", "今天，想去哪里？", "text", 'maxlength="60"'),
-      ) +
-      field(
-        "选项",
-        '<textarea id="choice-options" rows="4" aria-describedby="choice-feedback">去山野，听风\n去海边，放空\n留在家，看一场电影</textarea>',
-        "每行一项，最多 4 项、共 160 字",
-      ) +
-      '<p id="choice-feedback" class="setting-hint" role="status" aria-live="polite"></p>' +
-      field(
-        "揭晓选项",
-        select(
-          "choice-answer",
-          [
-            [0, "A · 第 1 项"],
-            [1, "B · 第 2 项"],
-            [2, "C · 第 3 项"],
-            [3, "D · 第 4 项"],
-          ],
-          1,
-        ),
-      ) +
-      field(
-        "揭晓时间",
-        select(
-          "choice-delay",
-          [
-            [1, "1 秒后"],
-            [2, "2 秒后"],
-            [3, "3 秒后"],
-          ],
-          2,
-        ),
-      );
+function setupTimer() {
+  const settings =
+    field(
+      "倒计时秒数",
+      input("timer-seconds", 10, "number", 'min="1" max="60"'),
+      "1 – 60 秒",
+    ) +
+    field(
+      "标题",
+      input("timer-title", "好事，即将发生。", "text", 'maxlength="24"'),
+    ) +
+    field(
+      "结束文字",
+      input("timer-end", "现在，开始吧。", "text", 'maxlength="24"'),
+    ) +
+    field(
+      "画幅",
+      select(
+        "timer-ratio",
+        [
+          ["landscape", "横屏 · 1280 × 720"],
+          ["portrait", "竖屏 · 720 × 1280"],
+        ],
+        "landscape",
+      ),
+    ) +
+    `<div class="field-row">${field("背景色", input("timer-bg", "#214b97", "color"))}${field("文字色", input("timer-color", "#eef5ff", "color"))}</div>`;
   mountTool(
-    id,
+    "timer",
     settings +
       field("输出格式", select("animation-format", VIDEO_FORMATS, "mp4")) +
       `<label id="animation-alpha-control" class="alpha-option" hidden><input id="animation-alpha" type="checkbox" checked>透明背景（MOV · Alpha）<small>导出 ProRes 4444，方便叠加在剪辑画面上。</small></label>` +
       `<hr class="setting-divider"><p class="setting-hint">在画面下方播放、暂停或拖动时间线。确认效果后，导出无声 MP4、MOV 或 WebM 动画。</p>` +
       exportButton("导出动画"),
-    canvasPreview(
-      id === "timer" ? 1280 : 720,
-      id === "timer" ? 720 : 1280,
-      "",
-      id !== "timer",
-    ),
+    canvasPreview(1280, 720),
   );
   const { canvas, ctx } = previewContext();
-  const choiceLines = () =>
-    $("#choice-options")
-      .value.replace(/\r\n?/g, "\n")
-      .split("\n")
-      .filter((line) => line.trim().length > 0);
-  const choiceState = () => {
-    const options = choiceLines();
-    const count = Array.from(
-      $("#choice-options").value.replace(/[\r\n]/g, ""),
-    ).length;
-    const errors = [];
-    if (!options.length) errors.push("请至少填写 1 个选项");
-    if (options.length > 4)
-      errors.push(`当前有 ${options.length} 项，最多支持 4 项`);
-    if (count > 160) errors.push(`当前共 ${count} 字，最多支持 160 字`);
-    return {
-      options,
-      count,
-      error: errors.length ? `${errors.join("；")}。` : "",
-    };
-  };
-  const validateChoices = () => {
-    if (id !== "choices") return;
-    const state = choiceState();
-    const feedback = $("#choice-feedback");
-    feedback.textContent =
-      state.error ||
-      `共 ${state.options.length} 项 · ${state.count} / 160 字（不含换行）`;
-    feedback.style.color = state.error ? "#ad493e" : "";
-    $("#choice-options").setCustomValidity(state.error);
-    $("#choice-options").setAttribute(
-      "aria-invalid",
-      String(Boolean(state.error)),
-    );
-    $("#export").disabled = Boolean(state.error);
-    return state;
-  };
-  validateChoices();
-  const duration = () =>
-    id === "timer"
-      ? Math.floor(number("#timer-seconds", 1, 60, 10)) + 1
-      : Number($("#choice-delay").value) + 2;
+  const duration = () => Math.floor(number("#timer-seconds", 1, 60, 10)) + 1;
   function draw(time = 0) {
     const mov = $("#animation-format").value === "mov";
     const transparent = mov && $("#animation-alpha").checked;
     $("#animation-alpha-control").hidden = !mov;
     $(".preview-surface").classList.toggle("is-transparent", transparent);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (id === "timer") {
-      const portrait = $("#timer-ratio").value === "portrait";
-      const w = portrait ? 720 : 1280,
-        h = portrait ? 1280 : 720;
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
-      }
-      const seconds = Math.floor(number("#timer-seconds", 1, 60, 10));
-      const remaining = Math.max(
-        0,
-        seconds - Math.floor(Number.isFinite(time) ? time : 0),
-      );
-      if (!transparent) {
-        ctx.fillStyle = $("#timer-bg").value;
-        ctx.fillRect(0, 0, w, h);
-      }
-      ctx.textAlign = "center";
-      ctx.fillStyle = $("#timer-color").value;
-      ctx.globalAlpha = 0.5;
-      ctx.font = font(15);
-      ctx.fillText("MAKE EVERY SECOND COUNT", w / 2, h * 0.26);
-      ctx.globalAlpha = 1;
-      ctx.font = font(portrait ? 107 : 150, 300);
-      ctx.fillText(
-        `${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`,
-        w / 2,
-        h * 0.54,
-      );
-      ctx.globalAlpha = 0.8;
-      ctx.font = font(27);
-      ctx.fillText(
-        remaining === 0 ? $("#timer-end").value : $("#timer-title").value,
-        w / 2,
-        h * 0.66,
-      );
-      ctx.globalAlpha = 0.18;
-      rounded(ctx, w * 0.3, h * 0.75, w * 0.4, 3, 2, $("#timer-color").value);
-      ctx.globalAlpha = 0.85;
-      rounded(
-        ctx,
-        w * 0.3,
-        h * 0.75,
-        w * 0.4 * (remaining / seconds),
-        3,
-        2,
-        $("#timer-color").value,
-      );
-      ctx.globalAlpha = 1;
-    } else {
-      if (!transparent) {
-        ctx.fillStyle = "#e5ecf5";
-        ctx.fillRect(0, 0, 720, 1280);
-      }
-      ctx.textBaseline = "alphabetic";
-      ctx.fillStyle = "#6e86a8";
-      ctx.font = font(17);
-      ctx.textAlign = "center";
-      ctx.fillText("A MOMENT TO CHOOSE", 360, 150);
-      const state = choiceState();
-      if (state.error) {
-        ctx.fillStyle = "#253955";
-        ctx.font = font(32, 500);
-        ctx.fillText("请调整选项内容", 360, 490);
-        ctx.fillStyle = "#8d574f";
-        ctx.font = font(25);
-        wrapText(ctx, state.error, 540).forEach((line, index) =>
-          ctx.fillText(line, 360, 560 + index * 39),
-        );
-        ctx.fillStyle = "#748bac";
-        ctx.font = font(21);
-        ctx.fillText("已保留完整输入，未删除内容。", 360, 770);
-        $("#preview-info").textContent = "请修改选项后预览或导出";
-        return;
-      }
-      ctx.fillStyle = "#253955";
-      let questionSize = 40;
-      ctx.font = font(questionSize, 500);
-      while (
-        wrapText(ctx, $("#question").value, 560).length > 3 &&
-        questionSize > 20
-      ) {
-        questionSize -= 1;
-        ctx.font = font(questionSize, 500);
-      }
-      const questionLines = wrapText(ctx, $("#question").value, 560);
-      const questionLineHeight = Math.round(questionSize * 1.45);
-      questionLines.forEach((line, index) =>
-        ctx.fillText(line, 360, 260 + index * questionLineHeight),
-      );
-      const questionBottom =
-        260 +
-        (questionLines.length - 1) * questionLineHeight +
-        questionSize * 0.3;
-      const cardsTop = Math.max(410, questionBottom + 64);
-      const availableHeight = 1044 - cardsTop;
-      const gap = 22;
-      let optionSize = 28;
-      let optionLineHeight;
-      let cards;
-      let cardsHeight;
-      do {
-        ctx.font = font(optionSize);
-        optionLineHeight = Math.round(optionSize * 1.4);
-        cards = state.options.map((text) => {
-          const lines = wrapText(ctx, text, 450);
-          return {
-            lines,
-            height: Math.max(98, lines.length * optionLineHeight + 40),
-          };
-        });
-        cardsHeight =
-          cards.reduce((sum, card) => sum + card.height, 0) +
-          gap * (cards.length - 1);
-        if (cardsHeight <= availableHeight || optionSize <= 18) break;
-        optionSize--;
-      } while (true);
-      const chosen = Math.min(
-        Number($("#choice-answer").value),
-        state.options.length - 1,
-      );
-      const reveal = time >= Number($("#choice-delay").value);
-      let cardY =
-        cardsTop +
-        Math.min(60, Math.max(0, (availableHeight - cardsHeight) / 4));
-      cards.forEach((card, i) => {
-        const active = reveal && i === chosen;
-        rounded(
-          ctx,
-          65,
-          cardY,
-          590,
-          card.height,
-          16,
-          active ? "#285cda" : "#fff",
-        );
-        ctx.fillStyle = active ? "#bdc7d5" : "#8fa0b7";
-        ctx.font = font(24, 500);
-        ctx.textAlign = "left";
-        ctx.fillText(
-          String.fromCharCode(65 + i),
-          94,
-          cardY + card.height / 2 + 8,
-        );
-        ctx.fillStyle = active ? "#ffffff" : "#52698a";
-        ctx.font = font(optionSize);
-        const firstLineY =
-          cardY +
-          (card.height - (card.lines.length - 1) * optionLineHeight) / 2 +
-          optionSize * 0.35;
-        card.lines.forEach((line, lineIndex) =>
-          ctx.fillText(line, 146, firstLineY + lineIndex * optionLineHeight),
-        );
-        cardY += card.height + gap;
-      });
-      ctx.textAlign = "center";
-      ctx.font = font(18);
-      ctx.fillStyle = "#748bac";
-      ctx.fillText(
-        reveal ? "跟随你的心意。" : "给自己一点思考的时间。",
-        360,
-        1100,
-      );
+    const portrait = $("#timer-ratio").value === "portrait";
+    const w = portrait ? 720 : 1280,
+      h = portrait ? 1280 : 720;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
     }
+    const seconds = Math.floor(number("#timer-seconds", 1, 60, 10));
+    const remaining = Math.max(
+      0,
+      seconds - Math.floor(Number.isFinite(time) ? time : 0),
+    );
+    if (!transparent) {
+      ctx.fillStyle = $("#timer-bg").value;
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.textAlign = "center";
+    ctx.fillStyle = $("#timer-color").value;
+    ctx.globalAlpha = 0.5;
+    ctx.font = font(15);
+    ctx.fillText("MAKE EVERY SECOND COUNT", w / 2, h * 0.26);
+    ctx.globalAlpha = 1;
+    ctx.font = font(portrait ? 107 : 150, 300);
+    ctx.fillText(
+      `${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`,
+      w / 2,
+      h * 0.54,
+    );
+    ctx.globalAlpha = 0.8;
+    ctx.font = font(27);
+    ctx.fillText(
+      remaining === 0 ? $("#timer-end").value : $("#timer-title").value,
+      w / 2,
+      h * 0.66,
+    );
+    ctx.globalAlpha = 0.18;
+    rounded(ctx, w * 0.3, h * 0.75, w * 0.4, 3, 2, $("#timer-color").value);
+    ctx.globalAlpha = 0.85;
+    rounded(
+      ctx,
+      w * 0.3,
+      h * 0.75,
+      w * 0.4 * (remaining / seconds),
+      3,
+      2,
+      $("#timer-color").value,
+    );
+    ctx.globalAlpha = 1;
     $("#preview-info").textContent =
       `${canvas.width} × ${canvas.height} · ${duration().toFixed(1)} 秒`;
   }
   const timeline = createAnimationTimeline({
     duration,
     draw,
-    segments: () => {
-      if (id === "timer")
-        return [
-          { label: "倒计时", length: duration() - 1 },
-          { label: "结束", length: 1 },
-        ];
-      if (id === "choices")
-        return [
-          { label: "等待选择", length: Number($("#choice-delay").value) },
-          { label: "揭晓答案", length: 2 },
-        ];
-      return [];
-    },
+    segments: () => [
+      { label: "倒计时", length: duration() - 1 },
+      { label: "结束", length: 1 },
+    ],
   });
-  on($("#settings"), "input", () => {
-    validateChoices();
-    timeline.refresh();
-  });
+  on($("#settings"), "input", timeline.refresh);
   on($("#export"), "click", () => {
-    if (id === "choices" && validateChoices().error) {
-      toast(choiceState().error);
-      return;
-    }
     timeline.pause();
     const format = $("#animation-format").value;
     const exportDuration = duration();
@@ -2048,7 +1837,7 @@ function setupAnimation(id) {
         if (signal.aborted) throw new DOMException("已取消", "AbortError");
         download(
           blob,
-          videoFilename(`Frame_${tools.find((t) => t.id === id).name}`, format),
+          videoFilename("Frame_数字计时器", format),
         );
       } finally {
         timeline.render();
@@ -2058,7 +1847,6 @@ function setupAnimation(id) {
   registerUndo({
     controls: settingsControls,
     restore(state) {
-      validateChoices();
       timeline.refresh();
     },
   });
@@ -2284,8 +2072,8 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
     bubbles: setupBubbles,
     palette: setupPalette,
     chat: setupChatAnimation,
-    timer: () => setupAnimation("timer"),
-    choices: () => setupAnimation("choices"),
+    timer: setupTimer,
+    choices: () => setupChoiceEditor(editorApi()),
   })[id]();
   const state = undoState || toolStates.get(id);
   toolStates.delete(id);
