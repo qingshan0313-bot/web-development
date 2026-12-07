@@ -106,7 +106,7 @@ export function setupChoiceEditor(api) {
       <label><span>衬底</span>${select("choice-preview-bg", [["checker", "棋盘格"], ["dark", "深色"], ["light", "浅色"]], "checker")}</label>
     </div>${canvasPreview(720, 1280, "", true)}`,
     `<aside class="choice-tools settings-panel" id="choice-tools" aria-labelledby="choice-tools-heading">
-      <h2 class="panel-heading" id="choice-tools-heading" tabindex="-1">预设与导出</h2>
+      <div class="panel-heading"><h2 id="choice-tools-heading" tabindex="-1">预设与导出</h2><button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button></div>
       <div class="choice-tools-body">
         ${heading("底板预设")}
         <div class="choice-presets">${Object.entries(CHOICE_PRESETS).map(([key, preset]) => `
@@ -181,6 +181,8 @@ export function setupChoiceEditor(api) {
     $$("[data-choice-preset]", tools).forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.choicePreset === project.preset));
     });
+    $("#choice-loop").checked = project.loop;
+    $("#choice-preview-bg").value = project.backdrop;
     $("#choice-question-fields").hidden = !project.showQuestion;
     $("#choice-motion-fields").hidden = project.mode === "reveal";
     $("#choice-cursor-fields").hidden = project.mode !== "cursor";
@@ -211,7 +213,7 @@ export function setupChoiceEditor(api) {
     }
     schedule = buildChoiceSchedule(project);
     layout = measureChoices(ctx, project);
-    stage.dataset.backdrop = $("#choice-preview-bg").value;
+    stage.dataset.backdrop = project.backdrop;
     const size = `${width} × ${height} · ${project.fps} fps`;
     const seconds = `${Number(schedule.duration.toFixed(2))} 秒`;
     $("#preview-info").textContent = `${size} · ${seconds}${choiceHasAlpha(project) ? " · 透明" : ""}`;
@@ -254,7 +256,7 @@ export function setupChoiceEditor(api) {
     duration: () => schedule.duration,
     segments: () => schedule.segments,
     draw: (time) => renderChoices(ctx, project, schedule, layout, time),
-    loop: () => $("#choice-loop").checked,
+    loop: () => project.loop,
     onPlay: startSound,
     onPause: stopSound,
   });
@@ -305,7 +307,11 @@ export function setupChoiceEditor(api) {
     $("#choice-tools-heading").focus({ preventScroll: true });
     tools.scrollIntoView({ block: "start" });
   });
-  on($("#choice-preview-bg"), "input", () => { stage.dataset.backdrop = $("#choice-preview-bg").value; });
+  on($("#choice-preview-bg"), "input", ({ target }) => {
+    project.backdrop = target.value;
+    stage.dataset.backdrop = project.backdrop;
+  });
+  on($("#choice-loop"), "input", ({ target }) => { project.loop = target.checked; });
 
   on($(".choice-tabs", settings), "keydown", (event) => {
     const index = TABS.findIndex(([key]) => key === event.target.dataset.choiceTab);
@@ -419,12 +425,17 @@ export function setupChoiceEditor(api) {
     });
   });
 
+  function restoreProject(state) {
+    project = state;
+    feedback.textContent = "";
+    update(true);
+  }
   registerUndo({
     capture: () => project,
-    restore: (state) => {
-      project = state;
-      feedback.textContent = "";
-      update(true);
+    restore: restoreProject,
+    preset: {
+      capture: () => ({ project }),
+      apply: (state) => restoreProject(state.project),
     },
   });
 }

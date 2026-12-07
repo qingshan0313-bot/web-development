@@ -93,6 +93,8 @@ export const CHOICE_DEFAULTS = {
   alpha: true,
   background: "#e5ecf5",
   codec: "vp9",
+  loop: false,
+  backdrop: "checker",
 };
 
 export function choiceHasAlpha(project) {

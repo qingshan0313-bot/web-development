@@ -2795,3 +2795,77 @@ h2 {
   width: 100%;
 }
 
+
+.workspace-heading-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.account-preset-open {
+  white-space: nowrap;
+  min-height: 34px;
+  padding: 6px 11px;
+}
+
+.account-preset-dialog {
+  width: min(460px, calc(100vw - 28px));
+  max-height: calc(100dvh - 30px);
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.account-preset-header,
+.account-preset-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.account-preset-header {
+  justify-content: space-between;
+}
+
+.account-preset-header h2 {
+  margin: 0;
+}
+
+.account-preset-header button {
+  font-size: 23px;
+}
+
+.account-preset-status,
+.account-preset-note {
+  color: #52627a;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.account-preset-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: end;
+  margin: 15px 0;
+}
+
+.account-preset-form .field,
+.account-preset-dialog .button {
+  margin: 0;
+}
+
+.account-preset-actions {
+  flex-wrap: wrap;
+}
+
+.account-preset-note {
+  margin: 16px 0 0;
+}
+
+@media (max-width: 510px) {
+  .workspace-heading-actions .workspace-badge {
+    display: none;
+  }
+}

@@ -37,6 +37,8 @@ const modules = [
   "smart-optimize",
   "smart-ai",
   "smart-ui",
+  "account-preset-model",
+  "account-preset-ui",
 ];
 const bindings = new Map();
 function connectImports(code) {
@@ -97,9 +99,9 @@ if (sitesBuild) {
   await copyFile(new URL(".openai/hosting.json", root), new URL("hosting.json", hostingOutput));
   await cp(new URL("drizzle/", root), new URL("drizzle/", hostingOutput), { recursive: true });
   const workerEntry = await readFile(new URL("worker/index.js", root), "utf8");
-  await writeFile(new URL("index.js", serverOutput), workerEntry.replace("../src/", "./"));
+  await writeFile(new URL("index.js", serverOutput), workerEntry.replaceAll("../src/", "./"));
   await copyFile(new URL("worker/smart-relay-core.mjs", root), new URL("smart-relay-core.mjs", serverOutput));
-  for (const file of ["smart-model.js", "smart-preset-api.js"])
+  for (const file of ["smart-model.js", "smart-preset-api.js", "account-preset-api.js", "account-preset-model.js", "chat-model.js", "choice-model.js", "mix-model.js"])
     await copyFile(new URL(`src/${file}`, root), new URL(file, serverOutput));
   await writeFile(new URL("wrangler.json", serverOutput), JSON.stringify({
     main: "index.js",

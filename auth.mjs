@@ -157,9 +157,9 @@ function verifySession(token) {
   }
 }
 
-export function getAuthenticatedUser(request) {
+export function getAuthenticatedUser(request, { trustSiteIdentity = true } = {}) {
   const oaiUser = request.headers["oai-authenticated-user-id"];
-  if (typeof oaiUser === "string" && oaiUser.trim()) {
+  if (trustSiteIdentity && typeof oaiUser === "string" && oaiUser.trim()) {
     return { id: oaiUser.trim(), provider: "chatgpt", name: "", email: "", picture: "" };
   }
   const cookies = parseCookies(request.headers.cookie);

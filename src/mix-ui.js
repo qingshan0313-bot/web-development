@@ -889,19 +889,31 @@ export function setupMixEditor(api) {
     session.queue.find((job) => job.id === session.previewId) ||
     session.queue[0];
   if (initialJob) previewJob(initialJob);
+  function writeSettings() {
+    for (const control of $$("[data-mix-setting]", root)) {
+      const value = settings()[control.dataset.mixSetting];
+      if (control.type === "checkbox") control.checked = value;
+      else control.value = value;
+    }
+    $("#mix-resolution").value = `${settings().width}x${settings().height}`;
+  }
   registerUndo({
     capture: () => ({ session, records }),
+    preset: {
+      capture: () => ({ settings: settings() }),
+      apply(state) {
+        if (locked()) throw new Error("请等当前处理完成后再应用预设。");
+        session.settings = state.settings;
+        writeSettings();
+        syncControls();
+      },
+    },
     restore(state) {
       trimDialog.close();
       Object.assign(session, state.session);
       records = state.records;
       saveRecords();
-      for (const control of $$("[data-mix-setting]", root)) {
-        const value = settings()[control.dataset.mixSetting];
-        if (control.type === "checkbox") control.checked = value;
-        else control.value = value;
-      }
-      $("#mix-resolution").value = `${settings().width}x${settings().height}`;
+      writeSettings();
       renderAssets("hooks");
       renderAssets("bodies");
       renderRecords();

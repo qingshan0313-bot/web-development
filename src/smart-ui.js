@@ -1643,6 +1643,30 @@ export function setupSmartEditor(api) {
   renderAssets();
   registerUndo({
     controls: "[data-smart-setting], #smart-template, #smart-separator, #smart-model, #smart-base-url",
+    preset: {
+      capture() {
+        if (settingsError) throw new Error(settingsError);
+        return { settings: session.settings, options: session.options, uniform: uniformSnapshot() };
+      },
+      apply(state) {
+        if (analysisController || loading || exporting)
+          throw new Error("请等当前处理完成后再应用预设。");
+        session.settings = state.settings;
+        session.options = state.options;
+        settingsError = "";
+        sequenceEdited = true;
+        privateUniform = true;
+        Object.assign(uniformValues, state.uniform.values);
+        uniformEnabled.clear();
+        state.uniform.enabled.forEach((key) => uniformEnabled.add(key));
+        for (const control of $$("[data-smart-setting]", root))
+          control.value = session.settings[control.dataset.smartSetting];
+        $("#smart-template").value = session.settings.template;
+        $("#smart-separator").value = session.settings.separator;
+        refreshFieldChoices();
+        renderOptions();
+      },
+    },
     capture: () => ({
       assets: session.assets.map((asset) => asset.status === "analyzing"
         ? { ...asset, ...analysisPrevious.get(asset.id) }

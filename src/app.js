@@ -1,3 +1,5 @@
+import { accountPresetControlIds, normalizeAccountPreset } from "./account-preset-model.js";
+import { setupAccountPresetUI } from "./account-preset-ui.js";
 import { copyUndoState, createUndoHistory } from "./undo-history.js";
 import { download, zipFiles, loadImage, canvasBlob } from "./media.js";
 import {
@@ -405,13 +407,36 @@ function syncUndoButton() {
 const settingsControls =
   "#settings input[id]:not([type=file]):not([type=password]), #settings textarea[id], #settings select[id]";
 
-function registerUndo({ capture = () => null, restore = () => {}, controls }) {
+function registerUndo({ capture = () => null, restore = () => {}, controls, preset = {} }) {
   const fields = controls ? $$(controls) : [];
   const readFields = () => fields.map((field) =>
     field.type === "checkbox" ? field.checked : field.value,
   );
   let previousFields = readFields();
+  const tool = currentTool;
+  const controlIds = accountPresetControlIds(tool);
+  const presetFields = fields.filter(({ id }) => controlIds.includes(id));
   undoEditor = {
+    capturePreset: () => normalizeAccountPreset(tool, {
+      controls: Object.fromEntries(presetFields.map((field) => [
+        field.id, field.type === "checkbox" ? field.checked : field.value,
+      ])),
+      ...preset.capture?.(),
+    }),
+    applyPreset(state) {
+      const normalized = normalizeAccountPreset(tool, state);
+      const model = preset.apply ? null : copyUndoState(capture());
+      recordEdit(() => {
+        for (const field of presetFields) {
+          if (!Object.hasOwn(normalized.controls || {}, field.id)) continue;
+          const value = normalized.controls[field.id];
+          if (field.type === "checkbox") field.checked = value;
+          else field.value = value;
+        }
+        if (preset.apply) preset.apply(normalized);
+        else restore(model);
+      });
+    },
     capture: () => ({ model: copyUndoState(capture()), fields: readFields() }),
     before: () => ({ model: copyUndoState(capture()), fields: previousFields }),
     refreshFields: () => { previousFields = readFields(); },
@@ -663,7 +688,7 @@ function mountTool(id, settings, preview, sidebar = "") {
     id === "smart" ? "可选 AI 分析" : "浏览器处理";
   const tool = tools.find((t) => t.id === id);
   $("#workspace").innerHTML =
-    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><span class="workspace-badge">${tool.format}</span></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
+    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${id === "choices" ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
   $("#breadcrumb-current").textContent = tool.name;
   $$(".upload-box").forEach((box) => {
     const fileInput = $("input", box);
@@ -1324,6 +1349,7 @@ function setupRename() {
   registerUndo({
     controls: settingsControls,
     capture: () => ({ files, names }),
+    preset: { apply: () => renameAll() },
     restore(state) {
       ({ files, names } = state);
       render();
@@ -1505,7 +1531,15 @@ function setupSubtitles() {
   generate();
   registerUndo({
     controls: settingsControls,
-    capture: () => (rows),
+    capture: () => rows,
+    preset: {
+      capture: () => ({ rows }),
+      apply(state) {
+        importRevision++;
+        rows = state.rows;
+        render();
+      },
+    },
     restore(state) {
       importRevision++;
       rows = state;
@@ -2039,6 +2073,14 @@ function setupPalette() {
   registerUndo({
     controls: settingsControls,
     capture: () => ({ image, colors }),
+    preset: {
+      capture: () => ({ colors }),
+      apply(state) {
+        colors = state.colors;
+        showColors();
+        setColor($("#picked-color").value);
+      },
+    },
     restore(state) {
       revision++;
       ({ image, colors } = state);
@@ -2078,6 +2120,17 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
   const state = undoState || toolStates.get(id);
   toolStates.delete(id);
   if (state) undoEditor.restore(state);
+  const presetEditor = undoEditor;
+  setupAccountPresetUI({
+    button: $("[data-account-preset-open]", $("#workspace")),
+    tool: id,
+    title: tool.name,
+    signal: toolController.signal,
+    capture: presetEditor.capturePreset,
+    apply: (settings) => presetEditor.applyPreset(settings),
+    toast,
+    cleanup: (cleanup) => cleanups.push(cleanup),
+  });
   syncUndoButton();
   renderNavigation();
   window.scrollTo({ top: 0, behavior: "instant" });

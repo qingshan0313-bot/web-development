@@ -869,6 +869,13 @@ export function setupChatEditor(api) {
   }
   registerUndo({
     capture: () => ({ project, assets }),
+    preset: {
+      capture: () => ({ project }),
+      apply(state) {
+        project = state.project;
+        renderSettings();
+      },
+    },
     restore(state) {
       loadRevision++;
       loading = false;

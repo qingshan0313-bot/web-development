@@ -28,7 +28,13 @@
 }
 
 .choice-tools .panel-heading {
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.choice-tools .panel-heading h2 {
   margin: 0;
+  font: inherit;
 }
 
 .choice-tools-body {

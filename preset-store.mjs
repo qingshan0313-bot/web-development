@@ -1,9 +1,12 @@
 import crypto from "node:crypto";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { getAuthenticatedUser } from "./auth.mjs";
 import { normalizeSmartUniform } from "./src/smart-model.js";
+import { ACCOUNT_PRESET_PATH } from "./src/account-preset-model.js";
+import { accountPresetSqlStore, handleAccountPresets } from "./src/account-preset-api.js";
 
 const SMART_PRESET_PATH = "/api/smart/presets";
 const MAX_BODY_BYTES = 16_384;
@@ -228,6 +231,145 @@ async function localDelete(ownerId, id) {
   await writeLocalStore(store);
 }
 
+let accountStorePromise;
+function localAccountStore() {
+  if (!accountStorePromise) {
+    accountStorePromise = (async () => {
+      const { DatabaseSync } = await import("node:sqlite");
+      const file = process.env.FRAME_ACCOUNT_PRESET_DB ||
+        fileURLToPath(new URL("./data/account-presets.sqlite", import.meta.url));
+      const migration = await readFile(new URL("./drizzle/0001_account_presets.sql", import.meta.url), "utf8");
+      await mkdir(path.dirname(file), { recursive: true });
+      const db = new DatabaseSync(file);
+      db.exec("PRAGMA busy_timeout = 5000");
+      db.exec(migration);
+      return accountPresetSqlStore({
+        prepare(sql) {
+          const query = db.prepare(sql);
+          return { bind: (...params) => ({
+            all: () => ({ results: query.all(...params) }),
+            first: () => query.get(...params),
+            run: () => ({ meta: query.run(...params) }),
+          }) };
+        },
+      });
+    })().catch((error) => {
+      accountStorePromise = undefined;
+      throw error;
+    });
+  }
+  return accountStorePromise;
+}
+
+function accountFirestoreItem(doc) {
+  const fields = doc.fields;
+  return {
+    id: fields.id.stringValue,
+    name: fields.name.stringValue,
+    settings: fields.settings?.stringValue,
+    updatedAt: Number(fields.updatedAt.integerValue),
+  };
+}
+
+function accountFirestoreStore(owner, tool) {
+  async function call(route, method = "GET", body) {
+    const [project, token] = await Promise.all([getGcpProjectId(), getGcpAccessToken()]);
+    const parent = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(project)}/databases/(default)/documents/frame_account_presets/${ownerDocId(owner)}/tools/${tool}`;
+    return fetch(parent + route, {
+      method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+  }
+  async function find(id) {
+    const response = await call(":runQuery", "POST", {
+      structuredQuery: {
+        from: [{ collectionId: "items" }],
+        where: { fieldFilter: { field: { fieldPath: "id" }, op: "EQUAL", value: { stringValue: id } } },
+        limit: 1,
+      },
+    });
+    if (!response.ok) throw new Error("无法读取账号预设。");
+    return (await response.json()).find((entry) => entry.document)?.document;
+  }
+  async function list() {
+    const query = new URLSearchParams({ pageSize: "100" });
+    for (const key of ["id", "name", "updatedAt"]) query.append("mask.fieldPaths", key);
+    const response = await call(`/items?${query}`);
+    if (response.status === 404) return [];
+    if (!response.ok) throw new Error("无法读取账号预设列表。");
+    const { documents = [] } = await response.json();
+    return documents.map((doc) => {
+      const { settings, ...metadata } = accountFirestoreItem(doc);
+      return metadata;
+    }).sort((a, b) => b.updatedAt - a.updatedAt || b.id.localeCompare(a.id));
+  }
+  async function modify(id, revision, method, update) {
+    const doc = await find(id);
+    if (!doc || Number(doc.fields.updatedAt.integerValue) !== revision) return false;
+    const key = doc.name.split("/").at(-1);
+    const query = new URLSearchParams({ "currentDocument.updateTime": doc.updateTime });
+    if (update) {
+      query.append("updateMask.fieldPaths", "settings");
+      query.append("updateMask.fieldPaths", "updatedAt");
+    }
+    const response = await call(`/items/${encodeURIComponent(key)}?${query}`, method, update);
+    if (response.ok) return true;
+    if ([404, 409, 412].includes(response.status)) return false;
+    throw new Error("无法修改账号预设。");
+  }
+  return {
+    list,
+    async get(id) {
+      const doc = await find(id);
+      return doc && accountFirestoreItem(doc);
+    },
+    async create(preset, limit) {
+      const items = await list();
+      const normalizedName = preset.name.toLowerCase();
+      if (items.some(({ name }) => name.toLowerCase() === normalizedName)) return "duplicate";
+      if (items.length >= limit) return "limit";
+      const key = crypto.createHash("sha256").update(normalizedName).digest("hex");
+      const response = await call(`/items?documentId=${key}`, "POST", { fields: {
+        id: { stringValue: preset.id }, name: { stringValue: preset.name },
+        settings: { stringValue: preset.settings }, updatedAt: { integerValue: String(preset.updatedAt) },
+      } });
+      if (response.status === 409) return "duplicate";
+      if (!response.ok) throw new Error("无法创建账号预设。");
+      return "created";
+    },
+    update: (id, settings, revision, updatedAt) => modify(id, revision, "PATCH", { fields: {
+      settings: { stringValue: settings }, updatedAt: { integerValue: String(updatedAt) },
+    } }),
+    remove: (id, revision) => modify(id, revision, "DELETE"),
+  };
+}
+
+async function handleToolPresetRequest(request, response, url) {
+  const user = getAuthenticatedUser(request, { trustSiteIdentity: false });
+  if (!user) {
+    sendJson(response, 401, { error: "请先登录 Frame 账号。" });
+    return true;
+  }
+  try {
+    const protocol = request.headers["x-forwarded-proto"] === "https" ? "https" : "http";
+    const origin = `${protocol}://${request.headers.host}`;
+    const init = { method: request.method, headers: request.headers };
+    if (["POST", "PUT"].includes(request.method)) {
+      init.body = Readable.toWeb(request);
+      init.duplex = "half";
+    }
+    const webRequest = new Request(new URL(url.pathname + url.search, origin), init);
+    const store = useFirestore() ? accountFirestoreStore : await localAccountStore();
+    const result = await handleAccountPresets(webRequest, user.id, store);
+    response.writeHead(result.status, Object.fromEntries(result.headers));
+    response.end(Buffer.from(await result.arrayBuffer()));
+  } catch {
+    sendJson(response, 503, { error: "账号预设服务暂不可用，请稍后重试。" });
+  }
+  return true;
+}
+
 export async function handlePresetRequest(request, response) {
   let url;
   try {
@@ -235,6 +377,7 @@ export async function handlePresetRequest(request, response) {
   } catch {
     return false;
   }
+  if (url.pathname === ACCOUNT_PRESET_PATH) return handleToolPresetRequest(request, response, url);
   if (url.pathname !== SMART_PRESET_PATH) return false;
 
   const user = getAuthenticatedUser(request);

@@ -3470,6 +3470,13 @@ function setupChatEditor(api) {
   }
   registerUndo({
     capture: () => ({ project, assets }),
+    preset: {
+      capture: () => ({ project }),
+      apply(state) {
+        project = state.project;
+        renderSettings();
+      },
+    },
     restore(state) {
       loadRevision++;
       loading = false;
@@ -3584,6 +3591,8 @@ const CHOICE_DEFAULTS = {
   alpha: true,
   background: "#e5ecf5",
   codec: "vp9",
+  loop: false,
+  backdrop: "checker",
 };
 
 function choiceHasAlpha(project) {
@@ -4081,7 +4090,7 @@ function setupChoiceEditor(api) {
       <label><span>衬底</span>${select("choice-preview-bg", [["checker", "棋盘格"], ["dark", "深色"], ["light", "浅色"]], "checker")}</label>
     </div>${canvasPreview(720, 1280, "", true)}`,
     `<aside class="choice-tools settings-panel" id="choice-tools" aria-labelledby="choice-tools-heading">
-      <h2 class="panel-heading" id="choice-tools-heading" tabindex="-1">预设与导出</h2>
+      <div class="panel-heading"><h2 id="choice-tools-heading" tabindex="-1">预设与导出</h2><button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button></div>
       <div class="choice-tools-body">
         ${heading("底板预设")}
         <div class="choice-presets">${Object.entries(CHOICE_PRESETS).map(([key, preset]) => `
@@ -4156,6 +4165,8 @@ function setupChoiceEditor(api) {
     $$("[data-choice-preset]", tools).forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.choicePreset === project.preset));
     });
+    $("#choice-loop").checked = project.loop;
+    $("#choice-preview-bg").value = project.backdrop;
     $("#choice-question-fields").hidden = !project.showQuestion;
     $("#choice-motion-fields").hidden = project.mode === "reveal";
     $("#choice-cursor-fields").hidden = project.mode !== "cursor";
@@ -4186,7 +4197,7 @@ function setupChoiceEditor(api) {
     }
     schedule = buildChoiceSchedule(project);
     layout = measureChoices(ctx, project);
-    stage.dataset.backdrop = $("#choice-preview-bg").value;
+    stage.dataset.backdrop = project.backdrop;
     const size = `${width} × ${height} · ${project.fps} fps`;
     const seconds = `${Number(schedule.duration.toFixed(2))} 秒`;
     $("#preview-info").textContent = `${size} · ${seconds}${choiceHasAlpha(project) ? " · 透明" : ""}`;
@@ -4229,7 +4240,7 @@ function setupChoiceEditor(api) {
     duration: () => schedule.duration,
     segments: () => schedule.segments,
     draw: (time) => renderChoices(ctx, project, schedule, layout, time),
-    loop: () => $("#choice-loop").checked,
+    loop: () => project.loop,
     onPlay: startSound,
     onPause: stopSound,
   });
@@ -4280,7 +4291,11 @@ function setupChoiceEditor(api) {
     $("#choice-tools-heading").focus({ preventScroll: true });
     tools.scrollIntoView({ block: "start" });
   });
-  on($("#choice-preview-bg"), "input", () => { stage.dataset.backdrop = $("#choice-preview-bg").value; });
+  on($("#choice-preview-bg"), "input", ({ target }) => {
+    project.backdrop = target.value;
+    stage.dataset.backdrop = project.backdrop;
+  });
+  on($("#choice-loop"), "input", ({ target }) => { project.loop = target.checked; });
 
   on($(".choice-tabs", settings), "keydown", (event) => {
     const index = TABS.findIndex(([key]) => key === event.target.dataset.choiceTab);
@@ -4394,12 +4409,17 @@ function setupChoiceEditor(api) {
     });
   });
 
+  function restoreProject(state) {
+    project = state;
+    feedback.textContent = "";
+    update(true);
+  }
   registerUndo({
     capture: () => project,
-    restore: (state) => {
-      project = state;
-      feedback.textContent = "";
-      update(true);
+    restore: restoreProject,
+    preset: {
+      capture: () => ({ project }),
+      apply: (state) => restoreProject(state.project),
     },
   });
 }
@@ -6968,19 +6988,31 @@ function setupMixEditor(api) {
     session.queue.find((job) => job.id === session.previewId) ||
     session.queue[0];
   if (initialJob) previewJob(initialJob);
+  function writeSettings() {
+    for (const control of $$("[data-mix-setting]", root)) {
+      const value = settings()[control.dataset.mixSetting];
+      if (control.type === "checkbox") control.checked = value;
+      else control.value = value;
+    }
+    $("#mix-resolution").value = `${settings().width}x${settings().height}`;
+  }
   registerUndo({
     capture: () => ({ session, records }),
+    preset: {
+      capture: () => ({ settings: settings() }),
+      apply(state) {
+        if (locked()) throw new Error("请等当前处理完成后再应用预设。");
+        session.settings = state.settings;
+        writeSettings();
+        syncControls();
+      },
+    },
     restore(state) {
       trimDialog.close();
       Object.assign(session, state.session);
       records = state.records;
       saveRecords();
-      for (const control of $$("[data-mix-setting]", root)) {
-        const value = settings()[control.dataset.mixSetting];
-        if (control.type === "checkbox") control.checked = value;
-        else control.value = value;
-      }
-      $("#mix-resolution").value = `${settings().width}x${settings().height}`;
+      writeSettings();
       renderAssets("hooks");
       renderAssets("bodies");
       renderRecords();
@@ -10156,6 +10188,30 @@ function setupSmartEditor(api) {
   renderAssets();
   registerUndo({
     controls: "[data-smart-setting], #smart-template, #smart-separator, #smart-model, #smart-base-url",
+    preset: {
+      capture() {
+        if (settingsError) throw new Error(settingsError);
+        return { settings: session.settings, options: session.options, uniform: uniformSnapshot() };
+      },
+      apply(state) {
+        if (analysisController || loading || exporting)
+          throw new Error("请等当前处理完成后再应用预设。");
+        session.settings = state.settings;
+        session.options = state.options;
+        settingsError = "";
+        sequenceEdited = true;
+        privateUniform = true;
+        Object.assign(uniformValues, state.uniform.values);
+        uniformEnabled.clear();
+        state.uniform.enabled.forEach((key) => uniformEnabled.add(key));
+        for (const control of $$("[data-smart-setting]", root))
+          control.value = session.settings[control.dataset.smartSetting];
+        $("#smart-template").value = session.settings.template;
+        $("#smart-separator").value = session.settings.separator;
+        refreshFieldChoices();
+        renderOptions();
+      },
+    },
     capture: () => ({
       assets: session.assets.map((asset) => asset.status === "analyzing"
         ? { ...asset, ...analysisPrevious.get(asset.id) }
@@ -10191,7 +10247,343 @@ function setupSmartEditor(api) {
 
 return { setupSmartEditor };
 })();
+const account_preset_modelModule = (() => {
+const { normalizeChatProject } = chat_modelModule;
+const { CHOICE_DEFAULTS, CHOICE_FONTS, CHOICE_LIMIT, CHOICE_MODES, CHOICE_PRESETS, CHOICE_SIZES } = choice_modelModule;
+const { normalizeMixSettings } = mix_modelModule;
+const { normalizeSmartOptions, normalizeSmartSettings, normalizeSmartUniform } = smart_modelModule;
+
+const colorPattern = /^#[\da-f]{6}$/i;
+const format = ["mp4", "mov", "webm"];
+const isObject = (value) => Boolean(value && typeof value === "object" && !Array.isArray(value));
+
+const controlRules = {
+  compose: {
+    "bg-color": "color", resolution: ["1280x720", "1920x1080", "1080x1080", "720x1280"],
+    "video-scale": [30, 100], "video-format": format, "video-alpha": "boolean",
+  },
+  rename: { prefix: 80, start: [0, 999999], digits: ["2", "3", "4"], pattern: ["simple", "date", "original"] },
+  subtitles: { "subtitle-source": 262144, "subtitle-duration": [0.1, 600] },
+  polaroid: { caption: 35, "photo-date": 35, "paper-color": "color", "photo-text-color": "color" },
+  bubbles: {
+    "bubble-text": 100, "bubble-side": ["left", "right"], "bubble-color": "color",
+    "bubble-text-color": "color", "bubble-size": [24, 64],
+  },
+  timer: {
+    "timer-seconds": [1, 60], "timer-title": 24, "timer-end": 24,
+    "timer-ratio": ["portrait", "landscape"], "timer-bg": "color", "timer-color": "color",
+    "animation-format": format, "animation-alpha": "boolean",
+  },
+  palette: { "picked-color": "color" },
+};
+
+const ACCOUNT_PRESET_PATH = "/api/presets";
+const ACCOUNT_PRESET_TOOLS = [...Object.keys(controlRules), "mix", "smart", "chat", "choices"];
+const ACCOUNT_PRESET_BYTES = 256 * 1024;
+
+function accountPresetControlIds(tool) {
+  return Object.keys(controlRules[tool] || {});
+}
+
+function normalizeControls(tool, controls) {
+  const settings = {};
+  for (const [key, rule] of Object.entries(controlRules[tool] || {})) {
+    const value = controls?.[key];
+    if (value === undefined) continue;
+    const text = typeof value === "string";
+    let valid;
+    if (rule === "boolean") valid = typeof value === "boolean";
+    else if (rule === "color") valid = text && colorPattern.test(value);
+    else if (typeof rule === "number") valid = text && value.length <= rule;
+    else if (typeof rule[0] === "number") {
+      const number = Number(value);
+      valid = text && value.trim() && Number.isFinite(number) && number >= rule[0] && number <= rule[1];
+    } else valid = rule.includes(value);
+    if (!valid) throw new Error("部分参数无效，请检查当前设置后再保存。");
+    settings[key] = value;
+  }
+  return settings;
+}
+
+const choiceEnums = {
+  preset: Object.keys(CHOICE_PRESETS),
+  shape: ["rounded", "pill", "ticket", "bevel"],
+  finish: ["flat", "sheen", "glass", "neon"],
+  columns: [1, 2],
+  alignment: ["left", "center"],
+  font: Object.keys(CHOICE_FONTS),
+  weight: [400, 500, 700],
+  mode: CHOICE_MODES.map(([id]) => id),
+  cursorStyle: ["arrow", "dot"],
+  resolution: Object.keys(CHOICE_SIZES),
+  fps: [24, 25, 30, 50, 60],
+  format: [...format, "png"],
+  codec: ["vp9", "vp8"],
+  backdrop: ["checker", "dark", "light"],
+};
+
+const choiceRanges = {
+  width: [32, 96], height: [44, 240], gap: [0, 140], radius: [0, 64],
+  x: [0, 100], y: [0, 100], stroke: [0, 12], shadow: [0, 32],
+  opacity: [0, 100], activeOpacity: [0, 100], size: [14, 84], questionSize: [16, 84],
+  passes: [1, 6], interval: [0.1, 1.5], scale: [0, 22], movement: [0.08, 0.8],
+  cursorSize: [50, 180], delay: [0, 8], hold: [0.2, 8], target: [0.5, 30],
+  hoverVolume: [0, 100], clickVolume: [0, 100],
+};
+
+function normalizeChoiceProject(value) {
+  const project = structuredClone(CHOICE_DEFAULTS);
+  for (const [key, allowed] of Object.entries(choiceEnums)) {
+    if (allowed.includes(value[key])) project[key] = value[key];
+  }
+  for (const [key, [min, max]] of Object.entries(choiceRanges)) {
+    if (typeof value[key] === "number" && Number.isFinite(value[key])) {
+      const number = key === "passes" ? Math.round(value[key]) : value[key];
+      project[key] = Math.max(min, Math.min(max, number));
+    }
+  }
+  for (const [key, fallback] of Object.entries(CHOICE_DEFAULTS)) {
+    if (typeof fallback === "boolean" && typeof value[key] === "boolean") project[key] = value[key];
+    if (typeof fallback === "string" && colorPattern.test(fallback) &&
+        typeof value[key] === "string" && colorPattern.test(value[key])) project[key] = value[key];
+  }
+  if (typeof value.question === "string") project.question = value.question.slice(0, 120);
+  if (Array.isArray(value.options) && value.options.length > 0) {
+    project.options = value.options.slice(0, CHOICE_LIMIT).map((option) => {
+      const entry = { text: typeof option?.text === "string" ? option.text.slice(0, 160) : "" };
+      if (isObject(option?.colors)) {
+        entry.colors = Object.fromEntries(["fill", "border", "text", "active", "activeText"].map((key) => [
+          key, typeof option.colors[key] === "string" && colorPattern.test(option.colors[key]) ? option.colors[key] : project[key],
+        ]));
+      }
+      return entry;
+    });
+  }
+  for (const key of ["first", "final"]) {
+    const index = Number.isInteger(value[key]) ? value[key] : project[key];
+    project[key] = Math.max(0, Math.min(project.options.length - 1, index));
+  }
+  return project;
+}
+
+function normalizeAccountPreset(tool, input) {
+  if (!ACCOUNT_PRESET_TOOLS.includes(tool) || !isObject(input))
+    throw new Error("预设格式无效。");
+  if (tool === "choices") {
+    if (!isObject(input.project)) throw new Error("缺少选项动画设置。");
+    return { project: normalizeChoiceProject(input.project) };
+  }
+  if (tool === "chat") return { project: normalizeChatProject(input.project) };
+  if (tool === "mix") return { settings: normalizeMixSettings(input.settings) };
+  if (tool === "smart") return {
+    settings: normalizeSmartSettings(input.settings),
+    options: normalizeSmartOptions(input.options),
+    uniform: normalizeSmartUniform(input.uniform),
+  };
+  const settings = { controls: normalizeControls(tool, input.controls) };
+  if (tool === "subtitles") {
+    settings.rows = Array.isArray(input.rows) ? input.rows.map((row) => ({
+      start: typeof row?.start === "string" ? row.start : "",
+      end: typeof row?.end === "string" ? row.end : "",
+      text: typeof row?.text === "string" ? row.text : "",
+    })) : [];
+  }
+  if (tool === "palette") {
+    settings.colors = Array.isArray(input.colors)
+      ? input.colors.filter((color) => typeof color === "string" && colorPattern.test(color)).slice(0, 24) : [];
+  }
+  return settings;
+}
+
+return { ACCOUNT_PRESET_PATH, ACCOUNT_PRESET_TOOLS, ACCOUNT_PRESET_BYTES, accountPresetControlIds, normalizeAccountPreset };
+})();
+const account_preset_uiModule = (() => {
+const { ACCOUNT_PRESET_BYTES, ACCOUNT_PRESET_PATH } = account_preset_modelModule;
+
+function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toast, cleanup }) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "account-preset-dialog help-dialog";
+  dialog.setAttribute("aria-labelledby", "account-preset-heading");
+  dialog.innerHTML = `
+    <div class="account-preset-header">
+      <h2 id="account-preset-heading"></h2>
+      <button type="button" data-preset-action="close" class="icon-button" aria-label="关闭账号预设">×</button>
+    </div>
+    <p class="account-preset-status" role="status" aria-live="polite"></p>
+    <a class="button primary" data-preset-signin target="_top" hidden>用 ChatGPT 登录</a>
+    <button class="button secondary" type="button" data-preset-action="reload" hidden>刷新预设</button>
+    <div data-preset-controls hidden>
+      <form class="account-preset-form">
+        <label class="field"><span>新预设名称</span><input type="text" maxlength="60" required></label>
+        <button class="button primary" type="submit">保存到账号</button>
+      </form>
+      <label class="field"><span>我的预设</span><select></select></label>
+      <div class="account-preset-actions">
+        <button class="button primary" type="button" data-preset-action="apply">应用</button>
+        <button class="button secondary" type="button" data-preset-action="update">更新所选</button>
+        <button class="button secondary" type="button" data-preset-action="delete">删除</button>
+      </div>
+      <p class="account-preset-note">账号预设可在其他设备使用。图片、视频和 API Key 保留在本机。</p>
+    </div>`;
+  document.body.append(dialog);
+  cleanup(() => dialog.remove());
+
+  const $ = (selector) => dialog.querySelector(selector);
+  const status = $(".account-preset-status");
+  const form = $("form");
+  const name = $("input");
+  const list = $("select");
+  const controls = $("[data-preset-controls]");
+  const signIn = $("[data-preset-signin]");
+  const reload = $("[data-preset-action=reload]");
+  const map = new Map();
+  let busy = false;
+  let signedIn = false;
+  let opening = 0;
+
+  $("#account-preset-heading").textContent = `${title} · 账号预设`;
+  signIn.href = `/signin-with-chatgpt?return_to=${encodeURIComponent(location.pathname + "#" + tool)}`;
+
+  const selected = () => map.get(list.value);
+  function sync() {
+    controls.hidden = !signedIn;
+    name.disabled = busy;
+    list.disabled = busy || map.size === 0;
+    $("button[type=submit]").disabled = busy;
+    reload.disabled = busy;
+    for (const action of ["apply", "update", "delete"])
+      $(`[data-preset-action=${action}]`).disabled = busy || !selected();
+  }
+
+  function render(active = list.value) {
+    list.replaceChildren(...Array.from(map.values(), (preset) => new Option(preset.name, preset.id)));
+    if (map.has(active)) list.value = active;
+    else if (!list.options.length) list.add(new Option("还没有保存的预设", ""));
+    sync();
+  }
+
+  async function request(method, preset, data) {
+    const url = new URL(ACCOUNT_PRESET_PATH, location.origin);
+    url.searchParams.set("tool", tool);
+    if (preset) url.searchParams.set("id", preset.id);
+    if (method === "DELETE") url.searchParams.set("revision", preset.updatedAt);
+    let body;
+    if (data) {
+      body = JSON.stringify(data);
+      if (new TextEncoder().encode(body).byteLength > ACCOUNT_PRESET_BYTES)
+        throw new Error("预设超过 256 KiB，请减少需要同步的文字内容。");
+    }
+    const response = await fetch(url, {
+      method, signal, body,
+      ...(body ? { headers: { "Content-Type": "application/json" } } : {}),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw Object.assign(new Error(result.error || "账号预设服务暂不可用。"), {
+      status: response.status,
+    });
+    return result;
+  }
+
+  async function run(operation) {
+    if (busy) return;
+    busy = true;
+    status.textContent = "正在连接账号预设…";
+    signIn.hidden = true;
+    reload.hidden = true;
+    sync();
+    try {
+      await operation();
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error.status === 401) {
+        signedIn = false;
+        map.clear();
+        list.replaceChildren();
+        signIn.hidden = !location.hostname.endsWith(".chatgpt.site");
+        status.textContent = signIn.hidden ? "请先登录 Frame 账号，再刷新预设。" : "登录后可保存并同步此工具的预设。";
+      } else {
+        status.textContent = error.message || "账号预设操作失败，请重试。";
+      }
+      reload.hidden = false;
+    } finally {
+      busy = false;
+      if (!signal.aborted) sync();
+    }
+  }
+
+  function load() {
+    return run(async () => {
+      const { presets } = await request("GET");
+      if (!Array.isArray(presets)) throw new Error("账号预设服务返回了无效列表。");
+      signedIn = true;
+      map.clear();
+      presets.forEach((preset) => map.set(preset.id, preset));
+      render();
+      status.textContent = presets.length ? `${presets.length} 个预设` : "保存当前设置，方便下次使用。";
+    });
+  }
+
+  button.addEventListener("click", () => {
+    opening++;
+    dialog.showModal();
+    load();
+  }, { signal });
+
+  list.addEventListener("change", sync, { signal });
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!signedIn || !name.value.trim()) return;
+    run(async () => {
+      const { preset } = await request("POST", null, { name: name.value.trim(), settings: capture() });
+      map.set(preset.id, preset);
+      render(preset.id);
+      name.value = "";
+      status.textContent = "已保存到账号。";
+    });
+  }, { signal });
+
+  dialog.addEventListener("click", (event) => {
+    const action = event.target.closest("[data-preset-action]")?.dataset.presetAction;
+    if (action === "close") { dialog.close(); return; }
+    if (action === "reload") { load(); return; }
+    const preset = selected();
+    if (!preset || busy) return;
+    if (action === "apply") {
+      const requestedOpening = opening;
+      run(async () => {
+        const { preset: saved } = await request("GET", preset);
+        if (!dialog.open || opening !== requestedOpening || signal.aborted) return;
+        apply(saved.settings);
+        status.textContent = "";
+        dialog.close();
+        toast(`已应用预设「${saved.name}」。`);
+      });
+    }
+    if (action === "update" && window.confirm(`用当前设置更新预设「${preset.name}」？`)) {
+      run(async () => {
+        const { updatedAt } = await request("PUT", preset, { revision: preset.updatedAt, settings: capture() });
+        map.set(preset.id, { ...preset, updatedAt });
+        render(preset.id);
+        status.textContent = "账号预设已更新。";
+      });
+    }
+    if (action === "delete" && window.confirm(`删除账号预设「${preset.name}」？`)) {
+      run(async () => {
+        await request("DELETE", preset);
+        map.delete(preset.id);
+        render();
+        status.textContent = "账号预设已删除。";
+      });
+    }
+  }, { signal });
+}
+
+return { setupAccountPresetUI };
+})();
 (() => {
+const { accountPresetControlIds, normalizeAccountPreset } = account_preset_modelModule;
+const { setupAccountPresetUI } = account_preset_uiModule;
 const { copyUndoState, createUndoHistory } = undo_historyModule;
 const { download, zipFiles, loadImage, canvasBlob } = mediaModule;
 const {
@@ -10599,13 +10991,36 @@ function syncUndoButton() {
 const settingsControls =
   "#settings input[id]:not([type=file]):not([type=password]), #settings textarea[id], #settings select[id]";
 
-function registerUndo({ capture = () => null, restore = () => {}, controls }) {
+function registerUndo({ capture = () => null, restore = () => {}, controls, preset = {} }) {
   const fields = controls ? $$(controls) : [];
   const readFields = () => fields.map((field) =>
     field.type === "checkbox" ? field.checked : field.value,
   );
   let previousFields = readFields();
+  const tool = currentTool;
+  const controlIds = accountPresetControlIds(tool);
+  const presetFields = fields.filter(({ id }) => controlIds.includes(id));
   undoEditor = {
+    capturePreset: () => normalizeAccountPreset(tool, {
+      controls: Object.fromEntries(presetFields.map((field) => [
+        field.id, field.type === "checkbox" ? field.checked : field.value,
+      ])),
+      ...preset.capture?.(),
+    }),
+    applyPreset(state) {
+      const normalized = normalizeAccountPreset(tool, state);
+      const model = preset.apply ? null : copyUndoState(capture());
+      recordEdit(() => {
+        for (const field of presetFields) {
+          if (!Object.hasOwn(normalized.controls || {}, field.id)) continue;
+          const value = normalized.controls[field.id];
+          if (field.type === "checkbox") field.checked = value;
+          else field.value = value;
+        }
+        if (preset.apply) preset.apply(normalized);
+        else restore(model);
+      });
+    },
     capture: () => ({ model: copyUndoState(capture()), fields: readFields() }),
     before: () => ({ model: copyUndoState(capture()), fields: previousFields }),
     refreshFields: () => { previousFields = readFields(); },
@@ -10857,7 +11272,7 @@ function mountTool(id, settings, preview, sidebar = "") {
     id === "smart" ? "可选 AI 分析" : "浏览器处理";
   const tool = tools.find((t) => t.id === id);
   $("#workspace").innerHTML =
-    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><span class="workspace-badge">${tool.format}</span></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
+    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${id === "choices" ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
   $("#breadcrumb-current").textContent = tool.name;
   $$(".upload-box").forEach((box) => {
     const fileInput = $("input", box);
@@ -11518,6 +11933,7 @@ function setupRename() {
   registerUndo({
     controls: settingsControls,
     capture: () => ({ files, names }),
+    preset: { apply: () => renameAll() },
     restore(state) {
       ({ files, names } = state);
       render();
@@ -11699,7 +12115,15 @@ function setupSubtitles() {
   generate();
   registerUndo({
     controls: settingsControls,
-    capture: () => (rows),
+    capture: () => rows,
+    preset: {
+      capture: () => ({ rows }),
+      apply(state) {
+        importRevision++;
+        rows = state.rows;
+        render();
+      },
+    },
     restore(state) {
       importRevision++;
       rows = state;
@@ -12233,6 +12657,14 @@ function setupPalette() {
   registerUndo({
     controls: settingsControls,
     capture: () => ({ image, colors }),
+    preset: {
+      capture: () => ({ colors }),
+      apply(state) {
+        colors = state.colors;
+        showColors();
+        setColor($("#picked-color").value);
+      },
+    },
     restore(state) {
       revision++;
       ({ image, colors } = state);
@@ -12272,6 +12704,17 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
   const state = undoState || toolStates.get(id);
   toolStates.delete(id);
   if (state) undoEditor.restore(state);
+  const presetEditor = undoEditor;
+  setupAccountPresetUI({
+    button: $("[data-account-preset-open]", $("#workspace")),
+    tool: id,
+    title: tool.name,
+    signal: toolController.signal,
+    capture: presetEditor.capturePreset,
+    apply: (settings) => presetEditor.applyPreset(settings),
+    toast,
+    cleanup: (cleanup) => cleanups.push(cleanup),
+  });
   syncUndoButton();
   renderNavigation();
   window.scrollTo({ top: 0, behavior: "instant" });
