@@ -27,6 +27,7 @@ const modules = [
   "video",
   "chat-model",
   "chat-renderer",
+  "chat-multitrack",
   "chat-ui",
   "choice-model",
   "choice-renderer",

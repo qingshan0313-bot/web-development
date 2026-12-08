@@ -5,6 +5,7 @@ import {
   getChatFrame,
 } from "./chat-model.js";
 import { renderChat } from "./chat-renderer.js";
+import { setupChatMultitrack } from "./chat-multitrack.js";
 import { download, loadImage, canvasBlob } from "./media.js";
 import {
   VIDEO_FORMATS,
@@ -65,7 +66,7 @@ export function setupChatEditor(api) {
     loadRevision = 0,
     loading = false,
     invalid = "",
-    timeline;
+    timeline, multitrack;
   let stored;
   try {
     stored = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
@@ -272,7 +273,7 @@ export function setupChatEditor(api) {
   const canvas = $("#canvas"),
     ctx = canvas.getContext("2d");
   $(".workspace-heading p").textContent =
-    "编排台词，设置输入节奏和键盘画面，预览后导出。";
+    "编排台词，拖动多轨时间轴调整节奏，预览后导出。";
   const actions = document.createElement("div");
   actions.className = "chat-header-actions";
   actions.innerHTML = `<span id="chat-save-status">草稿已就绪</span><button id="export" class="button primary">${icon("download")}导出动画</button>`;
@@ -294,6 +295,7 @@ export function setupChatEditor(api) {
       canvas.height = config.outputHeight;
     }
     renderChat(ctx, config, getChatFrame(schedule, time), assets);
+    multitrack?.position(time);
     const transparent =
       config.outputFormat === "mov" && config.transparentBackground;
     canvas.classList.toggle("chat-transparent-preview", transparent);
@@ -304,7 +306,60 @@ export function setupChatEditor(api) {
   timeline = createTimeline({
     duration: () => schedule.duration,
     draw: render,
-    segments: () => schedule.segments.filter((segment) => segment.length > 0),
+    segments: () => [],
+  });
+
+  const multiRoot = document.createElement("section");
+  $(".chat-workspace .editor-layout").after(multiRoot);
+  multitrack = setupChatMultitrack({
+    root: multiRoot, on,
+    getSchedule: () => schedule,
+    seek: time => timeline.seek(time),
+    pause: () => timeline.pause(),
+    currentTime: () => timeline.getCurrentTime(),
+    hasImage: () => Boolean(assets.backgroundImage),
+    chooseImage: () => {
+      showTab("screen");
+      $("#chat-image").click();
+    },
+    setHold: value => {
+      project.endHold = Math.max(0, Math.min(10, value));
+      $("#chat-end").value = project.endHold;
+      refresh();
+    },
+    reset: () => {
+      delete project.timelineBackgroundStart;
+      delete project.timelineBackgroundEnd;
+      for (const message of project.messages) {
+        delete message.timelineStart;
+        delete message.timelineTyping;
+        delete message.timelineHide;
+      }
+      refresh();
+    },
+    commit: (clip, edit) => recordEdit(() => {
+      if (edit.background) {
+        project.timelineBackgroundStart = edit.start;
+        project.timelineBackgroundEnd = edit.end;
+      } else {
+        const before = new Map(schedule.messages.map(message => [message.id, message]));
+        const following = new Set(edit.following || []);
+        for (const message of project.messages) {
+          const previous = before.get(message.id);
+          if (!previous) continue;
+          if (message.id === clip.id) Object.assign(message, edit.fields);
+          else {
+            const offset = following.has(message.id) ? edit.delta : 0;
+            message.timelineStart = Math.max(0, previous.start + offset);
+            if (offset && Number.isFinite(previous.visibleEnd)) {
+              message.timelineHide = Math.max(0, previous.visibleEnd + offset);
+            }
+          }
+        }
+      }
+      refresh();
+      timeline.seek(edit.start);
+    }),
   });
 
   function showTab(next, save = true) {
@@ -404,6 +459,7 @@ export function setupChatEditor(api) {
       schedule = buildChatSchedule(project);
       invalid = "";
       timeline.refresh();
+      multitrack?.refresh();
     } catch (error) {
       invalid = `${error.message} 预览保留上一个有效版本。`;
     }
@@ -734,6 +790,8 @@ export function setupChatEditor(api) {
       }
       if (action === "choose-image") $("#chat-image").click();
       if (action === "remove-image") {
+        delete project.timelineBackgroundStart;
+        delete project.timelineBackgroundEnd;
         loadRevision++;
         loading = false;
         assets = {
