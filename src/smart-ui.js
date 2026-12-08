@@ -392,24 +392,24 @@ export function setupSmartEditor(api) {
     }
   }
 
-  async function loadAuthConfig(force = false) {
-    if (authConfig.loaded && !force) return authConfig;
+  function setAuthConfig({ googleClientId = null, user = null } = {}) {
+    authConfig = { loaded: true, googleClientId, user };
+    updateAccountUI();
+  }
+
+  window.addEventListener("frame:google-sign-in", ({ detail }) => {
+    setAuthConfig(detail);
+  }, { signal });
+
+  async function loadAuthConfig() {
+    if (authConfig.loaded) return authConfig;
+    let data;
     try {
       const response = await fetch(authConfigURL, { signal });
-      if (response.ok && response.headers.get("Content-Type")?.includes("application/json")) {
-        const data = await response.json();
-        authConfig = {
-          loaded: true,
-          googleClientId: data.googleClientId || null,
-          user: data.user || null,
-        };
-      } else {
-        authConfig = { loaded: true, googleClientId: null, user: null };
-      }
-    } catch {
-      authConfig = { loaded: true, googleClientId: null, user: null };
-    }
-    updateAccountUI();
+      if (response.ok && response.headers.get("Content-Type")?.includes("application/json"))
+        data = await response.json();
+    } catch {}
+    if (!authConfig.loaded && !signal.aborted) setAuthConfig(data || undefined);
     return authConfig;
   }
 

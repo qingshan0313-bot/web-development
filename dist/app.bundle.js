@@ -390,7 +390,54 @@ function recordCanvas(
 
 return { download, zipFiles, loadImage, canvasBlob, recordCanvas };
 })();
+const media_librariesModule = (() => {
+const pendingScripts = new Map();
+
+function loadScript(source, getLibrary, label) {
+  const loaded = getLibrary();
+  if (loaded) return Promise.resolve(loaded);
+  if (pendingScripts.has(source)) return pendingScripts.get(source);
+
+  const script = document.createElement("script");
+  script.src = source;
+  const pending = new Promise((resolve, reject) => {
+    const fail = () => {
+      script.remove();
+      reject(new Error(`${label}加载失败，请检查工具目录或网络后重试。`));
+    };
+    script.onerror = fail;
+    script.onload = () => {
+      const library = getLibrary();
+      if (library) resolve(library);
+      else fail();
+    };
+    document.head.append(script);
+  }).finally(() => pendingScripts.delete(source));
+  pendingScripts.set(source, pending);
+  return pending;
+}
+
+function loadMediabunny(signal) {
+  signal?.throwIfAborted();
+  const pending = loadScript("vendor/mediabunny.js", () => globalThis.Mediabunny, "视频编码组件");
+  if (!signal) return pending;
+
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    void pending.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+function loadFFmpeg() {
+  return loadScript("vendor/ffmpeg/ffmpeg.js", () => globalThis.FFmpegWASM?.FFmpeg, "FFmpeg");
+}
+
+return { loadMediabunny, loadFFmpeg };
+})();
 const prores_exportModule = (() => {
+const { loadFFmpeg } = media_librariesModule;
+
 /** Single-thread, browser-local ProRes 4444 export. The encoder runs in an owned worker. */
 const MAX_INPUT_BYTES = 256 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 512 * 1024 * 1024;
@@ -445,19 +492,16 @@ function withProResEncoder(
         `${label}需要通过本地 HTTP 服务或 HTTPS 网站打开。请运行 npm run dev，或使用已部署的网址。`,
       );
     }
-    const FFmpeg = globalThis.FFmpegWASM?.FFmpeg;
-    if (!FFmpeg)
-      throw new Error(
-        `${label}未加载，请保留完整 vendor/ffmpeg 目录并刷新页面。`,
-      );
+    onProgress?.(0, `正在加载${label}…`);
+    checkAbort();
+    const FFmpeg = await waitWithAbort(loadFFmpeg(), signal);
+    checkAbort();
     const ffmpeg = new FFmpeg();
     const abort = () => ffmpeg.terminate();
     let timeout;
     let wasmObjectURL;
     signal?.addEventListener("abort", abort, { once: true });
     try {
-      checkAbort();
-      onProgress?.(0, `正在加载${label}…`);
       checkAbort();
       let wasmParts = await Promise.all([0, 1].map(async (index) => {
         const response = await fetch(new URL(`ffmpeg-core.wasm.part${index}`, base), { signal });
@@ -830,6 +874,7 @@ return { withProResEncoder, exportCanvasProRes, exportVideoProRes };
 })();
 const video_exportModule = (() => {
 const { recordCanvas } = mediaModule;
+const { loadMediabunny } = media_librariesModule;
 const { exportCanvasProRes, exportVideoProRes } = prores_exportModule;
 
 /** Shared format contract for all animation and video tools. */
@@ -857,14 +902,14 @@ function abortError() {
 function checkAbort(signal) {
   if (signal?.aborted) throw abortError();
 }
-function mediaLibrary(format = "mp4") {
-  if (!globalThis.Mediabunny)
-    throw new Error("视频编码组件未加载，请保留完整工具目录并刷新页面。");
+async function mediaLibrary(format, signal) {
   if (typeof VideoEncoder === "undefined")
     throw new Error(
       `当前浏览器不支持 ${format === "webm" ? "WebM" : "H.264"} 硬件或软件编码，请使用新版 Chrome / Edge 打开本地页面或 HTTPS 网站。`,
     );
-  return globalThis.Mediabunny;
+  const library = await loadMediabunny(signal);
+  checkAbort(signal);
+  return library;
 }
 function createOutput(library) {
   const container = new library.Mp4OutputFormat({ fastStart: "in-memory" });
@@ -954,12 +999,12 @@ async function exportCanvasVideo(
     canvas.height % 2
   )
     throw new Error("视频画布的宽高必须是正偶数。");
-  const library = mediaLibrary(format);
   const webm = format === "webm";
   const codec = webm ? webmCodec : "avc";
   if (webm && !["vp8", "vp9"].includes(codec)) throw new Error("请选择 VP8 或 VP9 编码。");
-  const quality = new library.Quality({ bitrate: videoBitsPerSecond });
   onProgress?.(0, `正在准备 ${webm ? codec.toUpperCase() : "H.264"} 编码器`);
+  const library = await mediaLibrary(format, signal);
+  const quality = new library.Quality({ bitrate: videoBitsPerSecond });
   if (webm) {
     if (!(await library.canEncodeVideo(codec, {
       width: canvas.width, height: canvas.height, frameRate: fps, quality,
@@ -1046,7 +1091,8 @@ async function convertVideoBlob(
   checkAbort(signal);
   if (format === "webm") return blob;
   if (format === "mov") return exportVideoProRes(blob, { signal, onProgress });
-  const library = mediaLibrary();
+  onProgress?.(0, "正在准备视频编码");
+  const library = await mediaLibrary(format, signal);
   const input = new library.Input({
     source: new library.BlobSource(blob),
     formats: library.ALL_FORMATS,
@@ -1058,7 +1104,6 @@ async function convertVideoBlob(
   };
   signal?.addEventListener("abort", cancel, { once: true });
   try {
-    onProgress?.(0, "正在准备视频编码");
     const video = await input.getPrimaryVideoTrack();
     if (!video) throw new Error("未找到视频画面，无法导出。");
     await requireH264(
@@ -4853,6 +4898,7 @@ return { MIX_DEFAULTS, normalizeMixSettings, mixAssetKey, buildMixQueue, normali
 const video_joinModule = (() => {
 const { mixTransitionSpan, mixTransitionAmount, paintMixTransition } = mix_modelModule;
 const { withProResEncoder } = prores_exportModule;
+const { loadMediabunny } = media_librariesModule;
 
 const SAMPLE_RATE = 48000;
 const AUDIO_CHUNK = SAMPLE_RATE / 2;
@@ -5337,15 +5383,13 @@ async function joinVideos(
       signal,
       onProgress,
     });
-  const library = globalThis.Mediabunny;
-  if (
-    !library ||
-    typeof VideoEncoder === "undefined" ||
-    typeof VideoDecoder === "undefined"
-  )
+  if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined")
     throw new Error(
       "拼接需要浏览器视频编解码支持，请使用新版 Chrome / Edge 打开完整本地工具或 HTTPS 网站。",
     );
+  onProgress?.(0, "正在准备视频编码");
+  const library = await loadMediabunny(signal);
+  check(signal);
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -8937,24 +8981,24 @@ function setupSmartEditor(api) {
     }
   }
 
-  async function loadAuthConfig(force = false) {
-    if (authConfig.loaded && !force) return authConfig;
+  function setAuthConfig({ googleClientId = null, user = null } = {}) {
+    authConfig = { loaded: true, googleClientId, user };
+    updateAccountUI();
+  }
+
+  window.addEventListener("frame:google-sign-in", ({ detail }) => {
+    setAuthConfig(detail);
+  }, { signal });
+
+  async function loadAuthConfig() {
+    if (authConfig.loaded) return authConfig;
+    let data;
     try {
       const response = await fetch(authConfigURL, { signal });
-      if (response.ok && response.headers.get("Content-Type")?.includes("application/json")) {
-        const data = await response.json();
-        authConfig = {
-          loaded: true,
-          googleClientId: data.googleClientId || null,
-          user: data.user || null,
-        };
-      } else {
-        authConfig = { loaded: true, googleClientId: null, user: null };
-      }
-    } catch {
-      authConfig = { loaded: true, googleClientId: null, user: null };
-    }
-    updateAccountUI();
+      if (response.ok && response.headers.get("Content-Type")?.includes("application/json"))
+        data = await response.json();
+    } catch {}
+    if (!authConfig.loaded && !signal.aborted) setAuthConfig(data || undefined);
     return authConfig;
   }
 
@@ -12862,8 +12906,6 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape" && operationController) operationController.abort();
 });
-hydrateIcons();
-renderTools();
 function followToolLink() {
   if (operationController) {
     history.replaceState(
@@ -12882,7 +12924,6 @@ function followToolLink() {
   }
 }
 window.addEventListener("hashchange", followToolLink);
-followToolLink();
 
 // 全站前置登录 Gatekeeper 逻辑
 (async function initGlobalAuthGate() {
@@ -12941,6 +12982,7 @@ followToolLink();
 
     const clientId = data.googleClientId;
     if (clientId) {
+      let verifying = false;
       const script = document.createElement("script");
       script.src = "https://accounts.google.com/gsi/client";
       script.async = true;
@@ -12950,7 +12992,8 @@ followToolLink();
         window.google.accounts.id.initialize({
           client_id: clientId,
           callback: async (resp) => {
-            if (!resp?.credential) return;
+            if (!resp?.credential || verifying) return;
+            verifying = true;
             status.textContent = "正在验证登录…";
             try {
               const authRes = await fetch("/api/auth/google", {
@@ -12959,11 +13002,15 @@ followToolLink();
                 body: JSON.stringify({ credential: resp.credential }),
               });
               const authData = await authRes.json();
-              if (!authRes.ok) throw new Error(authData.error || "登录失败");
+              if (!authRes.ok || !authData.user) throw new Error(authData.error || "登录失败");
+              buttonResizeObserver.disconnect();
               updateProfileUI(authData.user);
-              location.reload();
+              window.dispatchEvent(new CustomEvent("frame:google-sign-in", {
+                detail: { googleClientId: clientId, user: authData.user },
+              }));
             } catch (err) {
               status.textContent = err.message || "登录失败，请重试";
+              verifying = false;
             }
           },
         });
@@ -12993,6 +13040,9 @@ followToolLink();
     console.warn("Auth config check error:", err);
   }
 })();
+hydrateIcons();
+renderTools();
+followToolLink();
 
 
 })();

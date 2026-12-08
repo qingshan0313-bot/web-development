@@ -12,3 +12,4 @@ exports/
 data/
 *.tar.gz
 *.zip
+/dist/.compressed/

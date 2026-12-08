@@ -2278,8 +2278,6 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape" && operationController) operationController.abort();
 });
-hydrateIcons();
-renderTools();
 function followToolLink() {
   if (operationController) {
     history.replaceState(
@@ -2298,7 +2296,6 @@ function followToolLink() {
   }
 }
 window.addEventListener("hashchange", followToolLink);
-followToolLink();
 
 // 全站前置登录 Gatekeeper 逻辑
 (async function initGlobalAuthGate() {
@@ -2357,6 +2354,7 @@ followToolLink();
 
     const clientId = data.googleClientId;
     if (clientId) {
+      let verifying = false;
       const script = document.createElement("script");
       script.src = "https://accounts.google.com/gsi/client";
       script.async = true;
@@ -2366,7 +2364,8 @@ followToolLink();
         window.google.accounts.id.initialize({
           client_id: clientId,
           callback: async (resp) => {
-            if (!resp?.credential) return;
+            if (!resp?.credential || verifying) return;
+            verifying = true;
             status.textContent = "正在验证登录…";
             try {
               const authRes = await fetch("/api/auth/google", {
@@ -2375,11 +2374,15 @@ followToolLink();
                 body: JSON.stringify({ credential: resp.credential }),
               });
               const authData = await authRes.json();
-              if (!authRes.ok) throw new Error(authData.error || "登录失败");
+              if (!authRes.ok || !authData.user) throw new Error(authData.error || "登录失败");
+              buttonResizeObserver.disconnect();
               updateProfileUI(authData.user);
-              location.reload();
+              window.dispatchEvent(new CustomEvent("frame:google-sign-in", {
+                detail: { googleClientId: clientId, user: authData.user },
+              }));
             } catch (err) {
               status.textContent = err.message || "登录失败，请重试";
+              verifying = false;
             }
           },
         });
@@ -2409,4 +2412,7 @@ followToolLink();
     console.warn("Auth config check error:", err);
   }
 })();
+hydrateIcons();
+renderTools();
+followToolLink();
 

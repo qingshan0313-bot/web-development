@@ -1,4 +1,5 @@
 import { recordCanvas } from "./media.js";
+import { loadMediabunny } from "./media-libraries.js";
 import { exportCanvasProRes, exportVideoProRes } from "./prores-export.js";
 
 /** Shared format contract for all animation and video tools. */
@@ -26,14 +27,14 @@ function abortError() {
 function checkAbort(signal) {
   if (signal?.aborted) throw abortError();
 }
-function mediaLibrary(format = "mp4") {
-  if (!globalThis.Mediabunny)
-    throw new Error("视频编码组件未加载，请保留完整工具目录并刷新页面。");
+async function mediaLibrary(format, signal) {
   if (typeof VideoEncoder === "undefined")
     throw new Error(
       `当前浏览器不支持 ${format === "webm" ? "WebM" : "H.264"} 硬件或软件编码，请使用新版 Chrome / Edge 打开本地页面或 HTTPS 网站。`,
     );
-  return globalThis.Mediabunny;
+  const library = await loadMediabunny(signal);
+  checkAbort(signal);
+  return library;
 }
 function createOutput(library) {
   const container = new library.Mp4OutputFormat({ fastStart: "in-memory" });
@@ -123,12 +124,12 @@ export async function exportCanvasVideo(
     canvas.height % 2
   )
     throw new Error("视频画布的宽高必须是正偶数。");
-  const library = mediaLibrary(format);
   const webm = format === "webm";
   const codec = webm ? webmCodec : "avc";
   if (webm && !["vp8", "vp9"].includes(codec)) throw new Error("请选择 VP8 或 VP9 编码。");
-  const quality = new library.Quality({ bitrate: videoBitsPerSecond });
   onProgress?.(0, `正在准备 ${webm ? codec.toUpperCase() : "H.264"} 编码器`);
+  const library = await mediaLibrary(format, signal);
+  const quality = new library.Quality({ bitrate: videoBitsPerSecond });
   if (webm) {
     if (!(await library.canEncodeVideo(codec, {
       width: canvas.width, height: canvas.height, frameRate: fps, quality,
@@ -215,7 +216,8 @@ export async function convertVideoBlob(
   checkAbort(signal);
   if (format === "webm") return blob;
   if (format === "mov") return exportVideoProRes(blob, { signal, onProgress });
-  const library = mediaLibrary();
+  onProgress?.(0, "正在准备视频编码");
+  const library = await mediaLibrary(format, signal);
   const input = new library.Input({
     source: new library.BlobSource(blob),
     formats: library.ALL_FORMATS,
@@ -227,7 +229,6 @@ export async function convertVideoBlob(
   };
   signal?.addEventListener("abort", cancel, { once: true });
   try {
-    onProgress?.(0, "正在准备视频编码");
     const video = await input.getPrimaryVideoTrack();
     if (!video) throw new Error("未找到视频画面，无法导出。");
     await requireH264(

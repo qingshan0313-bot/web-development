@@ -1,5 +1,8 @@
 import { readFile, writeFile, copyFile, mkdir, cp, unlink, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+import { promisify } from "node:util";
+import { brotliCompress, constants, gzip } from "node:zlib";
 
 const root = new URL("./", import.meta.url);
 const sitesBuild = process.argv.includes("--sites");
@@ -18,6 +21,7 @@ const browserFiles = [
 const modules = [
   "undo-history",
   "media",
+  "media-libraries",
   "prores-export",
   "video-export",
   "video",
@@ -83,6 +87,32 @@ console.log(
   `Built ${fileURLToPath(new URL("app.bundle.js", browserOutput))} (${Buffer.byteLength(bundle)} bytes)`,
 );
 
+const indexURL = new URL("index.html", browserOutput);
+const versioned = [...browserFiles.filter((file) => /\.(css|svg)$/.test(file)), "app.bundle.js"];
+let index = await readFile(indexURL, "utf8");
+for (const file of versioned) {
+  const bytes = await readFile(new URL(file, browserOutput));
+  const version = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+  index = index.replace(`"${file}"`, `"${file}?v=${version}"`);
+}
+await writeFile(indexURL, index);
+
+const compressedOutput = new URL(".compressed/", dist);
+if (!sitesBuild) {
+  await mkdir(compressedOutput, { recursive: true });
+  const compressBrotli = promisify(brotliCompress);
+  const compressGzip = promisify(gzip);
+  const brotliOptions = { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } };
+  await Promise.all(["index.html", ...versioned.filter((file) => !file.endsWith(".svg"))].map(async (file) => {
+    const bytes = await readFile(new URL(file, browserOutput));
+    const [br, gz] = await Promise.all([compressBrotli(bytes, brotliOptions), compressGzip(bytes, { level: 9 })]);
+    await Promise.all([
+      writeFile(new URL(`${file}.br`, compressedOutput), br),
+      writeFile(new URL(`${file}.gz`, compressedOutput), gz),
+    ]);
+  }));
+}
+
 const wasmURL = new URL("vendor/ffmpeg/ffmpeg-core.wasm", browserOutput);
 const wasmBytes = await readFile(wasmURL);
 const chunkSize = 16 * 1024 * 1024;
@@ -110,6 +140,6 @@ if (sitesBuild) {
   }, null, 2) + "\n");
 
   // Older static Site builds emitted the same assets directly under dist/.
-  for (const entry of [...browserFiles, "app.bundle.js", "THIRD_PARTY_NOTICES.txt", "vendor/"])
+  for (const entry of [...browserFiles, "app.bundle.js", "THIRD_PARTY_NOTICES.txt", "vendor/", ".compressed/"])
     await rm(new URL(entry, dist), { recursive: true, force: true });
 }

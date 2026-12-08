@@ -2735,7 +2735,6 @@ h2 {
 }
 .auth-gate-dialog::backdrop {
   background: rgba(15, 23, 42, 0.85);
-  backdrop-filter: blur(8px);
 }
 .auth-gate-content {
   padding: 32px 28px;

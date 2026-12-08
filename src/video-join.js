@@ -1,5 +1,6 @@
 import { mixTransitionSpan, mixTransitionAmount, paintMixTransition } from "./mix-model.js";
 import { withProResEncoder } from "./prores-export.js";
+import { loadMediabunny } from "./media-libraries.js";
 
 const SAMPLE_RATE = 48000;
 const AUDIO_CHUNK = SAMPLE_RATE / 2;
@@ -484,15 +485,13 @@ export async function joinVideos(
       signal,
       onProgress,
     });
-  const library = globalThis.Mediabunny;
-  if (
-    !library ||
-    typeof VideoEncoder === "undefined" ||
-    typeof VideoDecoder === "undefined"
-  )
+  if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined")
     throw new Error(
       "拼接需要浏览器视频编解码支持，请使用新版 Chrome / Edge 打开完整本地工具或 HTTPS 网站。",
     );
+  onProgress?.(0, "正在准备视频编码");
+  const library = await loadMediabunny(signal);
+  check(signal);
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
