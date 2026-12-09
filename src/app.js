@@ -20,6 +20,7 @@ import {
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const chatStartupTemplate = $(".reference-chat-loading")?.cloneNode(true);
 const escapeHTML = (value) =>
   String(value).replace(
     /[&<>"']/g,
@@ -2108,16 +2109,50 @@ function setupChatSimulator() {
   const workspace = $("#workspace");
   workspace.classList.remove("chat-workspace", "choice-workspace", "smart-workspace", "mix-workspace");
   workspace.classList.add("reference-chat-workspace");
-  workspace.innerHTML = `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading reference-chat-heading"><div><h1>PolyBuzz 聊天模拟</h1></div><span class="workspace-badge">本机编辑</span></div><iframe class="reference-chat-frame" title="PolyBuzz 聊天模拟工作区" src="./polybuzz-chat/index.html?frame" sandbox="allow-scripts allow-same-origin allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox"></iframe>`;
+  const shell = document.createElement("div");
+  shell.className = "reference-chat-mount";
+  const loading = chatStartupTemplate.cloneNode(true);
+  const status = $("[role=status]", loading);
+  const retry = $("[data-retry-chat-load]", loading);
+  shell.append(loading);
+  workspace.replaceChildren(shell);
   $("#breadcrumb-current").textContent = "PolyBuzz 聊天模拟";
   $("#processing-label").textContent = "浏览器处理";
-  const frame = workspace.querySelector(".reference-chat-frame");
-  // On phones, let Frame own the scroll instead of trapping it in a nested page.
-  let layoutObserver;
-  frame.addEventListener("load", () => {
-    const doc = frame.contentDocument;
-    if (!doc?.body) return;
+  const signal = toolController.signal;
+  let frame, layoutObserver, deadline, slowNotice;
+  const clearClocks = () => {
+    clearTimeout(deadline);
+    clearTimeout(slowNotice);
+  };
+  function start() {
+    clearClocks();
     layoutObserver?.disconnect();
+    frame?.remove();
+    frame = document.createElement("iframe");
+    frame.className = "reference-chat-frame";
+    frame.title = "PolyBuzz 聊天模拟工作区";
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox");
+    frame.setAttribute("aria-busy", "true");
+    frame.inert = true;
+    loading.hidden = false;
+    retry.hidden = true;
+    status.textContent = "正在打开聊天模拟…";
+    frame.src = "./polybuzz-chat/index.html?frame";
+    shell.prepend(frame);
+    slowNotice = setTimeout(() => {
+      status.textContent = "加载比平时慢，正在等待编辑器…";
+    }, 4500);
+    deadline = setTimeout(() => {
+      status.textContent = "没能打开聊天模拟，请重试。";
+      retry.hidden = false;
+    }, 12000);
+  }
+  window.addEventListener("message", (event) => {
+    if (event.origin !== location.origin || event.source !== frame?.contentWindow ||
+        event.data?.type !== "frame:chat-editor-ready" || loading.hidden) return;
+    clearClocks();
+    const doc = frame.contentDocument;
+    // On phones, let Frame own the scroll instead of trapping it in a nested page.
     const fit = () => {
       const height = frame.clientWidth <= 680 ? doc.body.scrollHeight + 2 + "px" : "";
       if (height !== frame.style.height) frame.style.height = height;
@@ -2126,11 +2161,17 @@ function setupChatSimulator() {
     for (const panel of [doc.querySelector("body > header"), doc.querySelector("body > main")]) {
       if (panel) layoutObserver.observe(panel);
     }
+    frame.inert = false;
+    frame.removeAttribute("aria-busy");
+    loading.hidden = true;
     fit();
-  });
+  }, { signal });
+  retry.addEventListener("click", start, { signal });
+  start();
   cleanups.push(() => {
+    clearClocks();
     layoutObserver?.disconnect();
-    frame.remove();
+    shell.remove();
     workspace.classList.remove("reference-chat-workspace");
   });
 }
@@ -2478,4 +2519,5 @@ window.addEventListener("hashchange", followToolLink);
 hydrateIcons();
 renderTools();
 followToolLink();
+delete document.documentElement.dataset.chatBoot;
 

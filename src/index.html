@@ -172,7 +172,34 @@
             >
           </footer>
         </main>
-        <main id="workspace" class="workspace" hidden></main>
+        <main id="workspace" class="workspace" hidden>
+          <div class="reference-chat-loading">
+            <div class="reference-chat-placeholder" aria-hidden="true">
+              <div class="chat-sk-project"><span></span><span></span></div>
+              <div class="chat-sk-assets"><span></span><span></span><span></span></div>
+              <div class="chat-sk-properties"><span></span><span></span><span></span><span></span></div>
+              <div class="chat-sk-preview"><span class="chat-sk-phone"></span></div>
+              <div class="chat-sk-timeline"><span></span><span></span><span></span></div>
+            </div>
+            <div class="chat-sk-status">
+              <p role="status">正在打开聊天模拟…</p>
+              <button type="button" class="button secondary" data-retry-chat-load hidden>重新加载</button>
+            </div>
+          </div>
+        </main>
+        <script>
+          if (location.hash === "#chat-simulator") {
+            document.documentElement.dataset.chatBoot = "";
+            const startup = document.querySelector(".reference-chat-loading");
+            const retry = startup.querySelector("[data-retry-chat-load]");
+            retry.addEventListener("click", () => location.reload());
+            setTimeout(() => {
+              if (!document.documentElement.hasAttribute("data-chat-boot")) return;
+              startup.querySelector("[role=status]").textContent = "工作区未能及时加载，请重试。";
+              retry.hidden = false;
+            }, 12000);
+          }
+        </script>
       </div>
     </div>
     <dialog id="help-dialog" class="help-dialog">

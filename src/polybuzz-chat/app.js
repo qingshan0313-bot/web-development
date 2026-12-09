@@ -1060,6 +1060,11 @@ window.addEventListener('DOMContentLoaded', () => {
  editorReady=true;
  resizePreview();
  sync();
+ // Signal only after the editor and its first canvas frame exist. A document
+ // load alone can succeed even when a dependency failed to initialize.
+ if(window.parent!==window&&new URLSearchParams(location.search).has('frame')){
+  requestAnimationFrame(()=>window.parent.postMessage({type:'frame:chat-editor-ready'},location.origin));
+ }
  if(!presetPreviewPage){
   BackgroundMedia.restore();
   StoryMedia.restore();
