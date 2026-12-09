@@ -845,7 +845,10 @@ function download(blob,name){return window.exportFiles.present(blob,name)}
 $('#saveProject').onclick=async()=>{
  if(exporting)return;
  const dialog=document.createElement('dialog');
- dialog.innerHTML='<form method="dialog" class="paneltitle"><h2>保存项目</h2><button>关闭</button></form><p role="status"></p><div></div>';
+ dialog.innerHTML='<div class="paneltitle"><h2 id="saveProjectTitle">保存项目</h2><button type="button">关闭</button></div><p role="status"></p><div></div>';
+ dialog.setAttribute('aria-labelledby','saveProjectTitle');
+ // Frame's sandbox does not allow native form submission.
+ dialog.querySelector('button').onclick=()=>dialog.close();
  dialog.addEventListener('close',()=>{window.exportFiles.clear();dialog.remove();},{once:true});
  document.body.append(dialog);
  const project=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
