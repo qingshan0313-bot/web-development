@@ -2869,7 +2869,13 @@ h2 {
   }
 }
 /* The simulator uses Frame's chrome; the media editor stays CSS-isolated. */
-.reference-chat-workspace { max-width: 1680px; padding-top: 18px; }
+.reference-chat-workspace {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin-inline: 0;
+  padding: 18px clamp(12px, 1.15vw, 26px) 22px;
+}
 .reference-chat-workspace .back-button { margin-bottom: 8px; }
 .reference-chat-workspace .reference-chat-heading { display:flex; margin-bottom: 14px; }
 .reference-chat-heading .workspace-badge { margin: 0; white-space: nowrap; }
