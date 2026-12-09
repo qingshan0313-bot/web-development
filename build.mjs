@@ -59,6 +59,7 @@ function connectImports(code) {
   );
 }
 await mkdir(browserOutput, { recursive: true });
+await cp(new URL("polybuzz-chat/", new URL("src/", root)), new URL("polybuzz-chat/", browserOutput), { recursive: true });
 await cp(new URL("src/vendor/", root), new URL("vendor/", browserOutput), {
   recursive: true,
 });

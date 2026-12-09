@@ -2868,3 +2868,12 @@ h2 {
     display: none;
   }
 }
+.reference-chat-workspace .workspace-heading { margin-bottom: 12px; }
+.reference-chat-frame {
+  display: block;
+  width: 100%;
+  height: max(690px, calc(100dvh - 140px));
+  border: 1px solid #363140;
+  border-radius: 12px;
+  background: #141319;
+}

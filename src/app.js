@@ -127,6 +127,15 @@ const tools = [
     format: "MP4 / MOV / WebM · 竖屏动画",
   },
   {
+    id: "chat-simulator",
+    name: "PolyBuzz 聊天模拟",
+    category: "video",
+    description: "聊天创作工作区与手机成片预览",
+    meta: "多轨编辑 · 竖屏素材",
+    subtitle: "独立工作区，保留原版聊天编辑流程。",
+    format: "视频 · PNG · 项目文件",
+  },
+  {
     id: "timer",
     name: "数字计时器",
     category: "video",
@@ -2091,6 +2100,19 @@ function setupPalette() {
   });
 }
 
+function setupChatSimulator() {
+  const workspace = $("#workspace");
+  workspace.classList.remove("chat-workspace", "choice-workspace", "smart-workspace", "mix-workspace");
+  workspace.classList.add("reference-chat-workspace");
+  workspace.innerHTML = `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>PolyBuzz 聊天模拟</h1></div></div><iframe class="reference-chat-frame" title="PolyBuzz 聊天模拟工作区" src="./polybuzz-chat/index.html" sandbox="allow-scripts allow-same-origin allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox"></iframe>`;
+  $("#breadcrumb-current").textContent = "PolyBuzz 聊天模拟";
+  $("#processing-label").textContent = "浏览器处理";
+  cleanups.push(() => {
+    workspace.querySelector(".reference-chat-frame")?.remove();
+    workspace.classList.remove("reference-chat-workspace");
+  });
+}
+
 function openTool(id, sourceCategory = activeCategory, undoState) {
   const tool = tools.find((item) => item.id === id);
   if (!tool) return;
@@ -2114,14 +2136,15 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
     bubbles: setupBubbles,
     palette: setupPalette,
     chat: setupChatAnimation,
+    "chat-simulator": setupChatSimulator,
     timer: setupTimer,
     choices: () => setupChoiceEditor(editorApi()),
   })[id]();
   const state = undoState || toolStates.get(id);
   toolStates.delete(id);
-  if (state) undoEditor.restore(state);
+  if (state && undoEditor) undoEditor.restore(state);
   const presetEditor = undoEditor;
-  setupAccountPresetUI({
+  if (presetEditor) setupAccountPresetUI({
     button: $("[data-account-preset-open]", $("#workspace")),
     tool: id,
     title: tool.name,

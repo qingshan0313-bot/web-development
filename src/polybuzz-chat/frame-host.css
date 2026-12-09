@@ -1,0 +1,2 @@
+/* Only the requested chat workspace is offered by Frame. */
+nav [data-module]:not([data-module="chat"]) { display: none !important; }
