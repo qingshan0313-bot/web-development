@@ -161,3 +161,75 @@ body button.active {
 .playbar #time {flex:0 0 auto;white-space:nowrap;}
 #seek {flex:1;min-width:28px;width:0;}
 #projectName {border-color:var(--stroke);background:#f7f8fa;}
+
+/* The interaction inspector is editor chrome. Keep the theme samples and
+   Canvas artwork independent from Frame's workspace palette. */
+.editing-interaction #storyInspector {
+  background:var(--panel); color:var(--ink); container-type:inline-size;
+}
+.editing-interaction .inspector-content {padding:8px 10px;}
+.editing-interaction .story-inspector-title {min-height:28px;}
+.ix-tabs {
+  grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px;
+  margin:6px 0 8px; padding:4px 0; background:var(--panel); border-color:var(--stroke);
+}
+.ix-tabs button {
+  min-height:28px; min-width:0; padding:3px 2px; font-size:11px; line-height:1.25;
+  color:var(--muted); border:1px solid transparent; border-radius:6px;
+}
+.ix-tabs button[aria-selected=true] {
+  color:var(--bright); background:var(--tint); border:1px solid #bed4fa;
+}
+.ix-body {gap:7px;}
+.ix-body h3 {margin:4px 0 0; font-size:12px;}
+#storyInspector .ix-body label, #storyInspector .ix-fields label {
+  min-width:0; margin:0; gap:3px; font-size:12px;
+}
+#storyInspector .ix-body :is(input,textarea,select),
+#storyInspector .ix-fields input {font-size:12px; margin-top:0;}
+#storyInspector .ix-body textarea {min-height:38px; padding:5px 7px;}
+#storyInspector .ix-body textarea[data-story-field=prompt] {height:52px;}
+.ix-body textarea[data-ix-option] {height:38px;}
+.ix-toggle {padding:1px 0; min-height:24px;}
+.ix-toggle input {width:14px; height:14px; flex:none; accent-color:var(--purple);}
+.ix-section-heading span {color:var(--muted); font-size:11px;}
+.ix-option {
+  min-width:0; padding:6px 8px; gap:5px;
+  background:#f7f8fa; border:1px solid var(--stroke); border-radius:8px;
+}
+.ix-option-head {flex-direction:row; align-items:center; flex-wrap:wrap; gap:4px 8px;}
+.ix-option-head b {font-size:12px;}
+.ix-option-head button {min-height:24px; padding:2px 5px; font-size:11px;}
+.ix-choices,.ix-targets,.ix-fields,.ix-layouts,.ix-themes,.ix-sound {gap:6px;}
+.ix-fields {grid-template-columns:repeat(2,minmax(0,1fr));}
+.ix-sound {grid-template-columns:minmax(0,1fr) auto;}
+.ix-sound button {height:auto;}
+.ix-choices button,.ix-targets button {padding:4px 6px; font-size:11px;}
+.ix-layouts>button,.ix-themes>button {gap:5px; padding:5px; font-size:11px;}
+.ix-themes strong {font-size:12px;}
+.ix-layout-symbol {border-color:#a1b4cd;}
+.ix-layout-symbol i {background:#6e9cdf;}
+.ix-layout-symbol i:first-child {background:#b0c4df;}
+.ix-layout-symbol.bottom {background:linear-gradient(transparent 40%,#edf4ff 40%);}
+.ix-layout-symbol.modal {border-color:#dce7f6;}
+.ix-choices button[aria-pressed=true],.ix-targets button[aria-pressed=true],
+.ix-layouts>button[aria-pressed=true],.ix-themes>button[aria-pressed=true] {
+  color:var(--bright); background:var(--tint); border-color:#a9c9ff; box-shadow:none;
+}
+.ix-body details {padding:7px; border-color:var(--stroke); background:#f7f8fa;}
+.ix-body details[open] {gap:7px;}
+.ix-body summary {font-size:12px;}
+.ix-preview-bar {
+  gap:4px; margin-top:8px; padding:5px 0; bottom:0;
+  background:var(--panel); border-top:1px solid var(--stroke);
+}
+.ix-preview-bar button {min-width:0; padding:4px 2px; font-size:11px; white-space:normal;}
+#storyInspector .ix-timing {font-size:11px !important; margin:5px 0;}
+.ix-warning {color:#854d13; background:#fff6e6; padding:6px; font-size:12px;}
+@container (max-width:270px) {
+  .ix-layouts {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+/* The internal cue markers are controls, not part of the exported image. */
+.story-cues .story-message {background:var(--tint); border-color:#a9c9ff; color:var(--bright);}
+.story-block.story-text-clip {background:#e8eff8; border-color:#b0c4df; color:#284e76;}
+.story-block.story-text-clip.is-selected {border-color:var(--purple);}
