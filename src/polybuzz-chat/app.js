@@ -69,7 +69,10 @@ function contentDuration(){
 }
 function endHold(){return Math.max(0,Math.min(60,Number(state.endHold)||0))}
 function total(){return contentDuration()+(state.module==='chat'?endHold():0)}
-function legacyTotal(){return state.module==='chat'?Math.max(1,BackgroundMedia.duration(),...state.messages.map(m=>Number(m.speechEnd)||0),Math.max(...state.messages.map(m=>Number(m.bubbleEnd)||0),Math.max(0,...schedule().map(s=>s.end))+entryDuration())+Number(state.endHold===undefined?state.hold||0:0)):Number(state.duration)||(['home','inbox'].includes(state.module)?HomeExplore.playbackDefaults.duration:12)}
+function legacyTotal(){
+ if(state.module==='chat'&&!state.videoName&&!BackgroundMedia.loaded&&Number.isFinite(state.story?.canvasDuration))return state.story.canvasDuration;
+ return state.module==='chat'?Math.max(1,BackgroundMedia.duration(),...state.messages.map(m=>Number(m.speechEnd)||0),Math.max(...state.messages.map(m=>Number(m.bubbleEnd)||0),Math.max(0,...schedule().map(s=>s.end))+entryDuration())+Number(state.endHold===undefined?state.hold||0:0)):Number(state.duration)||(['home','inbox'].includes(state.module)?HomeExplore.playbackDefaults.duration:12)
+}
 const ftime=t=>`${String(Math.floor(t/60)).padStart(2,'0')}:${(t%60).toFixed(1).padStart(4,'0')}`;
 function stop(){
  InteractionDesign.silence();playing=false;last=0;

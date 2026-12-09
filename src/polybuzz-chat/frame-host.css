@@ -233,3 +233,14 @@ body button.active {
 .story-cues .story-message {background:var(--tint); border-color:#a9c9ff; color:var(--bright);}
 .story-block.story-text-clip {background:#e8eff8; border-color:#b0c4df; color:#284e76;}
 .story-block.story-text-clip.is-selected {border-color:var(--purple);}
+
+/* Make background trim handles distinguishable from the separate end hold. */
+.story-materials .story-edge {
+  width:clamp(8px,30%,16px); color:var(--bright);
+  background:#ebf3ff; border-inline:1px solid #bed4fa;
+}
+.story-materials .story-edge:is(:hover,:focus-visible) {
+  color:#fff; background:var(--purple); border-color:var(--purple);
+}
+.story-end-hold {border-color:#91b5ed;}
+button.story-hold-handle {background:#4779bc; border-color:#91b5ed;}

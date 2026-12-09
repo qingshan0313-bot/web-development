@@ -18,6 +18,7 @@ const StoryModel = (() => {
   function normalize(raw, includeOverlays = true) {
     if (!raw || typeof raw !== 'object') return undefined;
     const clean = { pauses: [] };
+    if (Number.isFinite(raw.canvasDuration)) clean.canvasDuration = clamp(raw.canvasDuration, .1, 3600);
     for (const key of ['a', 'b']) {
       const media = raw[key];
       if (media && Number.isFinite(media.start) && Number.isFinite(media.end) && media.end > media.start) {

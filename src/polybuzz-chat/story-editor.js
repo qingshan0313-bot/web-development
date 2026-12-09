@@ -128,13 +128,14 @@ const StoryEditor = (() => {
   function block(segment, index, plan) {
     const { kind, pause, start, end, source } = segment;
     const isPause = kind === 'pause';
+    const canvasOnly = kind==='a'&&!state.videoName&&!BackgroundMedia.loaded;
     const id = segment.id || pause?.id || '';
     const next = plan.segments[index + 1];
     const prev = plan.segments[index - 1];
     const asset=ProjectMedia.find(segment.assetId);
     const canSlide=isPause&&ProjectMedia.active()&&ProjectMedia.magnetic()&&prev?.kind==='clip'&&next?.kind==='clip'&&prev.assetId===next.assetId&&Math.abs(prev.source+prev.end-prev.start-next.source)<.01&&
       ProjectMedia.clip(prev.id)?.continuity&&ProjectMedia.clip(prev.id).continuity===ProjectMedia.clip(next.id)?.continuity;
-    const label = kind==='clip' ? asset?.name||'缺失的背景素材' : isPause ? '定格互动' : kind === 'b' ? '视频 B' : prev?.kind === 'pause' ? 'A 续播' : '视频 A';
+    const label = kind==='clip' ? asset?.name||'缺失的背景素材' : isPause ? '定格互动' : kind === 'b' ? '视频 B' : canvasOnly ? '对话画布' : prev?.kind === 'pause' ? 'A 续播' : '视频 A';
     const part = isPause ? seconds(end - start) : source.toFixed(2) + '–' + (source + end - start).toFixed(2) + ' 秒';
     const button = (op, title, edge, dataId = id) => `<button class="story-edge ${edge}" data-story-op="${op}" data-id="${dataId}" title="${title}" aria-label="${title}">⋮</button>`;
     let left = '';
@@ -153,6 +154,7 @@ const StoryEditor = (() => {
       if (next?.kind === 'pause') right = button('move','调整 A 与互动的交界','right',next.pause.id);
       else if (!next) right = button('a-end','裁剪 A 终点','right');
     }
+    if (canvasOnly && !next) right = button('a-canvas-end','拖动调整对话画布时长','right');
     const active = id ? focus?.id === id : focus?.kind === kind;
     const file = kind==='clip'?ProjectMedia.source(segment.assetId):kind === 'a' ? BackgroundMedia.sourceFile : kind === 'b' ? StoryMedia.sourceFile() : null;
     const visual = asset?.type==='image'
@@ -763,7 +765,7 @@ const StoryEditor = (() => {
     const p = getPause(button.dataset.id);
     if(op==='slide-pause')return plan.segments.find(segment=>segment.id===button.dataset.id).source;
     if(op.startsWith('clip-'))return ProjectMedia.clip(button.dataset.id)[op==='clip-start'?'from':'to'];
-    if (op === 'a-start' || op === 'a-end') return plan.a[op.endsWith('start') ? 'start' : 'end'];
+    if (op === 'a-start' || op === 'a-end' || op === 'a-canvas-end') return plan.a[op.endsWith('start') ? 'start' : 'end'];
     if (op === 'b-start' || op === 'b-end') return plan.b[op.endsWith('start') ? 'start' : 'end'];
     if (op === 'move' || op === 'overlay-move') return p.at;
     if (op === 'duration') return p.duration;
@@ -883,6 +885,11 @@ const StoryEditor = (() => {
       }
       const segment = pauseSegment(id);
       if (segment) time = segment.start + (op === 'duration' ? p.duration - .35 : StoryModel.cues(p)[key] + .22);
+    } else if (op === 'a-canvas-end') {
+      // A media-free canvas has no source to trim or stretch. This sets its
+      // base length; messages and overlays keep their original timestamps.
+      ensure().canvasDuration = clamp(n, Math.max(.1, (visiblePauses.at(-1)?.source ?? 0) + .1), 3600);
+      time = Math.min(time, total());
     } else if (op.startsWith('a-')) {
       const a = ensure().a ??= { ...plan.a };
       if (op === 'a-start') a.start = clamp(n, 0, Math.min(a.end - .1, visiblePauses[0]?.source ?? a.end));
