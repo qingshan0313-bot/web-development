@@ -2874,22 +2874,18 @@ h2 {
   min-width: 0;
   max-width: none;
   margin-inline: 0;
-  padding: 18px clamp(12px, 1.15vw, 26px) 22px;
+  padding: 8px clamp(12px, 1.15vw, 26px) 10px;
 }
-.reference-chat-workspace .back-button { margin-bottom: 8px; }
-.reference-chat-workspace .reference-chat-heading { display:flex; margin-bottom: 14px; }
-.reference-chat-heading .workspace-badge { margin: 0; white-space: nowrap; }
 .reference-chat-frame {
   display: block;
   width: 100%;
-  height: max(690px, calc(100dvh - 154px));
+  height: max(690px, calc(100dvh - var(--frame-topbar-height, 79px) - 18px));
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: #f7f8fa;
 }
 @media (max-width: 680px) {
   .reference-chat-workspace { padding-inline: 12px; }
-  .reference-chat-heading h1 { font-size: 20px; }
 }
 @media (max-width: 680px) {
   .main-shell:has(.reference-chat-workspace:not([hidden])) .topbar {gap:8px;}
@@ -2899,3 +2895,13 @@ h2 {
   .main-shell:has(.reference-chat-workspace:not([hidden])) #global-user-profile {flex-shrink:0;white-space:nowrap;}
 }
 .main-shell:has(.reference-chat-workspace:not([hidden])) .topbar .undo-button { display:none; }
+
+/* The breadcrumb is the only page title on tool screens. */
+#workspace:not([hidden]) { padding-top: 8px; }
+#breadcrumb-current[role=heading]:focus { outline: none; }
+.panel-heading-with-actions { flex-wrap: wrap; gap: 6px 10px; }
+.workspace-tool-actions { margin-inline-start: auto; gap: 6px; }
+.workspace-tool-actions .chat-header-actions { margin-top: 0; gap: 6px; }
+.workspace-tool-actions :is(.account-preset-open,.chat-header-actions .button) { min-height: 30px; }
+@media (max-width: 720px) { .reference-chat-frame { --frame-topbar-height: 62px; } }
+@media (max-width: 600px) { .reference-chat-frame { --frame-topbar-height: 64px; } }

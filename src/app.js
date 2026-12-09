@@ -515,6 +515,10 @@ function closeWorkspace() {
   currentTool = null;
   $("#workspace").hidden = true;
   $("#home").hidden = false;
+  const breadcrumbTitle = $("#breadcrumb-current");
+  breadcrumbTitle.removeAttribute("role");
+  breadcrumbTitle.removeAttribute("aria-level");
+  breadcrumbTitle.removeAttribute("tabindex");
   $("#processing-label").textContent = "浏览器处理";
   renderTools();
 }
@@ -2175,7 +2179,25 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
   syncUndoButton();
   renderNavigation();
   window.scrollTo({ top: 0, behavior: "instant" });
-  const heading = $(".workspace-heading h1");
+  const workspace = $("#workspace");
+  const oldHeading = $(".workspace-heading", workspace);
+  const actions = $(".workspace-heading-actions", workspace);
+  const settingsHeading = $(".settings-panel > .panel-heading", workspace);
+  if (actions && settingsHeading) {
+    $(".workspace-badge", actions)?.remove();
+    const namingHelp = $("#smart-help-button", workspace);
+    if (namingHelp) actions.prepend(namingHelp);
+    if (actions.children.length) {
+      actions.classList.add("workspace-tool-actions");
+      settingsHeading.classList.add("panel-heading-with-actions");
+      settingsHeading.append(actions);
+    }
+  }
+  oldHeading?.remove();
+  $(".back-button", workspace)?.remove();
+  const heading = $("#breadcrumb-current");
+  heading.setAttribute("role", "heading");
+  heading.setAttribute("aria-level", "1");
   heading.tabIndex = -1;
   heading.focus({ preventScroll: true });
   document.title = `${tools.find((t) => t.id === id).name} — Frame`;
