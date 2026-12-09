@@ -128,7 +128,7 @@ const server = http.createServer(async (request, response) => {
       headers["Cache-Control"] = extension !== ".html" && url.searchParams.get("v") === version
         ? "public, max-age=31536000, immutable"
         : "public, no-cache";
-      if (!relative.includes(path.sep) && extension !== ".svg") {
+      if (extension !== ".svg") {
         headers.Vary = "Accept-Encoding";
         const encoding = preferredEncoding(request.headers["accept-encoding"]);
         if (encoding) {

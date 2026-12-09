@@ -78,7 +78,7 @@ const ScreenLanguage=(()=>{
   root.dataset.module=module;
   const styleKey=CHStyle.browseKey(module);
   const style=styleKey?CHStyle.browseKind(state[styleKey]):'';
-  root.innerHTML=`<label for="recordingLanguage">${names[module]} · 录屏界面语言</label><select id="recordingLanguage" aria-label="${names[module]}录屏界面语言">${ScreenLocale.languages.map(([id,label])=>`<option value="${id}" ${id===language()?'selected':''}>${esc(label)}</option>`).join('')}</select>${styleKey?`<select data-browse-style aria-label="界面样式"><option value="polybuzz" ${style==='polybuzz'?'selected':''}>PolyBuzz</option><option value="ch" ${style==='ch'?'selected':''}>CH 新版</option></select>`:''}<button type="button" data-screen-copy>${module==='chat'?'界面样式与文案':'界面文案'}</button>`;
+  root.innerHTML=`<label for="recordingLanguage">成片语言</label><select id="recordingLanguage" aria-label="${names[module]}录屏界面语言">${ScreenLocale.languages.map(([id,label])=>`<option value="${id}" ${id===language()?'selected':''}>${esc(label)}</option>`).join('')}</select>${styleKey?`<select data-browse-style aria-label="界面样式"><option value="polybuzz" ${style==='polybuzz'?'selected':''}>PolyBuzz</option><option value="ch" ${style==='ch'?'selected':''}>CH 新版</option></select>`:''}<button type="button" data-screen-copy>${module==='chat'?'界面样式与文案':'界面文案'}</button>`;
   if(canTranslate(module)&&language()!=='en'){
    const lang=language(),key=module+'/'+lang;
    const active=jobs.get(state)?.has(key);

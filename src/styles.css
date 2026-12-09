@@ -2868,12 +2868,28 @@ h2 {
     display: none;
   }
 }
-.reference-chat-workspace .workspace-heading { margin-bottom: 12px; }
+/* The simulator uses Frame's chrome; the media editor stays CSS-isolated. */
+.reference-chat-workspace { max-width: 1680px; padding-top: 18px; }
+.reference-chat-workspace .back-button { margin-bottom: 8px; }
+.reference-chat-workspace .reference-chat-heading { display:flex; margin-bottom: 14px; }
+.reference-chat-heading .workspace-badge { margin: 0; white-space: nowrap; }
 .reference-chat-frame {
   display: block;
   width: 100%;
-  height: max(690px, calc(100dvh - 140px));
-  border: 1px solid #363140;
-  border-radius: 12px;
-  background: #141319;
+  height: max(690px, calc(100dvh - 154px));
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #f7f8fa;
 }
+@media (max-width: 680px) {
+  .reference-chat-workspace { padding-inline: 12px; }
+  .reference-chat-heading h1 { font-size: 20px; }
+}
+@media (max-width: 680px) {
+  .main-shell:has(.reference-chat-workspace:not([hidden])) .topbar {gap:8px;}
+  .main-shell:has(.reference-chat-workspace:not([hidden])) .topbar-right {gap:7px;}
+  .main-shell:has(.reference-chat-workspace:not([hidden])) #global-user-name,
+  .main-shell:has(.reference-chat-workspace:not([hidden])) .topbar .local-status {display:none;}
+  .main-shell:has(.reference-chat-workspace:not([hidden])) #global-user-profile {flex-shrink:0;white-space:nowrap;}
+}
+.main-shell:has(.reference-chat-workspace:not([hidden])) .topbar .undo-button { display:none; }

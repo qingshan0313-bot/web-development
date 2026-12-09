@@ -19,6 +19,7 @@ const StoryEditor = (() => {
   let px = baseScale;
   let axisEnd = 0;
   let edgeFrame = 0;
+  let playheadLine;
   let snap = true;
   let nextId = 0;
   let group = false;
@@ -600,7 +601,7 @@ const StoryEditor = (() => {
       :'打字 '+seconds(span.start)+' – '+seconds(span.end)+' · 持续 '+seconds(span.end-span.start);
   }
 
-  function render() {
+  function render({duringDrag=false} = {}) {
     const chat = state.module === 'chat';
     $('#storyTimeline').hidden = !chat;
     $('#tracks').hidden = chat;
@@ -620,9 +621,11 @@ const StoryEditor = (() => {
     messageSpans=spans;
     typingSpans=typing;
     for(const span of spans)if(typing.length)span.row++;
-    renderDialogue(entries);
-    Workspace.updateInspector();
-    renderTypingStatus();
+    if(!duringDrag){
+      renderDialogue(entries);
+      Workspace.updateInspector();
+      renderTypingStatus();
+    }
     track.closest('.story-grid').style.setProperty('--message-height',Math.max(38,(rows+(typing.length?1:0))*26+8)+'px');
     const markers = cue ? [['prompt','文案'], ...(active.mode !== 'text' ? [['options','选项']] : []),
       ...(active.mode === 'choose' ? [['click','点击']] : []), ...(active.mode === 'choose' && active.result !== 'none' ? [['result','结果']] : [])] : [];
@@ -638,6 +641,7 @@ const StoryEditor = (() => {
       <button type="button" class="story-hold-handle" style="left:${duration*px}px" title="拖动调整结尾停留" aria-label="调整结尾停留"></button>
       <div class="story-export-end" style="left:${duration*px}px" aria-hidden="true"></div>
       <div id="storyPlayhead" aria-hidden="true"></div>`;
+    playheadLine=track.lastElementChild;
     $('#mainTrackMagnet').checked=ProjectMedia.magnetic();
     bar.querySelector('[data-story-command="delete-message"]').disabled=focus?.kind!=='message';
     bar.querySelector('[data-story-command="undo"]').disabled = !undo.length;
@@ -648,8 +652,7 @@ const StoryEditor = (() => {
 
   function playhead() {
     interactionPlaying();
-    const line = $('#storyPlayhead');
-    if (line) line.style.left = time * px + 'px';
+    if(playheadLine)playheadLine.style.transform='translateX('+(time*px)+'px)';
   }
 
   function seekTo(t) {
@@ -890,7 +893,7 @@ const StoryEditor = (() => {
       preview = { kind: 'b', source: op === 'b-start' ? b.start : b.end };
       time = op === 'b-start' ? StoryPlayback.plan().segments.at(-1).start : total();
     }
-    render();
+    render({duringDrag:Boolean(drag)});
     if(drag?.moved){
       const at=guide?.at??time;
       const label=guide?'素材 '+seconds(guide.source):seconds(at);
@@ -955,7 +958,10 @@ const StoryEditor = (() => {
     if(!drag)return;
     const before=viewport.scrollLeft;
     edgeScroll(drag.clientX);
-    if(before!==viewport.scrollLeft)movePointer(drag.clientX);
+    if(drag.pending||before!==viewport.scrollLeft){
+      drag.pending=false;
+      movePointer(drag.clientX);
+    }
     edgeFrame=requestAnimationFrame(scrollWhileDragging);
   }
 
@@ -989,13 +995,14 @@ const StoryEditor = (() => {
   track.addEventListener('pointermove',event=>{
     if(drag?.pointer!==event.pointerId)return;
     drag.clientX=event.clientX;
-    movePointer(event.clientX);
+    drag.pending=true;
   });
 
   function finish(event, commit) {
     if (drag?.pointer !== event.pointerId) return;
     const edit = drag;
     cancelAnimationFrame(edgeFrame);
+    if(commit&&edit.pending)movePointer(edit.clientX);
     drag = null;
     if (edit.ruler) return;
     if (edit.moved) {
@@ -1926,8 +1933,14 @@ const StoryEditor = (() => {
     dialog.showModal();
   }
 
+  const mac=/Mac|iPhone|iPad/i.test(navigator.userAgentData?.platform||navigator.platform);
+  for(const [name,label,shortcut] of [['undo','撤销',mac?'⌘Z':'Ctrl+Z'],['redo','重做',mac?'⇧⌘Z':'Ctrl+Shift+Z'],['delete-message','删除气泡','Delete / Backspace']]){
+    const button=bar.querySelector('[data-story-command="'+name+'"]');
+    button.title=label+'（'+shortcut+'）';
+    button.setAttribute('aria-keyshortcuts',name==='delete-message'?'Delete Backspace':(mac?'Meta':'Control')+(name==='redo'?'+Shift':'')+'+Z');
+  }
   document.addEventListener('keydown',event=>{
-    if(exporting||event.target.closest?.('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]'))return;
+    if(event.isComposing||event.defaultPrevented||exporting||event.target.closest?.('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]'))return;
     const timelineShortcut=state.module!=='call'&&event.target.closest?.('main > .timeline');
     if(event.code==='Space'&&(!event.target.closest?.('button')||timelineShortcut)){
       event.preventDefault();
@@ -1937,6 +1950,9 @@ const StoryEditor = (() => {
     if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='z'){
       event.preventDefault();
       command(event.shiftKey?'redo':'undo');
+    }else if(!mac&&event.ctrlKey&&!event.altKey&&event.key.toLowerCase()==='y'){
+      event.preventDefault();
+      command('redo');
     }
     if(['Delete','Backspace'].includes(event.key)&&focus&&editable()){
       event.preventDefault();

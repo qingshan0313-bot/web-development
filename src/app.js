@@ -2104,11 +2104,29 @@ function setupChatSimulator() {
   const workspace = $("#workspace");
   workspace.classList.remove("chat-workspace", "choice-workspace", "smart-workspace", "mix-workspace");
   workspace.classList.add("reference-chat-workspace");
-  workspace.innerHTML = `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>PolyBuzz 聊天模拟</h1></div></div><iframe class="reference-chat-frame" title="PolyBuzz 聊天模拟工作区" src="./polybuzz-chat/index.html" sandbox="allow-scripts allow-same-origin allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox"></iframe>`;
+  workspace.innerHTML = `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading reference-chat-heading"><div><h1>PolyBuzz 聊天模拟</h1></div><span class="workspace-badge">本机编辑</span></div><iframe class="reference-chat-frame" title="PolyBuzz 聊天模拟工作区" src="./polybuzz-chat/index.html?frame" sandbox="allow-scripts allow-same-origin allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox"></iframe>`;
   $("#breadcrumb-current").textContent = "PolyBuzz 聊天模拟";
   $("#processing-label").textContent = "浏览器处理";
+  const frame = workspace.querySelector(".reference-chat-frame");
+  // On phones, let Frame own the scroll instead of trapping it in a nested page.
+  let layoutObserver;
+  frame.addEventListener("load", () => {
+    const doc = frame.contentDocument;
+    if (!doc?.body) return;
+    layoutObserver?.disconnect();
+    const fit = () => {
+      const height = frame.clientWidth <= 680 ? doc.body.scrollHeight + 2 + "px" : "";
+      if (height !== frame.style.height) frame.style.height = height;
+    };
+    layoutObserver = new ResizeObserver(fit);
+    for (const panel of [doc.querySelector("body > header"), doc.querySelector("body > main")]) {
+      if (panel) layoutObserver.observe(panel);
+    }
+    fit();
+  });
   cleanups.push(() => {
-    workspace.querySelector(".reference-chat-frame")?.remove();
+    layoutObserver?.disconnect();
+    frame.remove();
     workspace.classList.remove("reference-chat-workspace");
   });
 }

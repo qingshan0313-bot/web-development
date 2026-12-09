@@ -60,6 +60,28 @@ function connectImports(code) {
 }
 await mkdir(browserOutput, { recursive: true });
 await cp(new URL("polybuzz-chat/", new URL("src/", root)), new URL("polybuzz-chat/", browserOutput), { recursive: true });
+// The editor still uses ordered classic scripts in development. Both deployment
+// targets receive the identical content-fingerprinted app shell.
+const chatOutput = new URL("polybuzz-chat/", browserOutput);
+const chatIndex = new URL("index.html", chatOutput);
+let chatHTML = await readFile(chatIndex, "utf8");
+const chatScriptTag = /<script defer src="([a-z0-9-]+\.js)(?:\?[^"]*)?"><\/script>/g;
+const chatScripts = [...chatHTML.matchAll(chatScriptTag)].map(match => match[1]);
+if (!chatScripts.length) throw new Error("Missing simulator entry scripts");
+const chatBundleName = "polybuzz-chat/studio.bundle.js";
+const chatBundle = [...await Promise.all(chatScripts.map(async file =>
+  "// " + file + "\n" + await readFile(new URL(file, chatOutput), "utf8")
+))].join("\n;\n");
+await writeFile(new URL(chatBundleName, browserOutput), chatBundle);
+const fingerprint = bytes => createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+chatHTML = chatHTML.replace(chatScriptTag, () => "");
+chatHTML = chatHTML.replace("</body>", `<script defer src="studio.bundle.js?v=${fingerprint(chatBundle)}"></script></body>`);
+const chatStyles = ["style.css", "interaction-design.css", "frame-host.css"];
+for (const file of chatStyles) {
+  const bytes = await readFile(new URL(file, chatOutput));
+  chatHTML = chatHTML.replace(new RegExp('href="' + file.replace(".", "\\.") + '(?:\\?[^"]*)?"'), `href="${file}?v=${fingerprint(bytes)}"`);
+}
+await writeFile(chatIndex, chatHTML);
 await cp(new URL("src/vendor/", root), new URL("vendor/", browserOutput), {
   recursive: true,
 });
@@ -105,7 +127,8 @@ if (!sitesBuild) {
   const compressBrotli = promisify(brotliCompress);
   const compressGzip = promisify(gzip);
   const brotliOptions = { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } };
-  await Promise.all(["index.html", ...versioned.filter((file) => !file.endsWith(".svg"))].map(async (file) => {
+  await mkdir(new URL("polybuzz-chat/", compressedOutput), { recursive: true });
+  await Promise.all(["index.html", ...versioned.filter((file) => !file.endsWith(".svg")), "polybuzz-chat/index.html", chatBundleName, ...chatStyles.map(file => `polybuzz-chat/${file}`)].map(async (file) => {
     const bytes = await readFile(new URL(file, browserOutput));
     const [br, gz] = await Promise.all([compressBrotli(bytes, brotliOptions), compressGzip(bytes, { level: 9 })]);
     await Promise.all([
