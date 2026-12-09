@@ -2879,7 +2879,7 @@ h2 {
 .reference-chat-frame {
   display: block;
   width: 100%;
-  height: max(690px, calc(100dvh - var(--frame-topbar-height, 79px) - 18px));
+  height: max(690px, calc(100dvh - 48px - 18px));
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: #f7f8fa;
@@ -2903,5 +2903,25 @@ h2 {
 .workspace-tool-actions { margin-inline-start: auto; gap: 6px; }
 .workspace-tool-actions .chat-header-actions { margin-top: 0; gap: 6px; }
 .workspace-tool-actions :is(.account-preset-open,.chat-header-actions .button) { min-height: 30px; }
-@media (max-width: 720px) { .reference-chat-frame { --frame-topbar-height: 62px; } }
-@media (max-width: 600px) { .reference-chat-frame { --frame-topbar-height: 64px; } }
+/* Tool screens use a slim top bar; leave the dashboard header unchanged. */
+.main-shell:has(#workspace:not([hidden])) > .topbar {
+  height: 48px;
+  padding-inline: clamp(12px, 1.15vw, 26px);
+  gap: 12px;
+}
+.main-shell:has(#workspace:not([hidden])) .topbar-right { gap: 10px; }
+.main-shell:has(#workspace:not([hidden])) .breadcrumb { min-width: 0; gap: 8px; }
+.main-shell:has(#workspace:not([hidden])) #breadcrumb-current {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.main-shell:has(#workspace:not([hidden])) :is(.topbar .undo-button,#global-logout-btn) {
+  min-height: 27px;
+  padding-block: 3px;
+}
+@media (max-width: 680px) {
+  .main-shell:has(#workspace:not([hidden])) :is(#global-user-name,.topbar .local-status) { display: none; }
+  .main-shell:has(#workspace:not([hidden])) .topbar-right { gap: 6px; }
+  .main-shell:has(#workspace:not([hidden])) .breadcrumb > a { flex-shrink: 0; }
+}

@@ -481,7 +481,7 @@ function voiceTab(c,x,y,icon,free){if(!icon&&!free)return;c.save();c.translate(x
 c.fillStyle='#171327';c.beginPath();c.moveTo(23,30);c.lineTo(29,24);c.lineTo(29,36);c.closePath();c.fill();c.strokeStyle='#171327';c.lineWidth=4.6;c.lineCap='round';[14,23].forEach(r=>{c.beginPath();c.arc(22,30,r,-.62,.62);c.stroke()})}
 if(free)ScreenLocale.text(c,state,'chat',ScreenLocale.ui(state,'chat').free,icon?65:23,29,23,'#55448e',500,icon?65:75);c.restore()}
 
-function keyboardAmount(t,sc){let amount=0;for(const event of sc){if(event.start>=event.end||t<event.start)continue;const rise=easeOut((t-event.start)/.22),fall=1-easeOut((t-event.end)/.28);amount=Math.max(amount,Math.min(rise,fall))}return amount}
+function keyboardAmount(t,sc){let amount=0;for(const event of sc){if(event.start>=event.end||t<event.start||t-event.end>=.28)continue;const rise=easeOut((t-event.start)/.22),fall=1-easeOut((t-event.end)/.28);amount=Math.max(amount,Math.min(rise,fall))}return amount}
 // Fade a whole row before any of it crosses the top of the chat area.
 function personFirstFade(y, top, fadeDistance=36){
  return Math.max(0,Math.min(1,(y-top)/fadeDistance));
@@ -494,13 +494,24 @@ function chatCopy(owner,key='text'){
 // decoding, so media stays in the per-layout cache.
 let messageGeometry=new WeakMap();
 document.fonts?.addEventListener('loadingdone',()=>{messageGeometry=new WeakMap();StoryEditor.render();draw();});
+const eventOrderCache=new WeakMap();
+function chatEventOrder(events){
+ let cached=eventOrderCache.get(events);
+ if(!cached){
+  const key=i=>events[i].history?-Infinity:events[i].end;
+  const indices=events.map((_,i)=>i).sort((a,b)=>{
+   const ka=key(a),kb=key(b);
+   return ka===kb?a-b:ka-kb;
+  });
+  cached={indices,ranks:new Map(indices.map((i,rank)=>[i,rank])),
+   ends:indices.map(key),introFadeAt:indices.filter(i=>!events[i].history).map(i=>events[i].end)[2]};
+  eventOrderCache.set(events,cached);
+ }
+ return cached;
+}
 function chatLayout(c,t,o,messages,sc,metrics=new Map()){
  let typing=-1;
- const visible=[];
- sc.forEach((event,i)=>{
-  if(event.history||t>=event.end)visible.push(i);
-  if(t>=event.start&&t<event.end)typing=i;
- });
+ if(o.input)sc.forEach((event,i)=>{if(t>=event.start&&t<event.end)typing=i;});
  const personFirst=!o.styleSample&&state.personFirst===true;
  const limit=o.styleSample?0:state.bubbleLimit===undefined?(personFirst?3:0):(['1','2','3'].includes(String(state.bubbleLimit))?Number(state.bubbleLimit):0);
  const bubbleStyle=o.bubbleStyle??state.chatBubbleStyle;
@@ -515,10 +526,14 @@ function chatLayout(c,t,o,messages,sc,metrics=new Map()){
  const anchor=!o.styleSample&&state.bubbleAnchor==='safe'?Math.min(base,RecognitionAppearance.safeBottom):base;
  const bottom=anchor+(o.styleSample?0:bubbleOffset(state.bubbleOffset)),top=o.nav?(chHeader?192:145):50,font=state.fontSize;
  const available=Math.max(0,bottom-top);
- const chronological=(a,b)=>(sc[a].history?-1:sc[a].end)-(sc[b].history?-1:sc[b].end)||a-b;
- const ordered=limit?sc.map((_,i)=>i).sort(chronological):null;
- const ranks=limit?new Map(ordered.map((i,rank)=>[i,rank])):null;
- visible.sort(chronological);
+ const {indices:ordered,ranks,ends,introFadeAt}=chatEventOrder(sc);
+ let low=0,high=ends.length;
+ while(low<high){
+  const mid=(low+high)>>>1;
+  if(ends[mid]<=t)low=mid+1;
+  else high=mid;
+ }
+ const visible=ordered.slice(limit?Math.max(0,low-limit):0,low);
  const grouped=Boolean(state.chatRoles?.length);
  const showNames=o.bubbles&&showChatSpeakerNames();
  const tailLines=o.styleSample?0:Math.floor(Number(state.historyTailLines)||0);
@@ -547,8 +562,7 @@ function chatLayout(c,t,o,messages,sc,metrics=new Map()){
   }
   return measure;
  }
- const display=(limit?visible.slice(-limit):visible)
-  .filter(i=>!Number.isFinite(messages[i].bubbleEnd)||t<messages[i].bubbleEnd);
+ const display=visible.filter(i=>!Number.isFinite(messages[i].bubbleEnd)||t<messages[i].bubbleEnd);
  function makeItem(i,index){
   const m=messages[i];
   const {rows,h,bodyHeight,badge,dimensions}=measureMessage(i);
@@ -594,7 +608,7 @@ function chatLayout(c,t,o,messages,sc,metrics=new Map()){
  const introHeight=intro?Math.max(160,introRows.length*introFont*1.45+100)+16:0;
  if(personFirst)occupied=items.reduce((sum,item)=>sum+item.step,0);
  const introY=bottom-occupied-introHeight;
- const thirdArrival=introHeight&&limit?sc.filter(event=>!event.history).map(event=>event.end).sort((a,b)=>a-b)[2]:undefined;
+ const thirdArrival=introHeight&&limit?introFadeAt:undefined;
  const introAlpha=thirdArrival===undefined?1:1-easeOut((t-thirdArrival)/(entryDuration()||.2));
  let rowTop=bottom-occupied;
  for(const item of items){

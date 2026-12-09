@@ -138,9 +138,26 @@ dialog .paneltitle {border-bottom-color:var(--border);}
 .screen-language-controls[data-module=chat] label {flex:0 0 auto;}
 .screen-language-controls[data-module=chat] select {flex:0 1 auto; min-width:68px;}
 .screen-content-translation {color:var(--muted);}
-.work-tabs button.active, .asset-filters button.active {
+/* Override legacy .active rules that use !important. This affects editor
+   controls only, not the phone preview or exported art. */
+body button.active {
+  background:var(--tint) !important;
+  border-color:#bed4fa !important;
+  color:var(--bright) !important;
+}
+.work-tabs button[aria-pressed=true], .asset-filters button[aria-pressed=true],
+#storyMessageGroup[aria-pressed=true],
+.chat-appearance-tabs button[aria-pressed=true], .chat-appearance-combinations button[aria-pressed=true],
+.writer-tabs button[aria-pressed=true], #dialogueWriter .writer-paste-card[aria-pressed=true] {
   background:var(--tint); border-color:#bed4fa; color:var(--bright);
 }
+#layerTracks .layer-row span {
+  background:#edf3fa; color:#526275; border:1px solid #e0e8f3;
+}
+#layerTracks .layer-row [aria-pressed=false] + span {opacity:1;background:#f5f6f8;color:#66727f;}
+.chatstyle summary, .download-result summary, .chat-preset-summary p {color:var(--muted);}
+.file-drop.drag-active {background:var(--tint);border-color:var(--purple);color:var(--bright);}
+
 .playbar #time {flex:0 0 auto;white-space:nowrap;}
 #seek {flex:1;min-width:28px;width:0;}
 #projectName {border-color:var(--stroke);background:#f7f8fa;}

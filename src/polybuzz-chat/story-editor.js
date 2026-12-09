@@ -500,9 +500,12 @@ const StoryEditor = (() => {
     const lastByMessage=new Map(), spans=[], typing=[], metrics=new Map();
     const blockers=options.interaction===false?[]:StoryPlayback.overlays(duration).filter(segment=>!segment.pause.plainText&&!segment.pause.design?.showChat);
     const sections=StoryPlayback.active()?plan.segments:[{start:0,end:duration}];
+    // Intro geometry is not used for bubble tracks. Keep this one options
+    // object for all animation samples instead of wrapping intro copy each time.
+    const layoutOptions={...options,bubbles:true,intro:false};
     for(const section of sections){
       if(section.kind==='pause'||section.kind==='gap')continue;
-      const {messages,events,shift,intro}=chatContent(plan,section.kind?section:null);
+      const {messages,events,shift}=chatContent(plan,section.kind?section:null);
       if(!messages.length)continue;
       const cuts=new Set([section.start,section.end]);
       const add=value=>{if(value>section.start&&value<section.end)cuts.add(value);};
@@ -531,7 +534,7 @@ const StoryEditor = (() => {
       for(let i=1;i<points.length;i++){
         const start=points[i-1],end=points[i],at=(start+end)/2;
         if(end-start<1e-8||blockers.some(range=>at>=range.start&&at<range.end))continue;
-        const layout=chatLayout(ctx,at+shift,{...options,bubbles:true,intro:intro&&options.intro},messages,events,metrics);
+        const layout=chatLayout(ctx,at+shift,layoutOptions,messages,events,metrics);
         for(const row of layout.items){
           if(row.alpha<=0||row.y-row.head>=layout.bottom||row.y+row.h<=layout.top)continue;
           const marker=markerByMessage.get(row.m);
@@ -2007,7 +2010,13 @@ const StoryEditor = (() => {
     return true;
   }
 
-  new ResizeObserver(() => { if (!drag) render(); }).observe(viewport);
+  let lastWidth=0;
+  new ResizeObserver(() => {
+    const width=viewport.clientWidth;
+    if(!editorReady||drag||width===lastWidth)return;
+    lastWidth=width;
+    render();
+  }).observe(viewport);
   const clearPreview = () => { preview = null; };
   return { matchingSelection:messageTarget,matchingTime,matchingTargets,matchingTarget,applyScriptMatch,recordCast,recordCopy:record,writerTarget,applyWriter,applyTranscript,render, playhead, refresh, reset, point, clearPreview, insertOverlay, recognizeDialog, addAsset, selectClip, addImage, addVideo, stepAttachment, paintGuide, startLayer, moveLayer, endLayer };
 })();
