@@ -50,15 +50,18 @@ h1,h2,h3,strong,.timelinehead b { color:var(--ink); }
 body > header input, body > header button { font-size:12px; }
 body > main {
   height:calc(100dvh - 60px); min-height:625px;
-  grid-template-columns:minmax(175px,.78fr) minmax(220px,1.16fr) minmax(205px,.9fr);
+  grid-template-columns:minmax(165px,.8fr) minmax(215px,1.25fr) minmax(220px,1fr);
   grid-template-rows:minmax(275px,var(--editor-share, 54%)) 7px minmax(0,1fr);
 }
 main > .editor, main > .workspace-inspector { grid-row:1; background:var(--panel); border-color:var(--border); }
 main > .editor {grid-column:1; padding:11px;}
-main > .workspace-inspector {grid-column:3; border:0; border-left:1px solid var(--border);}
-main > .stage {grid-column:2; grid-row:1; background:#f3f5f8; border:0; min-width:0; padding:9px 12px;}
-main > .timeline {grid-column:1 / -1; grid-row:3; background:var(--panel); border:0; padding:9px 12px;}
-#workspaceSplit {grid-column:1 / -1; grid-row:2; background:#e9edf3; border-block:1px solid #e1e6ed;}
+main > .workspace-inspector {grid-column:2; border:0; border-left:1px solid var(--border);}
+main > .stage {
+  grid-column:3; grid-row:1 / -1; min-width:0;
+  padding:12px; background:#f3f5f8; border:0; border-left:1px solid var(--border);
+}
+main > .timeline {grid-column:1 / 3; grid-row:3; min-width:0; background:var(--panel); border:0; padding:9px 12px;}
+#workspaceSplit {grid-column:1 / 3; grid-row:2; background:#e9edf3; border-block:1px solid #e1e6ed;}
 #workspaceSplit:is(:hover,:focus-visible) {background:#b8d1ff;}
 .pane-label, .inspector-heading h2, .timelinehead b { color:var(--ink); font-size:13px; font-weight:650; }
 .pane-label {margin-bottom:8px;}
@@ -66,8 +69,8 @@ main > .timeline {grid-column:1 / -1; grid-row:3; background:var(--panel); borde
 .work-tabs button {padding:5px;}
 .stagehead {margin-bottom:0; font-size:11px;}
 .stagehead .dot {background:#31a875; box-shadow:none;}
-.canvaswrap {background:none; border:0; box-shadow:none;}
-.canvaswrap canvas {aspect-ratio:9/16; width:auto; height:100%; max-width:100%; object-fit:contain; background:#101113; box-shadow:0 2px 12px #1011131c; border:0; border-radius:10px;}
+.canvaswrap {background:none; border:0; box-shadow:none; container-type:size;}
+.canvaswrap canvas {aspect-ratio:9/16; width:auto; height:100%; height:min(100cqh,177.7778cqw); max-width:100%; object-fit:contain; background:#101113; box-shadow:0 2px 12px #1011131c; border:0; border-radius:10px;}
 .playbar {color:var(--muted); gap:8px;}
 .playbar #time {font-size:10px; font-variant-numeric:tabular-nums; min-width:0;}
 .playbar button.play {width:auto; flex:none; padding-inline:9px; font-size:11px; height:auto;}
@@ -119,7 +122,7 @@ dialog .paneltitle {border-bottom-color:var(--border);}
   #saveStatus {display:none;}
   .topactions {margin-left:0;}
   body > main {height:auto; min-height:0; grid-template-columns: minmax(0,1fr); grid-template-rows:360px auto 244px 320px; }
-  main > .stage {grid-column:1;grid-row:1;}
+  main > .stage {grid-column:1;grid-row:1;border:0;}
   main > .timeline {grid-column:1;grid-row:2;max-height:310px;}
   main > .editor {grid-column:1;grid-row:3;border:0;border-top:1px solid var(--border);}
   main > .workspace-inspector {grid-column:1;grid-row:4;border:0;border-top:1px solid var(--border);}
