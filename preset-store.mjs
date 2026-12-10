@@ -8,7 +8,7 @@ import { normalizeSmartUniform } from "./src/smart-model.js";
 import { ACCOUNT_PRESET_PATH } from "./src/account-preset-model.js";
 import { accountPresetSqlStore, handleAccountPresets } from "./src/account-preset-api.js";
 
-const SMART_PRESET_PATH = "/api/smart/presets";
+import { SMART_PRESET_PATH, SMART_PRESET_ID } from "./src/smart-preset-api.js";
 const MAX_BODY_BYTES = 16_384;
 const MAX_PRESETS = 100;
 const DATA_FILE = fileURLToPath(new URL("./data/smart-presets.json", import.meta.url));
@@ -131,11 +131,10 @@ async function firestoreList(ownerId) {
 async function firestoreCreate(ownerId, name, settings) {
   const existing = await firestoreList(ownerId);
   const lower = name.toLowerCase();
-  if (existing.some((item) => item.name.toLowerCase() === lower)) {
-    return { conflict: "已有同名预设，请换个名称。" };
-  }
+  const duplicate = existing.find((item) => item.name.toLowerCase() === lower);
+  if (duplicate) return { error: "已有同名预设。", conflict: { id: duplicate.id, name: duplicate.name } };
   if (existing.length >= MAX_PRESETS) {
-    return { conflict: "每个账号最多保存 100 个预设。" };
+    return { error: "每个账号最多保存 100 个预设。" };
   }
 
   const [projectId, token] = await Promise.all([getGcpProjectId(), getGcpAccessToken()]);
@@ -163,6 +162,28 @@ async function firestoreCreate(ownerId, name, settings) {
     throw Object.assign(new Error("保存云端预设失败。"), { status: response.status, detail: text });
   }
   return { preset: { id, name, ...settings } };
+}
+
+async function firestoreOverwrite(ownerId, id, name, settings) {
+  const [projectId, token] = await Promise.all([getGcpProjectId(), getGcpAccessToken()]);
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/smart_presets/${ownerDocId(ownerId)}/items/${encodeURIComponent(id)}`;
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const current = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
+  if (current.status === 404) return null;
+  if (!current.ok) throw new Error("无法读取待覆盖的预设。");
+  const doc = await current.json();
+  if (doc.fields?.name?.stringValue !== name || !doc.updateTime) return null;
+  const query = new URLSearchParams({
+    "currentDocument.updateTime": doc.updateTime,
+    "updateMask.fieldPaths": "settings",
+  });
+  const response = await fetch(`${url}?${query}`, {
+    method: "PATCH", headers, signal: AbortSignal.timeout(8000),
+    body: JSON.stringify({ fields: { settings: { stringValue: JSON.stringify(settings) } } }),
+  });
+  if ([404, 409, 412].includes(response.status)) return null;
+  if (!response.ok) throw new Error("覆盖云端预设失败。");
+  return { id, name, ...settings };
 }
 
 async function firestoreDelete(ownerId, id) {
@@ -210,11 +231,10 @@ async function localCreate(ownerId, name, settings) {
   const store = await readLocalStore();
   const items = Array.isArray(store[ownerId]) ? store[ownerId] : [];
   const lower = name.toLowerCase();
-  if (items.some((item) => String(item.name || "").toLowerCase() === lower)) {
-    return { conflict: "已有同名预设，请换个名称。" };
-  }
+  const duplicate = items.find((item) => String(item.name || "").toLowerCase() === lower);
+  if (duplicate) return { error: "已有同名预设。", conflict: { id: duplicate.id, name: duplicate.name } };
   if (items.length >= MAX_PRESETS) {
-    return { conflict: "每个账号最多保存 100 个预设。" };
+    return { error: "每个账号最多保存 100 个预设。" };
   }
   const id = crypto.randomUUID();
   const createdAt = Date.now();
@@ -222,6 +242,23 @@ async function localCreate(ownerId, name, settings) {
   store[ownerId] = items;
   await writeLocalStore(store);
   return { preset: { id, name, ...settings } };
+}
+
+async function localOverwrite(ownerId, id, name, settings) {
+  const store = await readLocalStore();
+  const items = Array.isArray(store[ownerId]) ? store[ownerId] : [];
+  const existing = items.find((item) => item.id === id && item.name === name);
+  if (!existing) return null;
+  existing.settings = settings;
+  await writeLocalStore(store);
+  return { id, name, ...settings };
+}
+
+let localWrite = Promise.resolve();
+function withLocalWrite(operation) {
+  const result = localWrite.then(operation);
+  localWrite = result.catch(() => {});
+  return result;
 }
 
 async function localDelete(ownerId, id) {
@@ -380,14 +417,15 @@ export async function handlePresetRequest(request, response) {
   if (url.pathname === ACCOUNT_PRESET_PATH) return handleToolPresetRequest(request, response, url);
   if (url.pathname !== SMART_PRESET_PATH) return false;
 
-  const user = getAuthenticatedUser(request);
+  // This Node server receives public Cloud Run requests, not the Sites identity header.
+  const user = getAuthenticatedUser(request, { trustSiteIdentity: false });
   if (!user) {
     sendJson(response, 401, { error: "请先用 Google 账号登录。" });
     return true;
   }
 
   const method = request.method;
-  if (!["GET", "POST", "DELETE"].includes(method)) {
+  if (!["GET", "POST", "PUT", "DELETE"].includes(method)) {
     sendJson(response, 405, { error: "不支持此操作。" });
     return true;
   }
@@ -414,7 +452,7 @@ export async function handlePresetRequest(request, response) {
         return true;
       }
       if (firestore) await firestoreDelete(user.id, id);
-      else await localDelete(user.id, id);
+      else await withLocalWrite(() => localDelete(user.id, id));
       sendJson(response, 200, { ok: true });
       return true;
     }
@@ -433,11 +471,25 @@ export async function handlePresetRequest(request, response) {
     }
 
     const settings = normalizeSmartUniform(payload);
+    if (method === "PUT") {
+      const id = url.searchParams.get("id") || "";
+      if (!SMART_PRESET_ID.test(id)) {
+        sendJson(response, 400, { error: "预设 ID 无效。" });
+        return true;
+      }
+      const preset = firestore
+        ? await firestoreOverwrite(user.id, id, name, settings)
+        : await withLocalWrite(() => localOverwrite(user.id, id, name, settings));
+      sendJson(response, preset ? 200 : 404, preset ? { preset } : {
+        error: "预设不存在或已被修改，请重新载入预设列表。",
+      });
+      return true;
+    }
     const result = firestore
       ? await firestoreCreate(user.id, name, settings)
-      : await localCreate(user.id, name, settings);
-    if (result.conflict) {
-      sendJson(response, 409, { error: result.conflict });
+      : await withLocalWrite(() => localCreate(user.id, name, settings));
+    if (result.error) {
+      sendJson(response, 409, result);
       return true;
     }
     sendJson(response, 201, { preset: result.preset });

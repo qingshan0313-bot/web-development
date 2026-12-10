@@ -298,6 +298,14 @@ export function setupSmartEditor(api) {
         </div>
       </div>
     </dialog>
+    <dialog id="smart-overwrite-dialog" class="smart-dialog" aria-labelledby="smart-overwrite-title" aria-describedby="smart-overwrite-description">
+      <div class="smart-dialog-heading"><h3 id="smart-overwrite-title">覆盖同名预设？</h3></div>
+      <p id="smart-overwrite-description" class="smart-note"></p>
+      <form method="dialog" class="smart-optimize-actions">
+        <button class="button secondary" value="cancel" autofocus>取消</button>
+        <button class="button primary" value="overwrite">覆盖原预设</button>
+      </form>
+    </dialog>
     <dialog id="smart-options-dialog" class="smart-dialog" aria-labelledby="smart-options-title"><form method="dialog" class="smart-dialog-heading"><h3 id="smart-options-title">管理字段选项</h3><button type="submit" class="smart-icon-button" aria-label="关闭字段选项">${icon("close")}</button></form><p class="smart-note">标签代码用于文件名，含义用于说明与 AI 判断。保存到当前浏览器，刷新后仍可使用；相同代码更新含义，不重复添加。</p><label class="field"><span>选择字段</span><select id="smart-options-field">${SMART_FIELDS.filter(({ id }) => id !== "gender").map((descriptor) => `<option value="${descriptor.id}">${escape(descriptor.label)}</option>`).join("")}</select></label><form id="smart-option-form" class="smart-option-add"><label><span>标签代码</span><input id="smart-option-value" type="text" placeholder="输入自定义代码" aria-label="新增选项代码" maxlength="64" autocomplete="off"></label><label><span>含义（可选）</span><input id="smart-option-label" type="text" placeholder="标签的说明" aria-label="新增选项含义" maxlength="80" autocomplete="off"></label><button type="submit" id="smart-option-save" class="button secondary" data-smart-action="add-option">保存标签</button></form><div id="smart-options-list"></div><button type="button" class="smart-text-button" data-smart-action="reset-options">恢复此字段默认选项</button></dialog>
     <dialog id="smart-preview-dialog" class="smart-dialog smart-media-dialog"><form method="dialog" class="smart-dialog-heading"><h3 id="smart-preview-title">素材预览</h3><button type="submit" class="smart-icon-button" aria-label="关闭素材预览">${icon("close")}</button></form><div id="smart-media-preview"></div></dialog>
     <dialog id="smart-optimize-dialog" class="smart-dialog" aria-labelledby="smart-optimize-title">
@@ -518,6 +526,21 @@ export function setupSmartEditor(api) {
     if (delBtn) delBtn.disabled = !list.value;
   }
 
+  function confirmPresetOverwrite(name) {
+    const dialog = $("#smart-overwrite-dialog");
+    $("#smart-overwrite-description").textContent = `用当前设置替换「${name}」？取消会保留原预设。`;
+    dialog.returnValue = "cancel";
+    return new Promise((resolve) => {
+      const close = () => dialog.close("cancel");
+      dialog.addEventListener("close", () => {
+        signal.removeEventListener("abort", close);
+        resolve(dialog.returnValue === "overwrite" && !signal.aborted);
+      }, { once: true });
+      dialog.showModal();
+      signal.addEventListener("abort", close, { once: true });
+    });
+  }
+
   async function requestPresets(name) {
     if (presetsBusy) return;
     presetsBusy = true;
@@ -526,7 +549,10 @@ export function setupSmartEditor(api) {
     const signIn = $("#smart-presets-signin");
     const googleBox = $("#smart-google-signin");
     const saveButton = $("#smart-preset-form button");
+    const nameInput = $("#smart-preset-name");
+    const snapshot = name ? uniformSnapshot() : null;
     saveButton.disabled = true;
+    nameInput.readOnly = true;
     if (!name) {
       controls.hidden = true;
       signIn.hidden = true;
@@ -535,14 +561,35 @@ export function setupSmartEditor(api) {
     status.textContent = name ? "正在保存…" : "正在读取预设…";
     try {
       await loadAuthConfig();
-      const response = await fetch(presetURL, {
+      const writePreset = (presetName, id) => fetch(id ? `${presetURL}?id=${encodeURIComponent(id)}` : presetURL, {
         signal,
-        ...(name ? {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, ...uniformSnapshot() }),
-        } : {}),
+        method: id ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: presetName, ...snapshot }),
       });
+      let response = name ? await writePreset(name) : await fetch(presetURL, { signal });
+      const readResponse = async (response) => {
+        if (!response.headers.get("Content-Type")?.includes("application/json"))
+          throw new Error("当前部署未连接账号预设服务。");
+        return response.json();
+      };
+      let result;
+      let overwrote = false;
+      if (name && response.status === 409) {
+        result = await readResponse(response);
+        const conflict = result.conflict;
+        if (typeof conflict?.id === "string" && typeof conflict.name === "string") {
+          if (!$("#smart-presets-dialog").open || signal.aborted) return;
+          if (!await confirmPresetOverwrite(conflict.name)) {
+            status.textContent = "已取消覆盖，原预设未更改。";
+            return;
+          }
+          status.textContent = "正在覆盖预设…";
+          response = await writePreset(conflict.name, conflict.id);
+          result = undefined;
+          overwrote = true;
+        }
+      }
       if (response.status === 401) {
         controls.hidden = true;
         presets = [];
@@ -558,15 +605,15 @@ export function setupSmartEditor(api) {
         }
         return;
       }
-      if (!response.headers.get("Content-Type")?.includes("application/json"))
-        throw new Error("当前部署未连接账号预设服务。");
-      const result = await response.json();
+      result ??= await readResponse(response);
       if (!response.ok) throw new Error(result.error || "操作失败，请重试。");
       if (name) {
-        presets.unshift(result.preset);
+        const index = presets.findIndex(({ id }) => id === result.preset.id);
+        if (index < 0) presets.unshift(result.preset);
+        else presets[index] = result.preset;
         showPresets(result.preset.id);
-        $("#smart-preset-name").value = "";
-        status.textContent = "已保存，可在其他设备载入。";
+        nameInput.value = "";
+        status.textContent = overwrote ? `已覆盖「${result.preset.name}」。` : "已保存，可在其他设备载入。";
       } else {
         presets = result.presets;
         showPresets();
@@ -584,6 +631,7 @@ export function setupSmartEditor(api) {
     } finally {
       presetsBusy = false;
       saveButton.disabled = false;
+      nameInput.readOnly = false;
     }
   }
 
