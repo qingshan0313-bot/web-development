@@ -2401,7 +2401,7 @@ function followToolLink() {
 }
 window.addEventListener("hashchange", followToolLink);
 
-// 全站前置登录 Gatekeeper 逻辑
+// 登录提示不限制本地工具；访客状态仅控制弹窗，不授予账号权限。
 (async function initGlobalAuthGate() {
   const dialog = $("#auth-gate-dialog");
   const status = $("#auth-gate-status");
@@ -2410,12 +2410,35 @@ window.addEventListener("hashchange", followToolLink);
   const avatar = $("#global-user-avatar");
   const userName = $("#global-user-name");
   const logoutBtn = $("#global-logout-btn");
+  const loginBtn = $("#global-login-btn");
+  const guestBtn = $("#auth-guest-btn");
+  const guestKey = "frame:guest-mode";
 
   if (!dialog) return;
+
+  function hasChosenGuest() {
+    try {
+      return sessionStorage.getItem(guestKey) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function continueAsGuest() {
+    try {
+      sessionStorage.setItem(guestKey, "1");
+    } catch {
+      // The current page can still be used when storage is unavailable.
+    }
+    dialog.close();
+    loginBtn?.focus();
+  }
 
   function updateProfileUI(user) {
     if (user && (user.name || user.email || user.id)) {
       if (profileBox) profileBox.hidden = false;
+      if (loginBtn) loginBtn.hidden = true;
+      try { sessionStorage.removeItem(guestKey); } catch {}
       if (userName) userName.textContent = user.name || user.email || "已登录";
       if (user.picture && avatar) {
         avatar.src = user.picture;
@@ -2426,13 +2449,18 @@ window.addEventListener("hashchange", followToolLink);
       if (dialog.open) dialog.close();
     } else {
       if (profileBox) profileBox.hidden = true;
-      if (!dialog.open) dialog.showModal();
+      if (loginBtn) loginBtn.hidden = false;
+      if (!hasChosenGuest() && !dialog.open) dialog.showModal();
     }
   }
 
-  // 防止用户按 ESC 关闭弹窗
-  dialog.addEventListener("cancel", (e) => {
-    e.preventDefault();
+  guestBtn?.addEventListener("click", continueAsGuest);
+  loginBtn?.addEventListener("click", () => {
+    if (!dialog.open) dialog.showModal();
+  });
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    continueAsGuest();
   });
 
   if (logoutBtn) {
@@ -2453,7 +2481,7 @@ window.addEventListener("hashchange", followToolLink);
       return;
     }
 
-    // 未登录，弹出强登录窗口
+    // 未登录时显示登录选择，访客刷新同一个标签页不重复弹出。
     updateProfileUI(null);
 
     const clientId = data.googleClientId;
@@ -2512,7 +2540,9 @@ window.addEventListener("hashchange", followToolLink);
       googleBtnBox.innerHTML = '<span style="font-size:12px;color:#94a3b8;">Google 登录未配置</span>';
     }
   } catch (err) {
-    // 离线或纯静态模式下若无 auth 服务，弹出提示但不完全卡死
+    // Keep the workspace accessible if authentication is offline.
+    if (loginBtn) loginBtn.hidden = false;
+    if (status) status.textContent = "暂时无法连接登录服务，你仍可使用本地工具。";
     console.warn("Auth config check error:", err);
   }
 })();

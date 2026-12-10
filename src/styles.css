@@ -2781,6 +2781,19 @@ h2 {
   border-radius: 4px;
   font-size: 14px;
 }
+.button.auth-guest-button {
+  width: 100%;
+  min-height: var(--auth-button-height);
+  font-size: 14px;
+}
+.global-login-button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.auth-gate-dialog {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
 .auth-gate-status {
   font-size: 13px;
   color: #ef4444;

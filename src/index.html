@@ -52,6 +52,7 @@
               <span id="global-user-name"></span>
               <button id="global-logout-btn" type="button" class="button secondary mini">退出</button>
             </div>
+            <button id="global-login-btn" type="button" class="button secondary mini global-login-button" aria-haspopup="dialog" aria-controls="auth-gate-dialog" hidden>登录</button>
             <button id="undo" type="button" class="button secondary undo-button"
               data-action="undo" aria-keyshortcuts="Control+Z Meta+Z"
               title="撤销（Ctrl / ⌘ + Z）" disabled>撤销</button>
@@ -66,15 +67,15 @@
           </div>
         </header>
 
-        <!-- 全站前置登录遮罩弹窗 -->
-        <dialog id="auth-gate-dialog" class="auth-gate-dialog">
+        <!-- 登录与访客入口 -->
+        <dialog id="auth-gate-dialog" class="auth-gate-dialog" aria-labelledby="auth-gate-title" aria-describedby="auth-gate-description">
           <div class="auth-gate-content">
             <div class="auth-gate-brand">
               <span class="brand-mark">
                 <svg viewBox="0 0 24 24"><path d="M8 4H4v5M16 4h4v5M4 15v5h4M20 15v5h-4M9 9h6v6H9z"/></svg>
               </span>
-              <h2>欢迎使用 Frame 素材工具台</h2>
-              <p>请先登录您的账号以解锁全部创作工具与云端预设同步功能。</p>
+              <h2 id="auth-gate-title">欢迎使用 Frame 素材工具台</h2>
+              <p id="auth-gate-description">可以先使用工作台；保存和跨设备载入账号预设需要登录。</p>
             </div>
             <div id="auth-gate-status" class="auth-gate-status" role="status"></div>
             <div class="auth-gate-actions">
@@ -83,6 +84,7 @@
                 <img src="chatgpt-icon.svg" width="18" height="18" alt="" />
                 <span>使用 ChatGPT 登录</span>
               </a>
+              <button id="auth-guest-btn" type="button" class="button secondary auth-guest-button">暂不登录</button>
             </div>
             <div class="auth-gate-footer">
               <span>所有素材仅在本地浏览器处理，保护您的创作隐私与资产安全。</span>
