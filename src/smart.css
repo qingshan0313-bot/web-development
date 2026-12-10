@@ -1038,3 +1038,19 @@
 .smart-google-signin:not([hidden]) {
   margin-top: 12px;
 }
+
+.smart-country-cycle {
+  display: grid;
+  gap: 7px;
+  margin: 9px 0 12px;
+  padding: 9px 10px;
+  border: 1px solid var(--line, #dce1e9);
+  border-radius: 8px;
+}
+#smart-country-cycle-slots .smart-field-pair {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 5px 8px;
+}
+#smart-country-cycle-slots .smart-field { min-width: 0; }
+#smart-country-cycle-slots button { min-height: 38px; }

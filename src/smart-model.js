@@ -265,6 +265,20 @@ export function normalizeSmartUniform(input) {
   return { values, enabled };
 }
 
+export const SMART_COUNTRY_CYCLE_LIMIT = 12;
+const COUNTRY_CYCLE_EXAMPLE = ["DE", "FR", "ES"];
+
+function normalizeSmartCountryCycle(value) {
+  const enabled = value?.enabled === true;
+  const codes = Array.isArray(value?.codes)
+    ? Array.from(value.codes.slice(0, SMART_COUNTRY_CYCLE_LIMIT), (code) =>
+      typeof code === "string" ? textValue(code, 64) : "")
+    : [...COUNTRY_CYCLE_EXAMPLE];
+  if (enabled && (!codes.length || codes.some((code) => !code)))
+    throw new Error("请为循环中的每个位置选择一种语言。");
+  return { enabled, codes: codes.length && codes.every(Boolean) ? codes : [...COUNTRY_CYCLE_EXAMPLE] };
+}
+
 export const SMART_DEFAULTS = Object.freeze({
   date: todayCode(),
   start: 1,
@@ -357,6 +371,7 @@ export function normalizeSmartSettings(value = {}) {
     ),
     separator,
     shorthand,
+    countryCycle: normalizeSmartCountryCycle(value.countryCycle),
     template: template.trim(),
   };
 }
@@ -663,6 +678,14 @@ export function buildSmartNames(assets, value = {}) {
   return assets.map((asset, index) => {
     if (!isObject(asset)) throw new Error("素材格式无效。");
     const parts = filenameParts(asset);
+    const sequence = settings.start + index;
+    const { enabled, codes } = settings.countryCycle;
+    // Start at sequence 01; sequence 00 precedes slot one. Selections do not
+    // affect assignment, so preview and partial downloads stay consistent.
+    const usesCountryCycle = enabled && !(Array.isArray(asset.manualFields) && asset.manualFields.includes("country"));
+    const country = usesCountryCycle
+      ? codes[(sequence - 1 + codes.length) % codes.length]
+      : textValue(asset.fields?.country);
     const context = {
       ...Object.fromEntries(
         SMART_FIELDS.map(({ id }) => [id, textValue(smartFieldValue(asset, id))]),
@@ -670,7 +693,8 @@ export function buildSmartNames(assets, value = {}) {
       ...namingContext(asset),
       date: settings.date,
       shorthand: settings.shorthand,
-      sequence: String(settings.start + index).padStart(settings.padding, "0"),
+      country,
+      sequence: String(sequence).padStart(settings.padding, "0"),
       original: parts.original,
       extension: parts.extension,
       separator: settings.separator,
@@ -700,7 +724,7 @@ export function buildSmartNames(assets, value = {}) {
       duplicate++;
     } while (used.has(name.normalize("NFC").toLowerCase()));
     used.add(name.normalize("NFC").toLowerCase());
-    return { id: asset.id, name, originalName: parts.originalName };
+    return { id: asset.id, name, originalName: parts.originalName, country, usesCountryCycle };
   });
 }
 
@@ -741,7 +765,7 @@ export function smartCsv(assets, settings = {}, suppliedNames) {
     rows.push([
       names[index].originalName,
       names[index].name,
-      ...SMART_FIELDS.map(({ id }) => smartFieldValue(asset, id) || ""),
+      ...SMART_FIELDS.map(({ id }) => id === "country" ? fallbackNames[index].country : smartFieldValue(asset, id) || ""),
       metadata.width || "",
       metadata.height || "",
       metadata.duration || "",

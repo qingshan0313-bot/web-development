@@ -1,6 +1,7 @@
 import {
   SMART_FIELDS,
   SMART_DEFAULTS,
+  SMART_COUNTRY_CYCLE_LIMIT,
   normalizeSmartSettings,
   normalizeSmartOptions,
   normalizeSmartGender,
@@ -236,6 +237,15 @@ export function setupSmartEditor(api) {
         <div class="smart-field-pair">${settingInput("date", "日期 / YYMMDD", 'maxlength="10" inputmode="numeric"')}${settingInput("shorthand", "剪辑人 / 缩写", 'maxlength="32" placeholder="如 ZYY，代理填写公司名" title="制作人名字首字母；代理制作填写公司名称，与创意人字段分开。"')}</div>
         <div class="smart-field-pair">${settingInput("start", "起始序号", 'min="0" max="999999" step="1"', "number")}${settingInput("padding", "序号位数", 'min="1" max="8" step="1"', "number")}</div>
         <p id="smart-sequence-note" class="smart-note"></p>
+        <div class="smart-country-cycle">
+          <label class="smart-check"><input id="smart-country-cycle-enable" type="checkbox" aria-controls="smart-country-cycle-body"><span>按序号循环语言</span></label>
+          <div id="smart-country-cycle-body" hidden>
+            <p class="smart-note">从序号 01 开始按下列顺序重复。三项循环中，04 对应第 1 项、05 对应第 2 项。逐条手动修改优先。</p>
+            <div id="smart-country-cycle-slots"></div>
+            <button type="button" class="smart-text-button" data-smart-action="add-cycle-slot">＋ 添加语言</button>
+            <p id="smart-country-cycle-template-note" class="smart-note" hidden>模板没有 {country}，循环标签不会出现在文件名里。</p>
+          </div>
+        </div>
         ${field(
           "字段分隔符",
           select(
@@ -674,20 +684,24 @@ export function setupSmartEditor(api) {
       !selected.length;
   }
 
-  function fieldOptions(key, value, emptyLabel) {
+  function fieldOptions(key, value, emptyLabel, languageLabels = false) {
     if (key === "gender") value = normalizeSmartGender(value);
-    const options = session.options[key];
+    const definitions = languageLabels ? SMART_FIELDS.find(({ id }) => id === key).options : [];
+    const options = !languageLabels || session.options[key].length ? session.options[key] : definitions;
+    const labels = { DE: "德语", FR: "法语", ES: "西班牙语", JP: "日语", KR: "韩语", PT: "葡萄牙语", IT: "意大利语", TH: "泰语", TR: "土耳其语", RU: "俄语" };
     const current = value && !options.some((option) => option.value === value)
       ? [{ value, label: value }]
       : [];
     return [
-      { value: "", label: emptyLabel },
+      ...(emptyLabel == null ? [] : [{ value: "", label: emptyLabel }]),
       ...current,
       ...options,
     ].map((option) => {
-      const label = option.value && option.label !== option.value
-        ? `${option.value} · ${option.label}`
-        : option.label;
+      const meaning = languageLabels && definitions.some((item) => item.value === option.value && item.label === option.label)
+        ? labels[option.value] ?? option.label : option.label;
+      const label = option.value && meaning !== option.value
+        ? `${option.value} · ${meaning}`
+        : meaning;
       return `<option value="${escape(option.value)}" ${option.value === value ? "selected" : ""}>${escape(label)}</option>`;
     }).join("");
   }
@@ -700,7 +714,28 @@ export function setupSmartEditor(api) {
       : `<input type="text" ${attributes} value="${escape(value)}" maxlength="120" placeholder="${escape(emptyLabel)}" autocomplete="off">`;
   }
 
+  function renderCountryCycle() {
+    const { enabled, codes } = session.settings.countryCycle;
+    $("#smart-country-cycle-enable").checked = enabled;
+    $("#smart-country-cycle-body").hidden = !enabled;
+    $("#smart-country-cycle-slots").innerHTML = enabled ? codes.map((code, index) =>
+      `<div class="smart-field-pair"><label class="field"><span>第 ${index + 1} 项</span><select data-smart-cycle-slot="${index}" aria-label="循环语言第 ${index + 1} 项">${fieldOptions("country", code, null, true)}</select></label><button type="button" class="smart-text-button" data-smart-action="remove-cycle-slot" data-smart-cycle-index="${index}" aria-label="移除循环语言第 ${index + 1} 项" ${codes.length < 2 ? "disabled" : ""}>移除</button></div>`
+    ).join("") : "";
+    $("[data-smart-action='add-cycle-slot']", root).disabled = codes.length >= SMART_COUNTRY_CYCLE_LIMIT;
+  }
+
+  function setCountryCycle(cycle, focusIndex) {
+    recordEdit(() => {
+      session.settings = normalizeSmartSettings({ ...session.settings, countryCycle: cycle });
+      persistSettings();
+      renderCountryCycle();
+      updateNames();
+      if (focusIndex !== undefined) $(`[data-smart-cycle-slot="${focusIndex}"]`, root)?.focus();
+    });
+  }
+
   function refreshFieldChoices() {
+    renderCountryCycle();
     $(".smart-uniform-grid", root).innerHTML = uniformMarkup();
     renderAssets();
   }
@@ -832,7 +867,13 @@ export function setupSmartEditor(api) {
       const control = document.getElementById(`smart-name-${entry.id}`);
       if (control && document.activeElement !== control)
         control.value = entry.name;
+      const label = control?.closest("[data-smart-id]")?.querySelector("[data-smart-country-output]");
+      if (label) {
+        label.hidden = !entry.usesCountryCycle;
+        label.textContent = entry.usesCountryCycle ? `循环标签：${entry.country}` : "";
+      }
     }
+    $("#smart-country-cycle-template-note").hidden = session.settings.template.includes("{country}");
     $("#smart-name-error").hidden = !nameError;
     $("#smart-name-error").textContent = nameError;
     syncControls();
@@ -847,7 +888,7 @@ export function setupSmartEditor(api) {
     const control = fieldControl(
       descriptor, value, "asset-field", `${asset.originalName}的${descriptor.label}`, "待补充",
     );
-    return `<div class="smart-asset-field ${locked ? "is-protected" : ""}" data-smart-field-wrap="${descriptor.id}"><div class="smart-field-heading">${fieldCaption(descriptor)}<div class="smart-field-actions"><button type="button" data-smart-action="unlock-field" data-smart-field-key="${descriptor.id}" ${locked ? "" : "hidden"} title="解除保护，允许后续统一修改和 AI 分析更新">手动 · 解锁</button>${newTagButton(descriptor)}</div></div>${control}</div>`;
+    return `<div class="smart-asset-field ${locked ? "is-protected" : ""}" data-smart-field-wrap="${descriptor.id}"><div class="smart-field-heading">${fieldCaption(descriptor)}<div class="smart-field-actions"><button type="button" data-smart-action="unlock-field" data-smart-field-key="${descriptor.id}" ${locked ? "" : "hidden"} title="解除保护，允许后续统一修改和 AI 分析更新">手动 · 解锁</button>${newTagButton(descriptor)}</div></div>${control}${descriptor.id === "country" ? '<small class="smart-note" data-smart-country-output hidden></small>' : ""}</div>`;
   }
 
   function renderAssets(updatedAssetId) {
@@ -1404,7 +1445,14 @@ export function setupSmartEditor(api) {
   });
   on(root, "change", (event) => {
     const target = event.target;
-    if (target.id === "smart-remember-key") {
+    if (target.id === "smart-country-cycle-enable") {
+      setCountryCycle({ ...session.settings.countryCycle, enabled: target.checked });
+    } else if (target.hasAttribute("data-smart-cycle-slot")) {
+      const cycle = session.settings.countryCycle;
+      const codes = cycle.codes.map((code, index) =>
+        index === Number(target.dataset.smartCycleSlot) ? target.value : code);
+      setCountryCycle({ ...cycle, codes }, Number(target.dataset.smartCycleSlot));
+    } else if (target.id === "smart-remember-key") {
       session.rememberKey = target.checked;
       if (target.checked) save(SECRET_KEY, session.apiKey);
       else {
@@ -1468,7 +1516,17 @@ export function setupSmartEditor(api) {
     const action = button.dataset.smartAction;
     const assetElement = button.closest("[data-smart-id]");
     const asset = assetElement && getAsset(assetElement.dataset.smartId);
-    if (action === "help") openNamingHelp();
+    if (action === "add-cycle-slot") {
+      const cycle = session.settings.countryCycle;
+      const code = session.options.country.find(({ value }) => !cycle.codes.includes(value))?.value || cycle.codes[0];
+      if (cycle.codes.length < SMART_COUNTRY_CYCLE_LIMIT)
+        setCountryCycle({ ...cycle, codes: [...cycle.codes, code] }, cycle.codes.length);
+    } else if (action === "remove-cycle-slot") {
+      const cycle = session.settings.countryCycle;
+      const index = Number(button.dataset.smartCycleIndex);
+      if (cycle.codes.length > 1)
+        setCountryCycle({ ...cycle, codes: cycle.codes.filter((_, i) => i !== index) }, Math.min(index, cycle.codes.length - 2));
+    } else if (action === "help") openNamingHelp();
     else if (action === "clear-key") clearSecret();
     else if (action === "analyze") void analyze(selectedAssets());
     else if (action === "analyze-one" && asset) void analyze([asset]);
@@ -1640,6 +1698,7 @@ export function setupSmartEditor(api) {
     closePreview();
   });
   renderOptions();
+  renderCountryCycle();
   renderAssets();
   registerUndo({
     controls: "[data-smart-setting], #smart-template, #smart-separator, #smart-model, #smart-base-url",
