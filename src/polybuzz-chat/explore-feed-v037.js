@@ -18,6 +18,16 @@ const HomeExplore=(()=>{
   const imageHeight=515*4/3;
   return {description,pills,imageHeight,h:imageHeight+90+description.length*47+(pills.length?y+70:0)+20};
  }
+ // Text widths are stable until the card copy or output language changes.
+ const metricsCache=new WeakMap();
+ function cardMetrics(c,card){
+  const previous=metricsCache.get(card),locale=state.homeLocale;
+  if(previous&&previous.locale===locale&&previous.description===card.description&&previous.tag===card.tag)
+   return previous.metrics;
+  const metrics=measure(c,card);
+  metricsCache.set(card,{locale,description:card.description,tag:card.tag,metrics});
+  return metrics;
+ }
  // Previous projects used "ease-in" as the default. They now use the native rhythm.
  const scrollMode=mode=>mode==='linear'||mode==='accelerating'?mode:'native';
  const clampUnit=value=>Math.max(0,Math.min(1,value));
@@ -48,7 +58,7 @@ const HomeExplore=(()=>{
  }
  function layout(c,top,bottom,t,previewScroll){
   const heights=[top,top];
-  const cards=state.cards.map((card,i)=>{const col=i%2,m=measure(c,card),a={...m,card,index:i,x:16+col*533,y:heights[col]};heights[col]+=m.h+18;return a;});
+  const cards=state.cards.map((card,i)=>{const col=i%2,m=cardMetrics(c,card),a={...m,card,index:i,x:16+col*533,y:heights[col]};heights[col]+=m.h+18;return a;});
   const overflow=Math.max(0,Math.max(...heights)-18-bottom);
   const screenLengths=overflow/Math.max(1,bottom-top);
   const shift=Number.isFinite(previewScroll)?Math.max(0,Math.min(overflow,previewScroll)):overflow*progress(Math.max(0,t),state.duration,scrollMode(state.homeScrollMode),screenLengths);

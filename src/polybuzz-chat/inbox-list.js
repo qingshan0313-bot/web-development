@@ -239,8 +239,8 @@ const InboxList=(()=>{
  const geometry=Object.freeze({top:274,bottom:1784,row:188,avatar:136});
  function layout(t,project=state,o={nav:true,input:true}){
   const rows=project.inboxRows||[];
-  const base=project.inboxStyle==='ch'?CHStyle.inboxGeometry:geometry;
-  const box=project.inboxStyle==='ch'?{...base,top:o.nav?base.top:20,bottom:o.input?base.bottom:1902}:base;
+  const base=project.inboxStyle==='co'?COStyle.inboxGeometry:project.inboxStyle==='ch'?CHStyle.inboxGeometry:geometry;
+  const box=base!==geometry?{...base,top:o.nav?base.top:20,bottom:o.input?base.bottom:1902}:base;
   const overflow=Math.max(0,rows.length*box.row-(box.bottom-box.top));
   const mode=project.inboxScrollMode||'native',duration=Math.max(1,Number(project.duration)||6),u=Math.max(0,Math.min(1,t/duration));
   const flick=v=>v<=0?0:v>=1?1:v<.3?.5*(v/.3)**2:1-.5*((1-v)/.7)**(14/3);
@@ -279,6 +279,7 @@ function renderer(c,rows){
 }
 
  function draw(c,t,o,hit){const rows=state.inboxRows||[],metrics=layout(t,state,o);const shift=Number.isFinite(o.previewScroll)?Math.max(0,Math.min(metrics.overflow,o.previewScroll)):metrics.shift;
+  if(state.inboxStyle==='co')return COStyle.drawInbox(c,{...o,unread:state.inboxUnread!==false},rows,shift,metrics.box,hit);
   if(state.inboxStyle==='ch')return CHStyle.drawInbox(c,{...o,unread:state.inboxUnread!==false},rows,shift,metrics.box,hit);
   renderer(c,rows).draw(t,{...o,background:/^#[a-f0-9]{6}$/i.test(state.browseBackground||'')?state.browseBackground:'#101011',duration:Number(state.duration)||6,manualOffset:shift,unread:state.inboxUnread!==false,hit});
  }

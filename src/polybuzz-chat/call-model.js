@@ -43,6 +43,7 @@ const CallModel = (() => {
       ring: duration(input.ring, 1.7, 'incoming'),
       talk: duration(input.talk, 6, 'connected'),
       effects: input.effects !== false,
+      showBrand: input.showBrand !== false,
       hangup: input.hangup !== false,
     };
     const legacy = Array.isArray(input.clips)

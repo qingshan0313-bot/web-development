@@ -7,6 +7,7 @@ const PreviewBrowse=(()=>{
   const o=exportView?opts():compositionOpts();
   if(state.module==='inbox')return InboxList.layout(time,state,o);
   if(state.homeStyle==='ch')return CHStyle.homeLayout(ctx,time,o);
+  if(state.homeStyle==='co')return COStyle.homeLayout(ctx,time,o);
   return HomeExplore.layout(ctx,o.nav?(state.homeSearchMode==='expanded'?400:306):24,o.input?1784:1898,time);
  }
  function reset(){cancelAnimationFrame(inertia);inertia=0;view=null;drag=null;canvas.classList.remove('browse-dragging');}

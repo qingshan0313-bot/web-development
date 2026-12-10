@@ -244,3 +244,47 @@ body button.active {
 }
 .story-end-hold {border-color:#91b5ed;}
 button.story-hold-handle {background:#4779bc; border-color:#91b5ed;}
+
+/* One shared project, with a compact visible module switcher. */
+body { --studio-modulebar: 38px; }
+body > .studio-modules {
+  display:flex; height:var(--studio-modulebar); padding:3px 14px; gap:5px;
+  min-width:0; background:var(--panel); border-color:var(--border);
+  overflow:auto hidden; scrollbar-width:thin; overscroll-behavior-inline:contain;
+}
+.studio-modules [data-module] {
+  flex-shrink:0; min-height:27px; padding:3px 9px; white-space:nowrap; font-size:12px;
+  border-color:transparent;
+}
+.studio-modules [data-module]:focus-visible { outline-offset:-2px; }
+body:not(.preset-preview-page) > main {
+  height:calc(100dvh - 60px - var(--studio-modulebar));
+}
+body[data-studio-module]:not([data-studio-module=chat]) .inspector-content {
+  min-width:0; overflow-wrap:anywhere;
+}
+[data-studio-module=home] .inbox-choices,
+[data-studio-module=inbox] .inbox-choices { max-height:130px; }
+.inbox-choices button[aria-pressed=true] { background:var(--tint); color:var(--bright); border-color:#a9c9ff; }
+[data-studio-module]:not([data-studio-module=chat]) #tracks button {
+  background:#e9f1ff; border-color:#bfd4f2; color:#244d86;
+}
+#callViewport { background:#f5f7fa; scrollbar-color:#b0bac8 #f4f6fa; }
+.call-track-labels,.call-controls-label { color:var(--muted); }
+.call-lane { border-color:var(--stroke); }
+#callTrack .call-clip { min-height:0; color:#184480; background:#e2efff; border-color:#a3c4f5; }
+#callTrack .call-talk { color:#1c593d; background:#e7f3ee; border-color:#aad1be; }
+#callTrack .call-tail { color:#526275; background:#edf3fa; border-color:#c6d1df; }
+#callTrack button.call-clip[aria-pressed=true] { border-color:var(--purple); box-shadow:inset 0 0 0 1px var(--purple); }
+.call-options button[aria-pressed=true] { background:var(--tint); color:var(--bright); border-color:#a9c9ff; }
+#callTrack .call-marker { background:transparent; border:0; }
+#callTrack .call-marker::after { background:#d6e6ff; border-color:#4779bc; }
+#callTrack .call-marker:is(:hover,:focus-visible) { background:#b8d1ff66; }
+#callPlayhead { left:0; background:var(--purple); }
+#callPlayhead::before { background:var(--purple); border-color:#104fae; }
+
+@media (max-width:680px) {
+  body:not(.preset-preview-page) > main { height:auto; }
+  body > .studio-modules { padding-inline:7px; gap:2px; }
+  .studio-modules [data-module] { padding-inline:7px; }
+}

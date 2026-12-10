@@ -268,7 +268,7 @@ function entryDuration(){return Math.max(0,Math.min(1.5,Number(state.enterDurati
 function rolePicture(src,crop,kind='avatar'){
  if(!src)return '<span class="role-image '+kind+' is-empty" aria-hidden="true">♙</span>';
  const box=JSON.stringify(crop||null);
- return `<span class="role-image ${kind}"><img src="${esc(src)}" data-role-picture="${esc(box)}" alt=""></span>`;
+ return `<span class="role-image ${kind}"><img loading="lazy" decoding="async" src="${esc(src)}" data-role-picture="${esc(box)}" alt=""></span>`;
 }
 function refreshRolePictures(root){
  for(const image of root.querySelectorAll('img[data-role-picture]')){
@@ -289,12 +289,17 @@ function editor(){
    `<label class="check"><input type="checkbox" data-intro-visible ${compositionOpts().intro?'checked':''}> 显示 Intro</label>
    <label>Intro. 角色介绍<textarea data-key="intro">${esc(chatCopy(state,'intro'))}</textarea></label>`+BackgroundMedia.videoPreferences();
  }else if(state.module==='inbox'){html=InboxStudio.editorHTML();
- }else if(state.module==='home'){html=`<p class="subtle">可在预览画面内滚轮浏览或按住拖动，查看全部角色；点击播放或导出后沿时间轴自动滑动。</p><div class="row">${field('时长 / 秒','duration',state.duration,'number')}<div class="field"><label for="homeScrollMode">滚动曲线</label><select id="homeScrollMode" data-key="homeScrollMode">${[['native','原生滑动'],['linear','匀速'],['accelerating','先慢后快']].map(([value,label])=>`<option value="${value}" ${HomeExplore.scrollMode(state.homeScrollMode)===value?'selected':''}>${label}</option>`).join('')}</select></div></div><section class="home-settings"><p class="subtle">原生滑动会模拟多次上划和松手后的惯性减速。展开的搜索框随首次上划收起，分类栏随后固定在顶部。</p>${field('状态栏时间','statusTime',state.statusTime||'9:41')}<label>搜索栏状态<select data-key="homeSearchMode"><option value="expanded" ${state.homeSearchMode!=='compact'?'selected':''}>展开搜索框</option><option value="compact" ${state.homeSearchMode==='compact'?'selected':''}>仅搜索图标</option></select></label>${field('搜索框文字','homeSearchText',state.homeSearchText??HomeLocale.ui(state).search)}${HomeLocale.editor(state)}<button id="restoreExplore" class="wide">载入本期 8 张角色卡预设</button><p class="subtle">载入会替换当前角色卡；可先保存项目。</p></section>`+state.cards.map((c,i)=>`<div class="message" data-card="${i}"><div class="role-edit-top">${rolePicture(c.image,c.crop,'card')}<label>角色姓名<input data-card-key="name" value="${esc(c.name)}"></label></div><div class="asset-actions role-edit-actions"><label class="role-choose">换图<input type="file" accept="image/*" data-card-image aria-label="卡片图片"></label><button type="button" data-card-crop ${c.image?'':'disabled'}>裁剪角色图</button><button type="button" data-card-image-picker>从素材区换图</button><button type="button" data-share-role-image ${c.image?'':'disabled'}>加入项目素材</button></div><label>一句话剧情简介</label><textarea data-card-key="description">${esc(c.description)}</textarea><label>标签（用 · 分隔）</label><input data-card-key="tag" value="${esc(c.tag)}"><p class="subtle">角色图统一 3:4 裁剪展示；卡片高度随简介和标签自动变化。</p><label>互动量（展示值）</label><input data-card-key="interactions" value="${esc(c.interactions||'0')}"><button class="small" data-remove-card>删除卡片</button></div>`).join('')+`<button id="addCard" class="wide">＋ 添加角色卡</button>`
- }else if(state.module==='create'){html=common+`<label>性别</label><select data-key="gender">${['Male','Female','Non-binary'].map(v=>`<option ${v===state.gender?'selected':''}>${v}</option>`).join('')}</select><label>Intro. 公开介绍</label><textarea data-key="intro">${esc(state.intro)}</textarea><label>Greeting 开场白</label><textarea data-key="greeting">${esc(state.greeting)}</textarea>${field('动画时长 / 秒','duration',state.duration,'number')}<p class="subtle">播放时依次模拟填写名称、介绍与开场白，自动滚动表单。</p>`
+ }else if(state.module==='home'){html=`<p class="subtle">可在预览画面内滚轮浏览或按住拖动，查看全部角色；点击播放或导出后沿时间轴自动滑动。</p><div class="row">${field('时长 / 秒','duration',state.duration,'number')}<div class="field"><label for="homeScrollMode">滚动曲线</label><select id="homeScrollMode" data-key="homeScrollMode">${[['native','原生滑动'],['linear','匀速'],['accelerating','先慢后快']].map(([value,label])=>`<option value="${value}" ${HomeExplore.scrollMode(state.homeScrollMode)===value?'selected':''}>${label}</option>`).join('')}</select></div></div><section class="home-settings"><p class="subtle">原生滑动会模拟多次上划和松手后的惯性减速。展开的搜索框随首次上划收起，分类栏随后固定在顶部。</p>${field('状态栏时间','statusTime',state.statusTime||'9:41')}<label>搜索栏状态<select data-key="homeSearchMode"><option value="expanded" ${state.homeSearchMode!=='compact'?'selected':''}>展开搜索框</option><option value="compact" ${state.homeSearchMode==='compact'?'selected':''}>仅搜索图标</option></select></label>${field('搜索框文字','homeSearchText',state.homeSearchText??HomeLocale.ui(state).search)}${state.homeStyle==='co'?'<label class="check"><input type="checkbox" data-key="coHomeFilterOpen" '+(state.coHomeFilterOpen===true?'checked':'')+'> 展开 CO 筛选菜单</label>':HomeLocale.editor(state)}<button id="restoreExplore" class="wide">载入本期 8 张角色卡预设</button><p class="subtle">载入会替换当前角色卡；可先保存项目。</p></section>`+state.cards.map((c,i)=>`<div class="message" data-card="${i}"><div class="role-edit-top">${rolePicture(c.image,c.crop,'card')}<label>角色姓名<input data-card-key="name" value="${esc(c.name)}"></label></div><div class="asset-actions role-edit-actions"><label class="role-choose">换图<input type="file" accept="image/*" data-card-image aria-label="卡片图片"></label><button type="button" data-card-crop ${c.image?'':'disabled'}>裁剪角色图</button><button type="button" data-card-image-picker>从素材区换图</button><button type="button" data-share-role-image ${c.image?'':'disabled'}>加入项目素材</button></div><label>一句话剧情简介</label><textarea data-card-key="description">${esc(c.description)}</textarea><label>标签（用 · 分隔）</label><input data-card-key="tag" value="${esc(c.tag)}"><p class="subtle">角色图统一 3:4 裁剪展示；卡片高度随简介和标签自动变化。</p><label>互动量（展示值）</label><input data-card-key="interactions" value="${esc(c.interactions||'0')}"><button class="small" data-remove-card>删除卡片</button></div>`).join('')+`<button id="addCard" class="wide">＋ 添加角色卡</button>`
+ }else if(state.module==='create'){html=common+`<label for="create-gender">性别</label><select id="create-gender" data-key="gender">${[['Male','男性'],['Female','女性'],['Non-binary','非二元']].map(([v,label])=>`<option value="${v}" ${v===state.gender?'selected':''}>${label}</option>`).join('')}</select><label for="create-intro">公开介绍</label><textarea id="create-intro" data-key="intro">${esc(state.intro)}</textarea><label for="create-greeting">开场白</label><textarea id="create-greeting" data-key="greeting">${esc(state.greeting)}</textarea>${field('动画时长 / 秒','duration',state.duration,'number')}<p class="subtle">播放时依次模拟填写名称、介绍与开场白，自动滚动表单。</p>`
  }else html=CallStudio.editor();
  $('#editor').innerHTML=html;
  $('#projectName').value=state.name;
- $$('[data-module]').forEach(button=>button.classList.toggle('active',button.dataset.module===state.module));
+ document.body.dataset.studioModule=state.module;
+ for(const button of moduleButtons){
+  const active=button.dataset.module===state.module;
+  button.classList.toggle('active',active);
+  button.setAttribute('aria-pressed',String(active));
+ }
  Workspace.afterEditor();
  timeline();
 }
@@ -422,7 +427,8 @@ function render(c,t,o,hit,realtime=false){
  if(!o.transparent && o.background!==false){
   const browseBG=['home','inbox'].includes(state.module)&&/^#[a-f0-9]{6}$/i.test(state.browseBackground||'')?state.browseBackground:'#101011';
   const chBrowse=state.module==='home'&&state.homeStyle==='ch'||state.module==='inbox'&&state.inboxStyle==='ch';
-  c.fillStyle=point?.kind==='gap'?'#000':chBrowse?CHStyle.background(state):browseBG;
+  const coBrowse=state.module==='home'&&state.homeStyle==='co'||state.module==='inbox'&&state.inboxStyle==='co';
+  c.fillStyle=point?.kind==='gap'?'#000':chBrowse?CHStyle.background(state):coBrowse?COStyle.browseBackground(state):browseBG;
   c.fillRect(0,0,1080,1920);
   if(chat){
    c.save();
@@ -680,7 +686,7 @@ else {richFont(c,font,false);const metrics=c.measureText('Hg'),ascent=metrics.ac
 }c.restore()}
 c.restore();if(o.nav)chatHeader(c,o.chromeStyle);
 if(o.input){if(kAmount>0){let draft='';if(typing>=0){const m=messages[typing],event=sc[typing];const chars=[...chatCopy(m)];draft=chars.slice(0,Math.floor((t-event.start)/(event.end-event.start)*chars.length)).join('')}c.save();c.translate(0,540*(1-kAmount));keyboard(c,draft,o.chromeStyle);c.restore()}else chatFooter(c,o.chromeStyle,o.quickRepliesVisible)}}
-function renderHome(c,t,o,hit){if(state.homeStyle==='ch')CHStyle.drawHome(c,t,o,hit);else HomeExplore.draw(c,t,o,hit)}
+function renderHome(c,t,o,hit){if(state.homeStyle==='ch')CHStyle.drawHome(c,t,o,hit);else if(state.homeStyle==='co')COStyle.drawHome(c,t,o,hit);else HomeExplore.draw(c,t,o,hit)}
 function renderCreate(c,t,o){
  const ui=ScreenLocale.ui(state,'create');
  const label=(value,x,y,size=34,color='#eee',weight=400,width=980,align='left')=>ScreenLocale.text(c,state,'create',value,x,y,size,color,weight,width,align);
@@ -828,7 +834,18 @@ function frame(now){
  }
  if(playing&&!exporting){last=now;playFrame=requestAnimationFrame(frame);}
 }
-$$('[data-module]').forEach(b=>b.onclick=()=>{if(exporting)return;stop();Workspace.switchModule(b.dataset.module);time=0;selected=-1;editor();update()});
+const moduleButtons=$$('.studio-modules button[data-module]');
+for(const button of moduleButtons)button.onclick=()=>{
+ if(exporting||button.dataset.module===state.module)return;
+ stop();
+ // Reset clocks before building the next module's inspector and timeline.
+ time=0;selected=-1;
+ Workspace.switchModule(button.dataset.module);
+ editor();
+ persist();
+ sync();
+};
+
 $('#play').onclick=()=>{
  if(exporting)return;
  Workspace.returnPreview();
@@ -881,7 +898,7 @@ function validate(v){
    typeof role.name!=='string'||!role.name.trim()||typeof role.avatar!=='string'||
    (role.avatar&&!/^assets\/[\w.-]+$|^data:image\/(png|jpeg|webp);base64,/.test(role.avatar)))||
    new Set(v.chatRoles.map(role=>role.id)).size!==v.chatRoles.length))throw Error('聊天角色无效');
- if(v?.version!==1||!['chat','home','inbox','create','call'].includes(v.module)||!Array.isArray(v.messages)||!Array.isArray(v.cards)||v.messages.length>200||v.cards.length>100)throw Error('不是有效的 PolyBuzz V0.1 项目');for(const m of v.messages){if(m.at!=null&&(!Number.isFinite(m.at)||m.at<0||m.at>3600))throw Error('气泡时间必须在 0–3600 秒内');if(typeof m.text!=='string'||!['user','char'].includes(m.role)||!['text','voice','image','video'].includes(m.type)||!['type','pop'].includes(m.mode)||!Number.isFinite(m.delay)||m.delay<0||!Number.isFinite(m.cps)||m.cps<1)throw Error('项目消息字段无效')}for(const k of ['name','character','intro','greeting'])if(typeof v[k]!=='string')throw Error('项目字段不完整');for(const src of [v.avatar,v.userAvatar,v.background,...v.cards.map(x=>x.image),...v.messages.map(x=>x.image)])if(src&&!/^assets\/[\w.-]+$|^data:image\/(png|jpeg|webp);base64,/.test(src))throw Error('项目图片必须为内嵌图片或内置素材');return {...initial,...v,...ScreenLocale.normalize(v),chatChromeStyle:['ch','translucent'].includes(v.chatChromeStyle)?v.chatChromeStyle:'polybuzz',chatBubbleStyle:['ch','translucent'].includes(v.chatBubbleStyle)?v.chatBubbleStyle:'polybuzz',homeStyle:v.homeStyle==='ch'?'ch':'polybuzz',inboxStyle:v.inboxStyle==='ch'?'ch':'polybuzz',chFreeBadge:v.chFreeBadge===true,chatQuickRepliesVisible:v.chatQuickRepliesVisible!==false,introLocales:ScreenLocale.copyVersions(v,'intro'),freeBadge:v.freeBadge===true,translucentFreeBadge:v.translucentFreeBadge===true,inboxRows:InboxList.normalize(v.inboxRows),browseBackground:/^#[a-f0-9]{6}$/i.test(v.browseBackground||'')?v.browseBackground:'#101011',story:StoryModel.normalize(v.story),bubbleOpacity:Math.max(0,Math.min(100,Number.isFinite(v.bubbleOpacity)?v.bubbleOpacity:78)),userOpacity:Math.max(0,Math.min(100,Number.isFinite(v.userOpacity)?v.userOpacity:82)),enterDuration:Math.max(0,Math.min(1.5,Number.isFinite(v.enterDuration)?v.enterDuration:0.45)),history:Math.max(0,Math.min(v.messages.length,Math.floor(v.history)||0)),fontWeight:[300,350,400,500].includes(Number(v.fontWeight))?Number(v.fontWeight):350,fontSize:Math.min(60,Math.max(22,Number(v.fontSize)||34)),duration:Math.min(120,Math.max(1,Number(v.duration)||(v.module==='home'?HomeExplore.playbackDefaults.duration:12))),hold:Math.min(60,Math.max(0,Number(v.hold)||0))}}
+ if(v?.version!==1||!['chat','home','inbox','create','call'].includes(v.module)||!Array.isArray(v.messages)||!Array.isArray(v.cards)||v.messages.length>200||v.cards.length>100)throw Error('不是有效的 PolyBuzz V0.1 项目');for(const m of v.messages){if(m.at!=null&&(!Number.isFinite(m.at)||m.at<0||m.at>3600))throw Error('气泡时间必须在 0–3600 秒内');if(typeof m.text!=='string'||!['user','char'].includes(m.role)||!['text','voice','image','video'].includes(m.type)||!['type','pop'].includes(m.mode)||!Number.isFinite(m.delay)||m.delay<0||!Number.isFinite(m.cps)||m.cps<1)throw Error('项目消息字段无效')}for(const k of ['name','character','intro','greeting'])if(typeof v[k]!=='string')throw Error('项目字段不完整');for(const src of [v.avatar,v.userAvatar,v.background,...v.cards.map(x=>x.image),...v.messages.map(x=>x.image)])if(src&&!/^assets\/[\w.-]+$|^data:image\/(png|jpeg|webp);base64,/.test(src))throw Error('项目图片必须为内嵌图片或内置素材');return {...initial,...v,...ScreenLocale.normalize(v),chatChromeStyle:['ch','translucent'].includes(v.chatChromeStyle)?v.chatChromeStyle:'polybuzz',chatBubbleStyle:['ch','translucent'].includes(v.chatBubbleStyle)?v.chatBubbleStyle:'polybuzz',homeStyle:CHStyle.browseKind(v.homeStyle),inboxStyle:CHStyle.browseKind(v.inboxStyle),coHomeFilterOpen:v.coHomeFilterOpen===true,chFreeBadge:v.chFreeBadge===true,chatQuickRepliesVisible:v.chatQuickRepliesVisible!==false,introLocales:ScreenLocale.copyVersions(v,'intro'),freeBadge:v.freeBadge===true,translucentFreeBadge:v.translucentFreeBadge===true,inboxRows:InboxList.normalize(v.inboxRows),browseBackground:/^#[a-f0-9]{6}$/i.test(v.browseBackground||'')?v.browseBackground:'#101011',story:StoryModel.normalize(v.story),bubbleOpacity:Math.max(0,Math.min(100,Number.isFinite(v.bubbleOpacity)?v.bubbleOpacity:78)),userOpacity:Math.max(0,Math.min(100,Number.isFinite(v.userOpacity)?v.userOpacity:82)),enterDuration:Math.max(0,Math.min(1.5,Number.isFinite(v.enterDuration)?v.enterDuration:0.45)),history:Math.max(0,Math.min(v.messages.length,Math.floor(v.history)||0)),fontWeight:[300,350,400,500].includes(Number(v.fontWeight))?Number(v.fontWeight):350,fontSize:Math.min(60,Math.max(22,Number(v.fontSize)||34)),duration:Math.min(120,Math.max(1,Number(v.duration)||(v.module==='home'?HomeExplore.playbackDefaults.duration:12))),hold:Math.min(60,Math.max(0,Number(v.hold)||0))}}
 function resetProjectView(){
  if(typeof PreviewBrowse!=='undefined')PreviewBrowse.reset();
  stop();
@@ -908,7 +925,6 @@ $('#projectFile').onchange=async e=>{
   if(!file)return;
   if(file.size>60*1024*1024)throw Error('项目文件超过 60 MB');
   const project=validate(JSON.parse(await file.text()));
-  if(project.module!=='chat')throw Error('Frame 工具箱仅包含聊天模拟，请选择聊天模拟项目。');
   await openProject(project);
   toast('项目已载入');
  }catch(err){toast('无法打开：'+err.message)}
@@ -934,7 +950,20 @@ const ratio=Number($('#resolution').value)/1080;if(ratio===1)return source;const
 const blobCanvas=c=>new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('PNG 编码失败')),'image/png'));
 const crcTable=Array.from({length:256},(_,i)=>{let c=i;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});function crc32(a){let c=0xffffffff;for(const b of a)c=crcTable[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0}
 function zip(files){let chunks=[],central=[],offset=0,cdSize=0;for(const f of files){const name=new TextEncoder().encode(f.name),data=f.data,crc=crc32(data),local=new Uint8Array(30+name.length),v=new DataView(local.buffer);v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint32(14,crc,true);v.setUint32(18,data.length,true);v.setUint32(22,data.length,true);v.setUint16(26,name.length,true);local.set(name,30);chunks.push(local,data);const centralPart=new Uint8Array(46+name.length),d=new DataView(centralPart.buffer);d.setUint32(0,0x02014b50,true);d.setUint16(4,20,true);d.setUint16(6,20,true);d.setUint32(16,crc,true);d.setUint32(20,data.length,true);d.setUint32(24,data.length,true);d.setUint16(28,name.length,true);d.setUint32(42,offset,true);centralPart.set(name,46);central.push(centralPart);cdSize+=centralPart.length;offset+=local.length+data.length}const end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,files.length,true);v.setUint16(10,files.length,true);v.setUint32(12,cdSize,true);v.setUint32(16,offset,true);return new Blob([...chunks,...central,end],{type:'application/zip'})}
-async function readyAssets(){const src=state.module==='call'?[...new Set(CallStudio.plan().segments.map(clip=>CallStudio.visual(clip.start).portrait))]:[state.avatar,state.userAvatar,state.background,...(state.module==='chat'?(state.chatRoles||[]).map(role=>role.avatar):[]),...(state.module==='home'?state.cards.map(c=>c.image):[]),...(state.module==='inbox'?(state.inboxRows||[]).map(row=>row.image):[]),...(state.module==='chat'?[...state.messages,...(state.story?.bMessages||[]),...ProjectMedia.clips().flatMap(clip=>clip.messages||[])].flatMap(m=>[...ChatAttachments.images(m),m.type==='video'?ChatAttachments.poster(m):null]):[]),...ProjectMedia.clips().map(clip=>ProjectMedia.find(clip.assetId)?.image)].filter(Boolean);await Promise.all(src.filter(Boolean).map(s=>{imageFor(s);const im=cache.get(s);return im.decode().catch(()=>{throw Error('图片加载失败，请重新上传相关素材')})}))}
+async function readyAssets(){
+ const images=state.module==='call'?CallStudio.plan().segments.map(clip=>CallStudio.visual(clip.start).portrait):
+  state.module==='home'?state.cards.map(card=>card.image):
+  state.module==='inbox'?(state.inboxRows||[]).map(row=>row.image):
+  state.module==='create'?[state.avatar]:[state.avatar,state.userAvatar,state.background,
+   ...(state.chatRoles||[]).map(role=>role.avatar),
+   ...[...state.messages,...(state.story?.bMessages||[]),...ProjectMedia.clips().flatMap(clip=>clip.messages||[])]
+    .flatMap(message=>[...ChatAttachments.images(message),message.type==='video'?ChatAttachments.poster(message):null]),
+   ...ProjectMedia.clips().map(clip=>ProjectMedia.find(clip.assetId)?.image)];
+ await Promise.all([...new Set(images.filter(Boolean))].map(src=>{
+  imageFor(src);
+  return cache.get(src).decode().catch(()=>{throw Error('图片加载失败，请重新上传相关素材')});
+ }));
+}
 let cancelVideoExport = null;
 async function video(start,end,o,fps){
  if(o.transparent)return exportAlphaMOV(start,end,o,fps);

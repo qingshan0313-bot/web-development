@@ -355,7 +355,9 @@
       extracted.screenLocales={[project.module]:project.screenLocales?.[project.module]||'en'};
       extracted.screenUiOverrides={[project.module]:project.screenUiOverrides?.[project.module]||{}};
     }
-    if(project.chUiOverrides?.[project.module])extracted.chUiOverrides={[project.module]:project.chUiOverrides[project.module]};
+    for(const key of ['chUiOverrides','coUiOverrides']){
+      if(project[key]?.[project.module])extracted[key]={[project.module]:project[key][project.module]};
+    }
     const references=project.module==='chat'?PresetApply.chatRefs(project):new Set();
     if(project.module==='call'){
       const call=CallModel.normalize(project.call);

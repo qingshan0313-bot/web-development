@@ -6,12 +6,12 @@ const PresetApply=(()=>{
    'fontWeight','bubbleOpacity','userOpacity','bubbleLimit','bubbleOffset','bubbleAnchor','personFirst','voiceBadge','freeBadge','translucentFreeBadge','chFreeBadge',
    'showSpeakerNames','enterDuration','chatChromeStyle','chatBubbleStyle','chatQuickRepliesVisible','characterAvatarVisible','userAvatarVisible',
    'sequence','story','videoName','videoKey','presetLegacy','videoSettings','speechLanguage','transcript','mainTrackMagnet','imageCrops'],
-  home:['homeStyle','homeLocale','homeUiOverrides','cards','scrollSpeed','homeScrollMode','homeSearchMode','homeSearchText'],
+  home:['homeStyle','homeLocale','homeUiOverrides','cards','scrollSpeed','homeScrollMode','homeSearchMode','homeSearchText','coHomeFilterOpen'],
   inbox:['inboxStyle','inboxRows','inboxScrollMode','inboxUnread'],
   create:['character','avatar','intro','greeting','gender','imageCrops'],
   call:['call']
  };
- const maps=['layers','moduleExport','screenLocales','screenUiOverrides','chUiOverrides'];
+ const maps=['layers','moduleExport','screenLocales','screenUiOverrides','chUiOverrides','coUiOverrides'];
  const callKeys=['incomingImage','incomingVideo','connectedVideo','connectedImage','voice'];
  const clone=structuredClone;
  const owns=(obj,key)=>Object.hasOwn(obj||{},key);

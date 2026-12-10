@@ -228,7 +228,7 @@ const Workspace = (() => {
         const file=video||audio?ProjectMedia.source(asset.id):null;
         const thumb=asset.image||asset.thumb||(video&&StoryStrip.cover(file,()=>{if(tab==='assets')refreshAssets();}));
         return `<article><button class="asset-thumb${video&&!file?' is-missing':''}" data-source="${asset.id}" aria-label="预览 ${esc(asset.name)}" ${(module==='chat'&&(asset.type==='image'||video&&file)||!video&&module==='home')?'draggable="true"':''}>
-          ${thumb?`<img src="${esc(thumb)}" alt="">`:(audio?'♫ 音频':video?(file?'生成预览…':'重新导入'):'图片')}${video&&file?'<span class="asset-play" aria-hidden="true">▶</span>':''}<small>${video||audio?Number(asset.length).toFixed(1)+' 秒':'图片'}</small></button>
+          ${thumb?`<img loading="lazy" decoding="async" src="${esc(thumb)}" alt="">`:(audio?'♫ 音频':video?(file?'生成预览…':'重新导入'):'图片')}${video&&file?'<span class="asset-play" aria-hidden="true">▶</span>':''}<small>${video||audio?Number(asset.length).toFixed(1)+' 秒':'图片'}</small></button>
           <p class="asset-name" title="${esc(asset.name)}">${esc(asset.name)}</p>
           ${action?`<button data-apply="${asset.id}">${action}</button>`:''}
           ${video&&file&&asset.thumb&&module==='chat'?`<button data-add-video-message="${asset.id}">用作视频消息</button>`:''}

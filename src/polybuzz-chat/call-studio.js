@@ -15,6 +15,7 @@ const CallStudio = (() => {
   let previewKey;
   let selectedClip;
   let inspectorType;
+  let lastTrack;
   let plannedConfig;
   let plannedTimeline;
   let videoFrames = new WeakMap();
@@ -54,6 +55,7 @@ const CallStudio = (() => {
     videoFrames = new WeakMap();
     stopMedia();
     axisEnd = 0;
+    lastTrack = undefined;
     drag = undefined;
     $('#callTimeline').hidden = !active();
   }
@@ -94,13 +96,16 @@ const CallStudio = (() => {
   function inspector() {
     const clip = inspected();
     const call = selectionSettings();
+    const brandControl = `<label class="check"><input type="checkbox" data-call="showBrand" ${call.showBrand !== false ? 'checked' : ''}> 显示 PolyBuzz 品牌文字</label>`;
     if (inspectorType === 'incoming') return `<h2>来电提醒</h2>
+        ${brandControl}
         ${options('incomingLayout', '来电版式')}
         ${select('来电背景', 'incomingMode', [['image', '图片'], ['video', '视频']])}
         ${call.incomingMode === 'video' ? assetSelect('incomingVideo', '选择已导入视频') : assetSelect('incomingImage', '默认示例图')}
         <label for="call-ring">来电时长 / 秒</label>
         <input id="call-ring" type="number" data-call="ring" min=".1" max="15" step=".01" value="${clip?.length??call.ring}">`;
     return `<h2>通话界面</h2>
+        ${brandControl}
         ${options('connectedMode', '通话方式')}
         ${call.connectedMode === 'voice'
           ? '<p class="call-controls-label">通话控制</p>' + options('voiceLayout', '通话控制', false)
@@ -238,7 +243,7 @@ const CallStudio = (() => {
     const input = event.target;
     const key = input.dataset.call ?? input.dataset.callChoice;
     if (!active() || exporting || !key || !Object.hasOwn(settings(), key)) return;
-    if (key === 'name' || key === 'effects') {
+    if (key === 'name' || key === 'effects' || key === 'showBrand') {
       stop();
       Workspace.returnPreview();
       state.call = CallModel.normalize({ ...settings(), [key]: key === 'name' ? input.value : input.checked });
@@ -373,33 +378,37 @@ const CallStudio = (() => {
     const track = $('#callTrack');
     const { segments, end } = plan();
     axisEnd = Math.max(axisEnd, Math.ceil(end + 3), Math.ceil(($('#callViewport').clientWidth || 400) / scale));
-    track.style.width = axisEnd * scale + 'px';
+    const selection = selectedClip;
+    if (lastTrack?.call !== call || lastTrack.width !== axisEnd || lastTrack.selection !== selection) {
+      lastTrack = { call, width:axisEnd, selection };
+      track.style.width = axisEnd * scale + 'px';
 
-    const step = axisEnd <= 80 ? .5 : Math.ceil(axisEnd / 160);
-    const ticks = Array.from({ length: Math.ceil(axisEnd / step) }, (_, index) => {
-      const at = index * step;
-      return `<span class="story-tick ${at % 1 ? 'is-minor' : ''}" style="left:${at * scale}px">${at % 1 ? '' : at + 's'}</span>`;
-    }).join('');
-    const clip = (start, finish, title, type, editable) => {
-      if (finish <= start) return '';
-      const attributes = `class="call-clip call-${type}" style="left:${start * scale}px;width:${(finish - start) * scale}px" title="${title}"`;
-      return editable ? `<button type="button" ${attributes} data-call-clip="${editable}" aria-pressed="${editable === selectedClip}">${title}</button>`
-        : `<div ${attributes}>${title}</div>`;
-    };
-    const marker = (at, key, label) => `<button type="button" class="call-marker" style="left:${at * scale}px" data-call-marker="${key}" data-at="${at}" aria-label="${label} ${at.toFixed(1)} 秒" title="${label} ${at.toFixed(1)} 秒"></button>`;
-    const picture = segments.map(({ start, end, id, type, props }) => {
-      if (type === 'incoming') return clip(start, end, '来电提醒', 'ring', id);
-      if (type === 'ended') return clip(start, end, '挂断', 'tail', id);
-      return clip(start, end, props.connectedMode === 'video' ? '视频通话' : '语音通话', 'talk', id);
-    }).join('');
-    const sounds = CallModel.audio(call, 0, end).map(item => clip(item.start, item.end,
-      { ring: '铃声', end: '结束音', voice: '对白', video: '视频原声' }[item.kind],
-      { ring: 'ring', end: 'tail', voice: 'talk', video: 'talk' }[item.kind])).join('');
-    track.innerHTML = `<div class="story-ruler" aria-label="通话时间标尺">${ticks}</div>
-      <div class="call-lane">${picture}</div><div class="call-lane call-audio-lane">${sounds}</div>
-      ${segments.filter(clip => clip.type !== 'ended').map(clip => marker(clip.end, clip.id, clip.type === 'incoming' ? (clip.answers ? '接听' : '来电结束') : '通话结束')).join('')}
-      <div class="story-export-end" style="left:${end * scale}px" aria-hidden="true"></div>
-      <div id="callPlayhead" aria-hidden="true"></div>`;
+      const step = axisEnd <= 80 ? .5 : Math.ceil(axisEnd / 160);
+      const ticks = Array.from({ length: Math.ceil(axisEnd / step) }, (_, index) => {
+        const at = index * step;
+        return `<span class="story-tick ${at % 1 ? 'is-minor' : ''}" style="left:${at * scale}px">${at % 1 ? '' : at + 's'}</span>`;
+      }).join('');
+      const clip = (start, finish, title, type, editable) => {
+        if (finish <= start) return '';
+        const attributes = `class="call-clip call-${type}" style="left:${start * scale}px;width:${(finish - start) * scale}px" title="${title}"`;
+        return editable ? `<button type="button" ${attributes} data-call-clip="${editable}" aria-pressed="${editable === selectedClip}">${title}</button>`
+          : `<div ${attributes}>${title}</div>`;
+      };
+      const marker = (at, key, label) => `<button type="button" class="call-marker" style="left:${at * scale}px" data-call-marker="${key}" data-at="${at}" aria-label="${label} ${at.toFixed(1)} 秒" title="${label} ${at.toFixed(1)} 秒"></button>`;
+      const picture = segments.map(({ start, end, id, type, props }) => {
+        if (type === 'incoming') return clip(start, end, '来电提醒', 'ring', id);
+        if (type === 'ended') return clip(start, end, '挂断', 'tail', id);
+        return clip(start, end, props.connectedMode === 'video' ? '视频通话' : '语音通话', 'talk', id);
+      }).join('');
+      const sounds = CallModel.audio(call, 0, end).map(item => clip(item.start, item.end,
+        { ring: '铃声', end: '结束音', voice: '对白', video: '视频原声' }[item.kind],
+        { ring: 'ring', end: 'tail', voice: 'talk', video: 'talk' }[item.kind])).join('');
+      track.innerHTML = `<div class="story-ruler" aria-label="通话时间标尺">${ticks}</div>
+        <div class="call-lane">${picture}</div><div class="call-lane call-audio-lane">${sounds}</div>
+        ${segments.filter(clip => clip.type !== 'ended').map(clip => marker(clip.end, clip.id, clip.type === 'incoming' ? (clip.answers ? '接听' : '来电结束') : '通话结束')).join('')}
+        <div class="story-export-end" style="left:${end * scale}px" aria-hidden="true"></div>
+        <div id="callPlayhead" aria-hidden="true"></div>`;
+    }
     $('#timelineTitle').textContent = '通话时间轴';
     $('#timelineHint').textContent = end ? '点击定位 · 在播放头拆分或插入 · ' + end.toFixed(1) + ' 秒' : '从素材区插入片段';
     $('#deleteCallClip').disabled = !selectedClip;
@@ -410,7 +419,7 @@ const CallStudio = (() => {
   function playhead() {
     const line = $('#callPlayhead');
     if (!active() || !line) return;
-    line.style.left = time * scale + 'px';
+    line.style.transform = 'translateX(' + time * scale + 'px)';
     const point = position(time);
     $('#splitCallClip').disabled = point.phase === 'empty' || point.phase === 'ended' ||
       CallModel.round(time - point.start) < CallModel.minimum ||

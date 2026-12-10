@@ -2,7 +2,7 @@
 // CH chrome is a rendering skin. It never owns or replaces project content.
 const CHStyle=(()=>{
  const kind=value=>['ch','translucent'].includes(value)?value:'polybuzz';
- const browseKind=value=>value==='ch'?'ch':'polybuzz';
+ const browseKind=value=>['ch','co'].includes(value)?value:'polybuzz';
  const browseKey=module=>({home:'homeStyle',inbox:'inboxStyle'})[module];
  function setBrowse(project,module,value){
   const key=browseKey(module);

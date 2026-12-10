@@ -5,7 +5,8 @@ const ScreenLanguage=(()=>{
  document.querySelector('.stagehead').insertAdjacentElement('afterend',root);
  const jobs=new WeakMap();
  const statuses=new WeakMap();
- const canTranslate=module=>module==='chat'||module==='inbox';
+ // Frame has no live inbox translation service. Built-in locale copy and manual edits are local.
+ const canTranslate=module=>module==='chat';
  const language=()=>state.module==='home'?HomeLocale.valid(state.homeLocale):ScreenLocale.locale(state,state.module);
  function entries(project,module){
   if(module==='inbox')return (project.inboxRows||[]).map(owner=>({owner,key:'message',kind:'inbox',limit:2000}));
@@ -78,7 +79,7 @@ const ScreenLanguage=(()=>{
   root.dataset.module=module;
   const styleKey=CHStyle.browseKey(module);
   const style=styleKey?CHStyle.browseKind(state[styleKey]):'';
-  root.innerHTML=`<label for="recordingLanguage">成片语言</label><select id="recordingLanguage" aria-label="${names[module]}录屏界面语言">${ScreenLocale.languages.map(([id,label])=>`<option value="${id}" ${id===language()?'selected':''}>${esc(label)}</option>`).join('')}</select>${styleKey?`<select data-browse-style aria-label="界面样式"><option value="polybuzz" ${style==='polybuzz'?'selected':''}>PolyBuzz</option><option value="ch" ${style==='ch'?'selected':''}>CH 新版</option></select>`:''}<button type="button" data-screen-copy>${module==='chat'?'界面样式与文案':'界面文案'}</button>`;
+  root.innerHTML=`<label for="recordingLanguage">成片语言</label><select id="recordingLanguage" aria-label="${names[module]}录屏界面语言">${ScreenLocale.languages.map(([id,label])=>`<option value="${id}" ${id===language()?'selected':''}>${esc(label)}</option>`).join('')}</select>${styleKey?`<select data-browse-style aria-label="界面样式"><option value="polybuzz" ${style==='polybuzz'?'selected':''}>PolyBuzz</option><option value="ch" ${style==='ch'?'selected':''}>CH 新版</option><option value="co" ${style==='co'?'selected':''}>CO</option></select>`:''}<button type="button" data-screen-copy>${module==='chat'?'界面样式与文案':'界面文案'}</button>`;
   if(canTranslate(module)&&language()!=='en'){
    const lang=language(),key=module+'/'+lang;
    const active=jobs.get(state)?.has(key);
@@ -118,21 +119,22 @@ const ScreenLanguage=(()=>{
  function openCopy(){
   const owner=state,module=state.module,lang=language(),home=module==='home';
   const chat=module==='chat';
-  const ch=chat?state.chatChromeStyle==='ch':Boolean(CHStyle.browseKey(module)&&state[CHStyle.browseKey(module)]==='ch');
-  const fields=ch?(home?CHStyle.copyKeys.home:chat?CHStyle.copyKeys.chat:CHStyle.copyKeys.inbox):
+  const style=chat?state.chatChromeStyle:state[CHStyle.browseKey(module)];
+  const skin=style==='ch'?CHStyle:style==='co'&&!chat?COStyle:null;
+  const fields=skin?skin.copyKeys[module]:
    home?['subscriptions','explore','search','forYou','reunited','marriage','workplace']:ScreenLocale.keys[module];
-  const labels=ch?(home?CHStyle.copyLabels.home:chat?CHStyle.copyLabels.chat:CHStyle.copyLabels.inbox):
+  const labels=skin?skin.copyLabels[module]:
    home?['顶部左侧','顶部右侧','搜索提示','推荐分类','重逢分类','婚后恋爱分类','职场分类']:ScreenLocale.fieldLabels[module];
   const getUi=()=>{
    const base=home?{...HomeLocale.ui(state),search:state.homeSearchText??HomeLocale.ui(state).search}:ScreenLocale.ui(state,module);
-   return ch?{...base,...CHStyle.copy(state,module)}:base;
+   return skin?{...base,...skin.copy(state,module)}:base;
   };
   const dialog=document.createElement('dialog');dialog.className=chat?'screen-copy-dialog chat-appearance-dialog':'screen-copy-dialog';dialog.setAttribute('aria-labelledby','screenCopyTitle');
   dialog.innerHTML=`<div class="screen-copy-heading"><h2 id="screenCopyTitle">${names[module]} · ${chat?'界面样式与文案':'界面文案'}</h2><button type="button" data-close-copy>完成</button></div>${chat?ChatAppearancePanel.markup:""}<section data-appearance-section="copy" ${chat?"hidden":""}><p class="subtle">${ScreenLocale.languages.find(([id])=>id===lang)[1]} · 修改即时预览，按模块和语言分别保存。内置翻译可自行调整。</p><div data-copy-fields></div><p role="status" data-copy-status></p><button type="button" data-reset-copy>恢复本语言默认文案</button></section>`;
   function showFields(){const current=getUi();dialog.querySelector('[data-copy-fields]').innerHTML=fields.map((key,i)=>`<label>${labels[i]}<input data-screen-copy-key="${key}" maxlength="240" value="${esc(current[key])}"></label>`).join('');}
   dialog.oninput=event=>{
    const key=event.target.dataset.screenCopyKey;if(!key||state!==owner||exporting||state.module!==module||language()!==lang)return;
-   if(ch&&CHStyle.copyKeys[module].includes(key))CHStyle.setCopy(state,module,key,event.target.value);
+   if(skin&&skin.copyKeys[module].includes(key))skin.setCopy(state,module,key,event.target.value);
    else if(home){HomeLocale.setUi(state,key,event.target.value);if(key==='search')state.homeSearchText=event.target.value;}
    else ScreenLocale.setUi(state,module,key,event.target.value);
    update();dialog.querySelector('[data-copy-status]').textContent='已保存当前语言文案';
@@ -140,7 +142,7 @@ const ScreenLanguage=(()=>{
   dialog.onclick=event=>{
    if(event.target.closest('[data-close-copy]'))dialog.close();
    if(event.target.closest('[data-reset-copy]')&&state===owner&&!exporting&&state.module===module&&language()===lang){
-    if(ch)CHStyle.resetCopy(state,module);
+    if(skin)skin.resetCopy(state,module);
     else if(home){if(state.homeUiOverrides)delete state.homeUiOverrides[lang];state.homeSearchText=HomeLocale.ui(state).search;}
     else ScreenLocale.resetUi(state,module);
     showFields();editor();update();dialog.querySelector('[data-copy-status]').textContent='已恢复当前模块、本语言的默认界面文案';

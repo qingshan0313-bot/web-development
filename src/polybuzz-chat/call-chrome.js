@@ -99,7 +99,7 @@ const CallChrome = (() => {
       c.shadowColor = '#0009';
       c.shadowBlur = 8;
       icon(c, 'chevron', 77, 150, 60);
-      label(c, 'PolyBuzz', 540, 150, 34, '#f2f0f4', 500);
+      if (config.showBrand !== false) label(c, 'PolyBuzz', 540, 150, 34, '#f2f0f4', 500);
       c.restore();
 
       rr(c, 0, 1611, 1080, 309, [67, 67, 0, 0], '#303033eb');
@@ -161,8 +161,8 @@ const CallChrome = (() => {
     if (config.incomingLayout === 'banner') {
       rr(c, 42, 118, 996, 190, 83, '#292831ee');
       pic(c, portrait, 80, 163, 100, 100, 50);
-      label(c, name, 211, 194, 47, white, 650, 'left', 432);
-      label(c, kind, 211, 245, 31, '#c9c7cc', 450, 'left', 405);
+      label(c, name, 211, config.showBrand === false ? 213 : 194, 47, white, 650, 'left', 432);
+      if (config.showBrand !== false) label(c, kind, 211, 245, 31, '#c9c7cc', 450, 'left', 405);
       circle(c, 'end', 760, 213, 60, red);
       circle(c, action, 914, 213, 60, green, point.pressed);
       return;
@@ -170,7 +170,7 @@ const CallChrome = (() => {
 
     if (config.incomingLayout === 'minimal') {
       pic(c, portrait, 447, 297, 186, 186, 93);
-      label(c, kind, 540, 532, 39, '#e1e0e3');
+      if (config.showBrand !== false) label(c, kind, 540, 532, 39, '#e1e0e3');
       label(c, name, 540, 618, 82, white, 650);
       circle(c, 'end', 300, 1640, 93, red);
       circle(c, action, 780, 1640, 93, green, point.pressed);
@@ -179,7 +179,7 @@ const CallChrome = (() => {
       return;
     }
 
-    label(c, kind, 540, 289, 43, '#f2f0f4', 500);
+    if (config.showBrand !== false) label(c, kind, 540, 289, 43, '#f2f0f4', 500);
     label(c, name, 540, 414, 119, white, 720);
     icon(c, 'clock', 312, 1432, 49);
     icon(c, 'message', 768, 1432, 49);
