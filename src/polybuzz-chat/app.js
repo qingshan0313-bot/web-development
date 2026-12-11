@@ -181,7 +181,7 @@ function setChatSpeaker(message,id){
  else message.speakerId=id;
 }
 function chatFreeBadgeKey(chromeStyle=state.chatChromeStyle){
- return chromeStyle==='ch'?'chFreeBadge':chromeStyle==='translucent'?'translucentFreeBadge':'freeBadge';
+ return ({ch:'chFreeBadge',co:'coFreeBadge',translucent:'translucentFreeBadge'})[chromeStyle]||'freeBadge';
 }
 function chatRoleEditor(){
  const roles=chatRoles();
@@ -305,7 +305,7 @@ function editor(){
  if(state.module==='chat'){
   html=chatRoleEditor()+upload('用户头像','userAvatar',state.userAvatar)+upload('聊天背景','background','')+
    `<label class="check"><input type="checkbox" data-intro-visible ${compositionOpts().intro?'checked':''}> 显示 Intro</label>
-   <label>Intro. 角色介绍<textarea data-key="intro">${esc(chatCopy(state,'intro'))}</textarea></label>`+BackgroundMedia.videoPreferences();
+   <label>Intro. 角色介绍<textarea data-key="intro">${esc(chatCopy(state,'intro'))}</textarea></label>${state.chatChromeStyle==='co'?'<label class="check"><input type="checkbox" data-key="coChatMore" '+(state.coChatMore===true?'checked':'')+'> 显示 CO 更多菜单</label>':''}`+BackgroundMedia.videoPreferences();
  }else if(state.module==='inbox'){html=InboxStudio.editorHTML();
  }else if(state.module==='home'){html=`<p class="subtle">可在预览画面内滚轮浏览或按住拖动，查看全部角色；点击播放或导出后沿时间轴自动滑动。</p><div class="row">${field('时长 / 秒','duration',state.duration,'number')}<div class="field"><label for="homeScrollMode">滚动曲线</label><select id="homeScrollMode" data-key="homeScrollMode">${[['native','原生滑动'],['linear','匀速'],['accelerating','先慢后快']].map(([value,label])=>`<option value="${value}" ${HomeExplore.scrollMode(state.homeScrollMode)===value?'selected':''}>${label}</option>`).join('')}</select></div></div><section class="home-settings"><p class="subtle">原生滑动会模拟多次上划和松手后的惯性减速。展开的搜索框随首次上划收起，分类栏随后固定在顶部。</p>${field('状态栏时间','statusTime',state.statusTime||'9:41')}<label>搜索栏状态<select data-key="homeSearchMode"><option value="expanded" ${state.homeSearchMode!=='compact'?'selected':''}>展开搜索框</option><option value="compact" ${state.homeSearchMode==='compact'?'selected':''}>仅搜索图标</option></select></label>${field('搜索框文字','homeSearchText',state.homeSearchText??HomeLocale.ui(state).search)}${state.homeStyle==='co'?'<label class="check"><input type="checkbox" data-key="coHomeFilterOpen" '+(state.coHomeFilterOpen===true?'checked':'')+'> 展开 CO 筛选菜单</label>':HomeLocale.editor(state)}<button id="restoreExplore" class="wide">载入本期 8 张角色卡预设</button><p class="subtle">载入会替换当前角色卡；可先保存项目。</p></section>`+state.cards.map((c,i)=>`<div class="message" data-card="${i}"><div class="role-edit-top">${rolePicture(c.image,c.crop,'card')}<label>角色姓名<input data-card-key="name" value="${esc(c.name)}"></label></div><div class="asset-actions role-edit-actions"><label class="role-choose">换图<input type="file" accept="image/*" data-card-image aria-label="卡片图片"></label><button type="button" data-card-crop ${c.image?'':'disabled'}>裁剪角色图</button><button type="button" data-card-image-picker>从素材区换图</button><button type="button" data-share-role-image ${c.image?'':'disabled'}>加入项目素材</button></div><label>一句话剧情简介</label><textarea data-card-key="description">${esc(c.description)}</textarea><label>标签（用 · 分隔）</label><input data-card-key="tag" value="${esc(c.tag)}"><p class="subtle">角色图统一 3:4 裁剪展示；卡片高度随简介和标签自动变化。</p><label>互动量（展示值）</label><input data-card-key="interactions" value="${esc(c.interactions||'0')}"><button class="small" data-remove-card>删除卡片</button></div>`).join('')+`<button id="addCard" class="wide">＋ 添加角色卡</button>`
  }else if(state.module==='create'){html=common+`<label for="create-gender">性别</label><select id="create-gender" data-key="gender">${[['Male','男性'],['Female','女性'],['Non-binary','非二元']].map(([v,label])=>`<option value="${v}" ${v===state.gender?'selected':''}>${label}</option>`).join('')}</select><label for="create-intro">公开介绍</label><textarea id="create-intro" data-key="intro">${esc(state.intro)}</textarea><label for="create-greeting">开场白</label><textarea id="create-greeting" data-key="greeting">${esc(state.greeting)}</textarea>${field('动画时长 / 秒','duration',state.duration,'number')}<p class="subtle">播放时依次模拟填写名称、介绍与开场白，自动滚动表单。</p>`
@@ -402,7 +402,7 @@ function pic(c,src,x,y,w,h,r=18,crop){c.save();c.beginPath();c.roundRect(x,y,w,h
 function status(c){const value=/^\d{1,2}:\d{2}$/.test(state.statusTime||'')?state.statusTime:'9:41';text(c,value,49,58,34,'#f5f5f7','500');c.save();c.strokeStyle='#f5f5f7';c.lineWidth=3;c.lineCap='round';for(let i=0;i<4;i++)rr(c,885+i*10,57-(i+1)*6,6,(i+1)*6,1.5,'#f5f5f7');[11,19,27].forEach(r=>{c.beginPath();c.arc(963,60,r,-2.35,-.79);c.stroke()});rr(c,960,55,6,5,3,'#fff');c.beginPath();c.roundRect(1000,34,45,24,6);c.stroke();rr(c,1049,41,3,10,1,'#ddd');rr(c,1004,38,36,16,3,'#eee');c.restore()}
 
 function homebar(c){rr(c,390,1889,300,10,5,'#eee')}
-function keyboard(c,draft,chromeStyle=state.chatChromeStyle){rr(c,0,1235,1080,685,0,'#242426');if(chromeStyle==='ch')CHStyle.chatInput(c,1251,draft,100);else if(chromeStyle==='translucent')translucentChatInput(c,1251,draft,100);else{rr(c,36,1251,1008,100,28,'#454348');text(c,draft.length>42?'…'+draft.slice(-42):draft,64,1315,32,'#fff');text(c,'↑',987,1319,45,'#b6a5ff','600');}text(c,'"'+draft.split(' ').at(-1).slice(-15)+'"',150,1408,28);text(c,'I',523,1408,28);text(c,'the',830,1408,28);[['qwertyuiop',36,1460,94],['asdfghjkl',87,1567,94],['zxcvbnm',185,1674,94]].forEach(([keys,x,y,w])=>{[...keys].forEach((k,i)=>{rr(c,x+i*101,y,w,87,12,'#68686b');text(c,k,x+i*101+30,y+58,43)})});rr(c,22,1674,125,87,12,'#424246');text(c,'⇧',65,1735,48);rr(c,933,1674,125,87,12,'#424246');text(c,'⌫',966,1735,42);rr(c,22,1782,150,80,12,'#424246');text(c,'123',65,1834,32);rr(c,185,1782,150,80,12,'#424246');text(c,'☺',235,1837,36);rr(c,348,1782,435,80,12,'#68686b');text(c,'space',520,1835,31);rr(c,796,1782,262,80,12,'#424246');text(c,'return',880,1835,31);homebar(c)}
+function keyboard(c,draft,chromeStyle=state.chatChromeStyle){rr(c,0,1235,1080,685,0,'#242426');if(chromeStyle==='ch')CHStyle.chatInput(c,1251,draft,100);else if(chromeStyle==='translucent')translucentChatInput(c,1251,draft,100);else if(chromeStyle==='co')COStyle.chatInput(c,1251,draft,100);else if(chromeStyle==='ct')ctChatInput(c,1251,draft,100);else{rr(c,36,1251,1008,100,28,'#454348');text(c,draft.length>42?'…'+draft.slice(-42):draft,64,1315,32,'#fff');text(c,'↑',987,1319,45,'#b6a5ff','600');}text(c,'"'+draft.split(' ').at(-1).slice(-15)+'"',150,1408,28);text(c,'I',523,1408,28);text(c,'the',830,1408,28);[['qwertyuiop',36,1460,94],['asdfghjkl',87,1567,94],['zxcvbnm',185,1674,94]].forEach(([keys,x,y,w])=>{[...keys].forEach((k,i)=>{rr(c,x+i*101,y,w,87,12,'#68686b');text(c,k,x+i*101+30,y+58,43)})});rr(c,22,1674,125,87,12,'#424246');text(c,'⇧',65,1735,48);rr(c,933,1674,125,87,12,'#424246');text(c,'⌫',966,1735,42);rr(c,22,1782,150,80,12,'#424246');text(c,'123',65,1834,32);rr(c,185,1782,150,80,12,'#424246');text(c,'☺',235,1837,36);rr(c,348,1782,435,80,12,'#68686b');text(c,'space',520,1835,31);rr(c,796,1782,262,80,12,'#424246');text(c,'return',880,1835,31);homebar(c)}
 function opts(){return {...compositionOpts(),scope:$('#exportScope').value,transparent:$('#transparent').checked,nav:$('#showNav').checked,bubbles:$('#showBubbles').checked,avatars:$('#showAvatars').checked,input:$('#showInput').checked,intro:$('#showIntro').checked}}
 const fullOpts={scope:'full',transparent:false,nav:true,bubbles:true,avatars:true,input:true,intro:true};
 function compositionOpts(){return {...fullOpts,...state.layers?.[state.module]}}
@@ -463,18 +463,18 @@ function render(c,t,o,hit,realtime=false){
  }
  if(chat){
   if(frame){
-   if(o.nav)chatHeader(c);
-   if(o.input)chatFooter(c);
+   if(o.nav)chatHeader(c,o.chromeStyle,o.avatars);
+   if(o.input)chatFooter(c,o.chromeStyle,o.quickRepliesVisible,o);
   }else if(point?.kind==='pause'){
    if(o.interaction!==false){renderInteractionChat(c,t,point,o);StoryPlayback.renderPause(c,point,o,hit);}
-   else {if(o.nav)chatHeader(c);if(o.input)chatFooter(c);}
+   else {if(o.nav)chatHeader(c,o.chromeStyle,o.avatars);if(o.input)chatFooter(c,o.chromeStyle,o.quickRepliesVisible,o);}
   }else if(overlay){
    renderInteractionChat(c,t,point?{...point,pause:overlay.pause}:overlay,o);StoryPlayback.renderPause(c,overlay,o,hit);
   }else if(point?.kind!=='gap'){
    const plan=point?StoryPlayback.plan():null;
    const content=chatContent(plan,point);
    const chatTime=point?point.source-(point.kind==='a'?plan.baseStart:0):t;
-   renderChat(c,chatTime,{...o,intro:content.intro&&o.intro},hit,content.messages,content.events);
+   renderChat(c,chatTime,{...o,intro:content.intro&&o.intro,coOpening:content.intro},hit,content.messages,content.events);
   }
   if(!frame&&o.text!==false){
    const overlayText=StoryPlayback.overlayAt(t,total(),true);
@@ -545,15 +545,17 @@ function chatLayout(c,t,o,messages,sc,metrics=new Map()){
  const limit=o.styleSample?0:state.bubbleLimit===undefined?(personFirst?3:0):(['1','2','3'].includes(String(state.bubbleLimit))?Number(state.bubbleLimit):0);
  const bubbleStyle=o.bubbleStyle??state.chatBubbleStyle;
  const ch=bubbleStyle==='ch';
- const rounded=bubbleStyle==='translucent'||ch;
- const chHeader=(o.chromeStyle??state.chatChromeStyle)==='ch';
+ const co=bubbleStyle==='co',ct=bubbleStyle==='ct';
+ const rounded=bubbleStyle==='translucent'||ch||co;
+ const chromeStyle=o.chromeStyle??state.chatChromeStyle;
+ const chHeader=chromeStyle==='ch',coHeader=chromeStyle==='co',ctHeader=chromeStyle==='ct';
  const showFree=state[chatFreeBadgeKey(o.chromeStyle)]===true;
  const showVoice=state.voiceBadge!==false;
  const kAmount=o.input?keyboardAmount(t,sc):0;
  const restingBase=o.input?chatInputRestingBase(o.chromeStyle,o.quickRepliesVisible):1830;
  const base=restingBase+(1215-restingBase)*kAmount;
  const anchor=!o.styleSample&&state.bubbleAnchor==='safe'?Math.min(base,RecognitionAppearance.safeBottom):base;
- const bottom=anchor+(o.styleSample?0:bubbleOffset(state.bubbleOffset)),top=o.nav?(chHeader?192:145):50,font=state.fontSize;
+ const bottom=anchor+(o.styleSample?0:bubbleOffset(state.bubbleOffset)),top=o.nav?(coHeader?224:ctHeader?203:chHeader?192:145):50,font=state.fontSize*(co?1.15:1);
  const available=Math.max(0,bottom-top);
  const {indices:ordered,ranks,ends,introFadeAt}=chatEventOrder(sc);
  let low=0,high=ends.length;
@@ -563,10 +565,11 @@ function chatLayout(c,t,o,messages,sc,metrics=new Map()){
   else high=mid;
  }
  const visible=ordered.slice(limit?Math.max(0,low-limit):0,low);
- const grouped=Boolean(state.chatRoles?.length);
+ const opening=co&&o.coOpening!==false&&messages[ordered[0]]?.role==='char'?ordered[0]:-1;
+ const grouped=co||Boolean(state.chatRoles?.length);
  const showNames=o.bubbles&&showChatSpeakerNames();
  const tailLines=o.styleSample?0:Math.floor(Number(state.historyTailLines)||0);
- const geometry=[font,state.fontWeight,ScreenLocale.fontFamily(state,state.module),bubbleStyle,showVoice,showFree,!!o.bubbles,tailLines].join('|');
+ const geometry=[font,state.fontWeight,ScreenLocale.fontFamily(state,state.module),bubbleStyle,showVoice,showFree,showNames,!!o.bubbles,tailLines].join('|');
  function measureMessage(i){
   const m=messages[i];
   let measure=metrics.get(m);
@@ -580,17 +583,21 @@ function chatLayout(c,t,o,messages,sc,metrics=new Map()){
     return cached.measure;
    }
    const dimensions=media?ChatAttachments.measure(m):null;
-   const allRows=media?[]:richLines(c,copy,ch?742:rounded?716:696,font);
+   const allRows=media?[]:co?COStyle.messageRows(c,copy,680,font):richLines(c,copy,ct?800:ch?742:rounded?716:696,font);
    const rows=sc[i].history&&tailLines>0?allRows.slice(-tailLines):allRows;
-   const badge=!media&&m.role==='char'&&(showVoice||showFree)&&o.bubbles&&(!ch||m.type==='text');
-   const badgeSpace=rounded&&badge?(ch?64:84):0;
-   const bodyHeight=media?dimensions.height:m.type==='image'?480:m.type==='voice'?118:Math.max(90,rows.length*font*1.45+(ch?39:rounded?62:46));
+   const badge=!media&&m.role==='char'&&(showVoice||showFree)&&o.bubbles&&(!(ch||co||ct)||m.type==='text');
+   const badgeSpace=rounded&&badge&&!co?(ch?64:84):0;
+   const textHeight=co?Math.max(110,COStyle.textSpan(rows,font)+font+60):
+    Math.max(90,rows.length*font*1.45+(ch?39:rounded?62:46));
+   const speakerSpace=ct&&badge&&showNames?38:0;
+   const bodyHeight=media?dimensions.height:m.type==='image'?480:m.type==='voice'?118:textHeight+speakerSpace;
    measure={rows,h:bodyHeight+badgeSpace,bodyHeight,badge,dimensions};
    metrics.set(m,measure);
    if(!media)messageGeometry.set(m,{key:geometryKey,copy,measure});
   }
   return measure;
  }
+ const messageGap=ct||co?34:ch?33:48;
  const display=visible.filter(i=>!Number.isFinite(messages[i].bubbleEnd)||t<messages[i].bubbleEnd);
  function makeItem(i,index){
   const m=messages[i];
@@ -598,12 +605,14 @@ function chatLayout(c,t,o,messages,sc,metrics=new Map()){
   const speaker=m.role==='user'?null:chatSpeaker(m);
   const startsSpeaker=speaker&&(index===0||chatSpeakerKey(messages[display[index-1]])!==speaker.id);
   const name=speaker&&showNames?speaker.name:'';
-  const head=(badge&&!rounded)||name?46:0;
+  const head=ct&&badge?ctVoiceTabSize.height-ctVoiceTabSize.overlap:co&&badge?43:(badge&&!rounded)||name?46:0;
+  const actions=co&&o.bubbles&&typing<0&&index===display.length-1&&i!==opening&&m.role==='char'&&m.type==='text';
+  const height=h+head+messageGap+(actions?COStyle.actionSpace:0);
   const progress=entryProgress(t,sc[i]);
   const replacement=limit?sc[ordered[ranks.get(i)+limit]]:null;
   const retirement=replacement?(replacement.history?0:easeOut((replacement.end-t)/.2)):1;
-  return {m,rows,h,bodyHeight,head,badge,dimensions,speaker,name,showAvatar:!grouped||!speaker||startsSpeaker,
-   alpha:progress*retirement,step:(h+head+(ch?33:48))*progress};
+  return {m,rows,h,bodyHeight,head,badge,dimensions,speaker,name,actions,height,showAvatar:!grouped||!speaker||startsSpeaker,
+   alpha:progress*retirement,step:height*progress};
  }
  const items=[];
  let occupied=0;
@@ -623,7 +632,7 @@ function chatLayout(c,t,o,messages,sc,metrics=new Map()){
  }
  let oldestRowsClipped=false;
  if(personFirst){
-  const rowHeight=row=>row.h+row.head+(ch?33:48);
+  const rowHeight=row=>row.height;
   let height=items.reduce((sum,row)=>sum+rowHeight(row),0);
   while(items.length&&height>available){
    height-=rowHeight(items.shift());
@@ -631,10 +640,12 @@ function chatLayout(c,t,o,messages,sc,metrics=new Map()){
   }
  }
  const intro=o.intro&&(limit||!oldestRowsClipped)?chatCopy(state,'intro'):'';
+ const coIntro=intro&&coHeader?COStyle.introLayout(c,intro):null;
  const introFont=ch?CHStyle.introGeometry.font:30;
- const introWidth=ch?CHStyle.introGeometry.textWidth:900;
- const introRows=intro?wrap(c,intro,introWidth,introFont):[];
- const introHeight=intro?Math.max(160,introRows.length*introFont*1.45+100)+16:0;
+ const introWidth=ct?766:ch?CHStyle.introGeometry.textWidth:900;
+ let introRows=intro&&!coIntro?wrap(c,ct?ScreenLocale.ui(state,'chat').intro+' '+intro:intro,introWidth,introFont):[];
+ if(ct&&introRows.length>2)introRows=[introRows[0],fitChatLabel(c,introRows[1]+'…',introWidth,introFont)];
+ const introHeight=coIntro?.height??(intro?(ct?introRows.length*40+74:Math.max(160,introRows.length*introFont*1.45+100)+16):0);
  if(personFirst)occupied=items.reduce((sum,item)=>sum+item.step,0);
  const introY=bottom-occupied-introHeight;
  const thirdArrival=introHeight&&limit?introFadeAt:undefined;
@@ -644,19 +655,25 @@ function chatLayout(c,t,o,messages,sc,metrics=new Map()){
   item.y=rowTop+item.head;
   rowTop+=item.step;
  }
- return {items,typing,kAmount,base,bottom,top,font,available,personFirst,introRows,introHeight,introY,introAlpha,occupied,rounded,ch,showFree,showVoice};
+ return {items,typing,kAmount,base,bottom,top,font,available,personFirst,introRows,coIntro,introHeight,introY,introAlpha,occupied,rounded,ch,co,ct,coHeader,ctHeader,showFree,showVoice};
 }
 function renderChat(c,t,o,hit,messages=state.messages,sc=schedule()){
-const {items,typing,kAmount,base,bottom,top,font,available,introRows,introHeight,introY,introAlpha,occupied,rounded,ch,showFree,showVoice}=chatLayout(c,t,o,messages,sc);
+const {items,typing,kAmount,base,bottom,top,font,available,introRows,coIntro,introHeight,introY,introAlpha,occupied,rounded,ch,co,ct,coHeader,ctHeader,showFree,showVoice}=chatLayout(c,t,o,messages,sc);
+const ctBackdrop=!o.transparent&&o.background!==false&&((ct&&(o.bubbles&&items.length||introHeight))||(ctHeader&&o.input&&!kAmount))
+ ?captureCtBackdrop(c):null;
 if(introHeight&&introAlpha>0&&introY+introHeight>top){
  const clipBottom=Math.min(base,bottom-occupied);
  if(clipBottom>top){
   c.save();c.beginPath();c.rect(0,top,1080,clipBottom-top);c.clip();c.globalAlpha=introAlpha;
-  if(ch){
+  if(coIntro)COStyle.chatIntro(c,introY,coIntro);
+  else if(ch){
    const {textX,font:introFont}=CHStyle.introGeometry;
    CHStyle.frostIntro(c,introY,introHeight-32,!o.transparent&&o.background!==false);
    text(c,CHStyle.copy(state,'chat').intro,textX,introY+50,35,'#f3f2f4','600');
    paintRich(c,introRows.map(row=>({runs:[{text:row,italic:true,width:0}]})),textX,introY+96,introFont,['#f1f1f2','#bfc0c3']);
+  }else if(ct){
+   paintCtGlass(c,ctBackdrop,124,introY,832,introHeight-24,32,state.bubbleOpacity/100,true);
+   introRows.forEach((row,i)=>text(c,row,157,introY+48+i*40,30,'#e1e1e3'));
   }else{
    rr(c,56,introY,968,introHeight-32,28,`rgba(17,17,20,${state.bubbleOpacity/100})`);
    text(c,ScreenLocale.ui(state,'chat').intro,88,introY+52,35,'#fff','600');
@@ -666,27 +683,34 @@ if(introHeight&&introAlpha>0&&introY+introHeight>top){
  }
 }
 c.save();c.beginPath();c.rect(0,top,1080,available);c.clip();
-for(const {m,rows,h,bodyHeight,badge,dimensions,speaker,name,showAvatar,alpha:alphaIn,y} of items){
-if(alphaIn<=0||y+h+20<=top||y-70>=bottom)continue
+for(const {m,rows,h,bodyHeight,badge,dimensions,speaker,name,actions,showAvatar,alpha:alphaIn,y} of items){
+if(alphaIn<=0||y+h+(actions?COStyle.actionSpace:0)+20<=top||y-70>=bottom)continue
 const isUser=m.role==='user';
-const avatarEnabled=state[isUser?'userAvatarVisible':'characterAvatarVisible']!==false;
-const w=dimensions?.width??(m.type==='text'?Math.min(ch?804:rounded?792:760,Math.max(ch?(badge?235:125):rounded?(badge?226:164):140,...rows.map(row=>row.width+(ch?62:rounded?76:64)))):m.type==='image'?650:440),x=isUser?(avatarEnabled?940:1048)-w:avatarEnabled?154:32;
+const avatarEnabled=!ct&&state[isUser?'userAvatarVisible':'characterAvatarVisible']!==false;
+const w=dimensions?.width??(m.type==='text'?Math.min(ct?872:ch?804:co?750:rounded?792:760,Math.max(ch?(badge?235:125):co?(badge?180:104):rounded?(badge?226:164):140,...rows.map(row=>row.width+(ct?72:ch?62:co?68:rounded?76:64)))):m.type==='image'?650:440);
+const x=ct?(isUser?1032-w:48):isUser?(avatarEnabled?(co?926:940):1048)-w:avatarEnabled?(co?169:154):32;
 c.save();c.globalAlpha=alphaIn;
 if(hit&&o.bubbles&&y<bottom&&y+h>top)hit({x,y:Math.max(y,top),w,h:Math.min(y+h,bottom)-Math.max(y,top)});
 if(o.bubbles){
 const opacity=(isUser?state.userOpacity:state.bubbleOpacity)/100;
-const alpha=ch?1-(1-opacity)**1.75:opacity;
-const radius=ch?31:rounded?(isUser?[40,18,40,40]:[18,40,40,40]):[isUser?30:0,isUser?0:30,30,30];
-const color=ch?(isUser?'248,248,249':'50,53,56'):rounded?(isUser?'70,54,173':'21,20,25'):(isUser?'77,58,187':'17,17,20');
-if(!dimensions)rr(c,x,y,w,h,radius,`rgba(${color},${alpha})`);
+const alpha=co?1-(1-opacity)**2.3:ch?1-(1-opacity)**1.75:opacity;
+const radius=ct?(isUser?42:[42,42,36,26]):ch?31:co?(isUser?48:[47,47,47,13]):rounded?(isUser?[40,18,40,40]:[18,40,40,40]):[isUser?30:0,isUser?0:30,30,30];
+const color=ch?(isUser?'248,248,249':'50,53,56'):co?(isUser?'43,43,44':'87,83,78'):rounded?(isUser?'70,54,173':'21,20,25'):(isUser?'77,58,187':'17,17,20');
+if(!dimensions){
+ if(ct)paintCtGlass(c,ctBackdrop,x,y,w,h,radius,opacity,isUser);
+ else rr(c,x,y,w,h,radius,`rgba(${color},${alpha})`);
+}
 if(badge){
- if(ch)CHStyle.voice(c,x+30,y+bodyHeight+1,showVoice,showFree,chatCopy(m));
+ if(co&&m.type==='text')COStyle.voice(c,x+34,y-40,showVoice,showFree);
+ else if(ch)CHStyle.voice(c,x+30,y+bodyHeight+1,showVoice,showFree,chatCopy(m));
+ else if(ct)ctVoiceTab(c,x+36,y-ctVoiceTabSize.height+ctVoiceTabSize.overlap,showVoice,showFree,ctBackdrop);
  else if(rounded)translucentBubbleBadge(c,x+36,y+bodyHeight,w-72,showVoice,showFree,chatCopy(m));
  else voiceTab(c,x+28,y-37,showVoice,showFree);
 }
 if(name){
- const nameX=x+(badge&&!rounded?156:16);
- text(c,fitChatLabel(c,name,540,30,'600'),nameX,y-14,30,'#f6edf9','600');
+ const nameX=x+(ct?36:badge&&(!rounded||co)?156:16);
+ const nameY=ct&&badge?y+42:y-14;
+ text(c,fitChatLabel(c,name,540,30,'600'),nameX,nameY,30,'#f6edf9','600');
 }
 if(dimensions){
  const attachmentHit=hit&&((box)=>{
@@ -696,16 +720,30 @@ if(dimensions){
  ChatAttachments.paint(c,m,x,y,w,bodyHeight,attachmentHit);
 }
 else if(m.type==='image'){if(m.image)pic(c,m.image,x+12,y+12,w-24,bodyHeight-24,20);else text(c,'请上传消息图片',x+36,y+90,32,'#9b94ab')}
+else if(m.type==='voice'&&co){COStyle.voice(c,x+31,y+31,true,false);}
 else if(m.type==='voice'&&ch){CHStyle.voice(c,x+30,y+34,true,false,chatCopy(m));}
+else if(m.type==='voice'&&ct){ctVoiceTab(c,x+36,y+34,true,false,ctBackdrop);text(c,'0:08',x+138,y+72,30,'#ddd');}
 else if(m.type==='voice'){text(c,'◖))',x+28,y+73,38,'#b8a5ff');for(let k=0;k<22;k++){const hh=14+Math.abs(Math.sin(k*2.4))*42;rr(c,x+124+k*9,y+59-hh/2,4,hh,2,'#a795e9')}text(c,'0:08',x+w-80,y+75,25,'#bbb')}
-else {richFont(c,font,false);const metrics=c.measureText('Hg'),ascent=metrics.actualBoundingBoxAscent||font*.75,descent=metrics.actualBoundingBoxDescent||font*.2;const inkHeight=(rows.length-1)*font*1.45+ascent+descent;paintRich(c,rows,x+(ch?31:rounded?36:30),y+(bodyHeight-inkHeight)/2+ascent,font,ch?(isUser?['#17171a','#535358']:['#f2f2f5','#b8b9be']):undefined);}
+else {richFont(c,font,false);const metrics=c.measureText('Hg'),ascent=metrics.actualBoundingBoxAscent||font*.75,descent=metrics.actualBoundingBoxDescent||font*.2;const inkHeight=(co?COStyle.textSpan(rows,font):(rows.length-1)*font*1.45)+ascent+descent;
+ const baseline=y+(bodyHeight-inkHeight)/2+ascent;
+ if(co)COStyle.paintMessage(c,rows,x+34,baseline,font);
+ else if(ct){
+  c.shadowColor='rgba(0,0,0,.64)';c.shadowBlur=4;c.shadowOffsetY=1;
+  paintRich(c,rows,x+36,baseline+(badge&&name?22:0),font,['#fafafa','#c8c8cb']);
+  c.shadowColor='transparent';
+ }else paintRich(c,rows,x+(ch?31:rounded?36:30),baseline,font,ch?(isUser?['#17171a','#535358']:['#f2f2f5','#b8b9be']):undefined);
+}
+if(actions)COStyle.messageActions(c,x,y+bodyHeight+15);
 }if(o.avatars&&avatarEnabled&&showAvatar){
  const avatar=isUser?state.userAvatar:speaker.avatar;
  const crop=isUser?state.imageCrops?.userAvatar:speaker.crop;
- pic(c,avatar,isUser?964:32,y,ch?90:88,ch?90:88,ch?18:16,crop);
+ const side=co?103:ch?90:88;
+ pic(c,avatar,isUser?(co?944:964):(co?45:32),y,side,side,co?30:ch?18:16,crop);
 }c.restore()}
-c.restore();if(o.nav)chatHeader(c,o.chromeStyle);
-if(o.input){if(kAmount>0){let draft='';if(typing>=0){const m=messages[typing],event=sc[typing];const chars=[...chatCopy(m)];draft=chars.slice(0,Math.floor((t-event.start)/(event.end-event.start)*chars.length)).join('')}c.save();c.translate(0,540*(1-kAmount));keyboard(c,draft,o.chromeStyle);c.restore()}else chatFooter(c,o.chromeStyle,o.quickRepliesVisible)}}
+c.restore();if(o.nav)chatHeader(c,o.chromeStyle,o.avatars);
+if(o.input){if(kAmount>0){let draft='';if(typing>=0){const m=messages[typing],event=sc[typing];const chars=[...chatCopy(m)];draft=chars.slice(0,Math.floor((t-event.start)/(event.end-event.start)*chars.length)).join('')}c.save();c.translate(0,540*(1-kAmount));keyboard(c,draft,o.chromeStyle);c.restore()}else chatFooter(c,o.chromeStyle,o.quickRepliesVisible,{...o,ctBackdrop})}
+if(coHeader&&o.nav&&!o.styleSample&&!kAmount&&state.coChatMore===true)COStyle.more(c);
+}
 function renderHome(c,t,o,hit){if(state.homeStyle==='ch')CHStyle.drawHome(c,t,o,hit);else if(state.homeStyle==='co')COStyle.drawHome(c,t,o,hit);else HomeExplore.draw(c,t,o,hit)}
 function renderCreate(c,t,o){
  const ui=ScreenLocale.ui(state,'create');
@@ -927,7 +965,7 @@ function validate(v){
    typeof role.name!=='string'||!role.name.trim()||typeof role.avatar!=='string'||
    (role.avatar&&!/^assets\/[\w.-]+$|^data:image\/(png|jpeg|webp);base64,/.test(role.avatar)))||
    new Set(v.chatRoles.map(role=>role.id)).size!==v.chatRoles.length))throw Error('聊天角色无效');
- if(v?.version!==1||!['chat','home','inbox','create','call'].includes(v.module)||!Array.isArray(v.messages)||!Array.isArray(v.cards)||v.messages.length>200||v.cards.length>100)throw Error('不是有效的 PolyBuzz V0.1 项目');for(const m of v.messages){if(m.at!=null&&(!Number.isFinite(m.at)||m.at<0||m.at>3600))throw Error('气泡时间必须在 0–3600 秒内');if(typeof m.text!=='string'||!['user','char'].includes(m.role)||!['text','voice','image','video'].includes(m.type)||!['type','pop'].includes(m.mode)||!Number.isFinite(m.delay)||m.delay<0||!Number.isFinite(m.cps)||m.cps<1)throw Error('项目消息字段无效')}for(const k of ['name','character','intro','greeting'])if(typeof v[k]!=='string')throw Error('项目字段不完整');for(const src of [v.avatar,v.userAvatar,v.background,...v.cards.map(x=>x.image),...v.messages.map(x=>x.image)])if(src&&!/^assets\/[\w.-]+$|^data:image\/(png|jpeg|webp);base64,/.test(src))throw Error('项目图片必须为内嵌图片或内置素材');return {...initial,...v,...ScreenLocale.normalize(v),chatChromeStyle:['ch','translucent'].includes(v.chatChromeStyle)?v.chatChromeStyle:'polybuzz',chatBubbleStyle:['ch','translucent'].includes(v.chatBubbleStyle)?v.chatBubbleStyle:'polybuzz',homeStyle:CHStyle.browseKind(v.homeStyle),inboxStyle:CHStyle.browseKind(v.inboxStyle),coHomeFilterOpen:v.coHomeFilterOpen===true,chFreeBadge:v.chFreeBadge===true,chatQuickRepliesVisible:v.chatQuickRepliesVisible!==false,introLocales:ScreenLocale.copyVersions(v,'intro'),freeBadge:v.freeBadge===true,translucentFreeBadge:v.translucentFreeBadge===true,inboxRows:InboxList.normalize(v.inboxRows),browseBackground:/^#[a-f0-9]{6}$/i.test(v.browseBackground||'')?v.browseBackground:'#101011',story:StoryModel.normalize(v.story),bubbleOpacity:Math.max(0,Math.min(100,Number.isFinite(v.bubbleOpacity)?v.bubbleOpacity:78)),userOpacity:Math.max(0,Math.min(100,Number.isFinite(v.userOpacity)?v.userOpacity:82)),enterDuration:Math.max(0,Math.min(1.5,Number.isFinite(v.enterDuration)?v.enterDuration:0.45)),history:Math.max(0,Math.min(v.messages.length,Math.floor(v.history)||0)),fontWeight:[300,350,400,500].includes(Number(v.fontWeight))?Number(v.fontWeight):350,fontSize:Math.min(60,Math.max(22,Number(v.fontSize)||34)),duration:Math.min(120,Math.max(1,Number(v.duration)||(v.module==='home'?HomeExplore.playbackDefaults.duration:12))),hold:Math.min(60,Math.max(0,Number(v.hold)||0))}}
+ if(v?.version!==1||!['chat','home','inbox','create','call'].includes(v.module)||!Array.isArray(v.messages)||!Array.isArray(v.cards)||v.messages.length>200||v.cards.length>100)throw Error('不是有效的 PolyBuzz V0.1 项目');for(const m of v.messages){if(m.at!=null&&(!Number.isFinite(m.at)||m.at<0||m.at>3600))throw Error('气泡时间必须在 0–3600 秒内');if(typeof m.text!=='string'||!['user','char'].includes(m.role)||!['text','voice','image','video'].includes(m.type)||!['type','pop'].includes(m.mode)||!Number.isFinite(m.delay)||m.delay<0||!Number.isFinite(m.cps)||m.cps<1)throw Error('项目消息字段无效')}for(const k of ['name','character','intro','greeting'])if(typeof v[k]!=='string')throw Error('项目字段不完整');for(const src of [v.avatar,v.userAvatar,v.background,...v.cards.map(x=>x.image),...v.messages.map(x=>x.image)])if(src&&!/^assets\/[\w.-]+$|^data:image\/(png|jpeg|webp);base64,/.test(src))throw Error('项目图片必须为内嵌图片或内置素材');return {...initial,...v,...ScreenLocale.normalize(v),chatChromeStyle:CHStyle.kind(v.chatChromeStyle),chatBubbleStyle:CHStyle.kind(v.chatBubbleStyle),coChatMore:v.coChatMore===true,coFreeBadge:v.coFreeBadge===true,homeStyle:CHStyle.browseKind(v.homeStyle),inboxStyle:CHStyle.browseKind(v.inboxStyle),coHomeFilterOpen:v.coHomeFilterOpen===true,chFreeBadge:v.chFreeBadge===true,chatQuickRepliesVisible:v.chatQuickRepliesVisible!==false,introLocales:ScreenLocale.copyVersions(v,'intro'),freeBadge:v.freeBadge===true,translucentFreeBadge:v.translucentFreeBadge===true,inboxRows:InboxList.normalize(v.inboxRows),browseBackground:/^#[a-f0-9]{6}$/i.test(v.browseBackground||'')?v.browseBackground:'#101011',story:StoryModel.normalize(v.story),bubbleOpacity:Math.max(0,Math.min(100,Number.isFinite(v.bubbleOpacity)?v.bubbleOpacity:78)),userOpacity:Math.max(0,Math.min(100,Number.isFinite(v.userOpacity)?v.userOpacity:82)),enterDuration:Math.max(0,Math.min(1.5,Number.isFinite(v.enterDuration)?v.enterDuration:0.45)),history:Math.max(0,Math.min(v.messages.length,Math.floor(v.history)||0)),fontWeight:[300,350,400,500].includes(Number(v.fontWeight))?Number(v.fontWeight):350,fontSize:Math.min(60,Math.max(22,Number(v.fontSize)||34)),duration:Math.min(120,Math.max(1,Number(v.duration)||(v.module==='home'?HomeExplore.playbackDefaults.duration:12))),hold:Math.min(60,Math.max(0,Number(v.hold)||0))}}
 function resetProjectView(){
  if(typeof PreviewBrowse!=='undefined')PreviewBrowse.reset();
  stop();

@@ -1,11 +1,13 @@
 'use strict';
 
 const ChatAppearancePanel=(()=>{
- const chromeChoices=[['polybuzz','PolyBuzz 上下栏'],['ch','CH 新版上下栏']];
- const bubbleChoices=[['polybuzz','PolyBuzz 气泡'],['ch','CH 新版气泡']];
+ const chromeChoices=[['polybuzz','PolyBuzz 上下栏'],['ch','CH 新版上下栏'],['co','CO（Dootchi）上下栏'],['ct','CT 磨砂上下栏']];
+ const bubbleChoices=[['polybuzz','PolyBuzz 气泡'],['ch','CH 新版气泡'],['co','CO（Dootchi）气泡'],['ct','CT 磨砂气泡']];
  const combinations=[
   ['PolyBuzz 全套','polybuzz','polybuzz'],
-  ['CH 新版全套','ch','ch']
+  ['CH 新版全套','ch','ch'],
+  ['CO（Dootchi）全套','co','co'],
+  ['CT 磨砂全套','ct','ct']
  ];
  const options=choices=>choices.map(([key,label])=>`<option value="${key}">${label}</option>`).join('');
  const markup=`<div class="chat-appearance-tabs" aria-label="界面设置">
@@ -56,7 +58,7 @@ const ChatAppearancePanel=(()=>{
    ctx.save();
    ctx.scale(canvas.width/1080,canvas.height/1920);
    if(!transparent.checked){ctx.fillStyle='#14141b';ctx.fillRect(0,0,1080,1920);pic(ctx,'assets/ryan-background.webp',0,0,1080,1920,0);}
-   renderChat(ctx,0,{...appearance,styleSample:true,nav:true,input:true,bubbles:true,avatars:true,intro:false},null,sample,events);
+   renderChat(ctx,0,{...appearance,styleSample:true,nav:true,input:true,bubbles:true,avatars:true,intro:false,transparent:transparent.checked},null,sample,events);
    ctx.restore();
   }
   function sync(){

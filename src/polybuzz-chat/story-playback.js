@@ -244,8 +244,8 @@ const StoryPlayback = (() => {
       hit?.({ group: 'result', pause:p, x: g.result.x - 450, y: g.result.y - 66, w: 900, h: height + 22 });
     }
     c.restore();
-    if (o.nav) chatHeader(c);
-    if (o.input) chatFooter(c);
+    if (o.nav) chatHeader(c,o.chromeStyle,o.avatars);
+    if (o.input) chatFooter(c,o.chromeStyle,o.quickRepliesVisible,o);
   }
 
   async function exportAudio(picture, start, end) {

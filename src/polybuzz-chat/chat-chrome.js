@@ -31,8 +31,10 @@ function fitChatLabel(c,value,max,size,weight='400'){
  c.restore();
  return letters.slice(0,end).join('').trimEnd()+'…';
 }
-function chatHeader(c,style=state.chatChromeStyle){
+function chatHeader(c,style=state.chatChromeStyle,avatars=true){
 if(style==='ch')return CHStyle.chatHeader(c);
+if(style==='co')return COStyle.chatHeader(c);
+if(style==='ct')return ctChatHeader(c,avatars);
 if(style==='translucent')return translucentChatHeader(c);
 c.save();
 // Keep the scrim in the shared canvas renderer so transparent exports retain it.
@@ -49,7 +51,149 @@ const label=(...args)=>shadowed(()=>text(...args));
 c.translate(0,-85);icon(c,'back',48,132,48);label(c,fitChatLabel(c,chatTitle(),272,45,'600'),160,179,45,'#f6f6f7','600');
 c.save();c.strokeStyle='#ffffff45';c.lineWidth=2;c.beginPath();c.roundRect(450,119,199,76,38);c.fillStyle='#25233130';c.fill();c.stroke();icon(c,'poly',474,136,41,'#c7a6ff');label(c,'Sov',523,171,40,'#fff');icon(c,'chevron',601,146,28);
 c.beginPath();c.roundRect(711,119,84,76,38);c.fillStyle='#25233130';c.fill();c.stroke();(()=>{const g=c.createLinearGradient(731,137,775,181);g.addColorStop(0,'#edb7fa');g.addColorStop(.5,'#c68df0');g.addColorStop(1,'#9877e5');icon(c,'brain',731,137,44,g)})();icon(c,'book',862,133,48);icon(c,'menu',984,133,49);c.restore();c.restore()}
-function chatFooter(c,style=state.chatChromeStyle,quickRepliesVisible=state.chatQuickRepliesVisible){if(style==='ch')return CHStyle.chatFooter(c);if(style==='translucent')return translucentChatFooter(c,quickRepliesVisible);rr(c,0,1755,1080,165,0,'rgba(58,46,76,0.62)');uiIcon(c,'poly',38,1791,65,'#ece9f0');rr(c,143,1773,792,113,36,'rgba(164,155,180,0.57)');text(c,fitChatLabel(c,ScreenLocale.format(ScreenLocale.ui(state,'chat').message,chatTitle()),622,39),204,1845,39,'#e1dce8');uiIcon(c,'magic',846,1803,54);uiIcon(c,'grid',982,1805,49);rr(c,343,1897,394,10,5,'#eee')}
+function chatFooter(c,style=state.chatChromeStyle,quickRepliesVisible=state.chatQuickRepliesVisible,o={}){
+ if(style==='ct'){
+  ctChatInput(c,ctComposer.top,'',ctComposer.height,!o.transparent&&o.background!==false,o.ctBackdrop);
+  rr(c,343,1897,394,10,5,'#eee');
+  return;
+ }
+ if(style==='ch')return CHStyle.chatFooter(c);
+ if(style==='co')return COStyle.chatFooter(c);
+ if(style==='translucent')return translucentChatFooter(c,quickRepliesVisible);
+ rr(c,0,1755,1080,165,0,'rgba(58,46,76,0.62)');
+ uiIcon(c,'poly',38,1791,65,'#ece9f0');
+ rr(c,143,1773,792,113,36,'rgba(164,155,180,0.57)');
+ text(c,fitChatLabel(c,ScreenLocale.format(ScreenLocale.ui(state,'chat').message,chatTitle()),622,39),204,1845,39,'#e1dce8');
+ uiIcon(c,'magic',846,1803,54);
+ uiIcon(c,'grid',982,1805,49);
+ rr(c,343,1897,394,10,5,'#eee');
+}
+
+const ctComposer={top:1624,height:240,inset:46};
+const ctVoiceTabSize={width:82,height:50,overlap:18};
+function ctChatHeader(c,avatars){
+ c.save();
+ const scrim=c.createLinearGradient(0,0,0,262);
+ scrim.addColorStop(0,'rgba(9,12,18,.64)');
+ scrim.addColorStop(.5,'rgba(9,12,18,.32)');
+ scrim.addColorStop(1,'rgba(9,12,18,0)');
+ c.fillStyle=scrim;c.fillRect(0,0,1080,262);
+ status(c);
+ c.shadowColor='rgba(0,0,0,.6)';c.shadowBlur=5;
+ uiIcon(c,'back',48,113,54,'#fbfbfc');
+ const showPortrait=avatars&&state.characterAvatarVisible!==false&&Boolean(state.avatar);
+ if(showPortrait)pic(c,state.avatar,119,97,72,72,36,state.imageCrops?.avatar);
+ const titleX=showPortrait?214:120;
+ const title=fitChatLabel(c,chatTitle(),920-titleX,46,'600');
+ text(c,title,titleX,149,46,'#fafafb','600');
+ for(const x of [972,995,1018])rr(c,x,131,8,8,4,'#fbfbfc');
+ c.restore();
+}
+
+function ctChatInput(c,y,draft='',height=ctComposer.height,allowBackdrop=false,backdrop){
+ const expanded=height===ctComposer.height;
+ const x=ctComposer.inset,width=1080-2*x,radius=expanded?54:32;
+ if(allowBackdrop){
+  if(backdrop){
+   c.save();c.beginPath();c.roundRect(x,y,width,height,radius);c.clip();
+   c.drawImage(backdrop,0,0,1080,1920);c.restore();
+  }else if(backdrop===undefined)CHStyle.blurBackdrop(c,x,y,width,height,radius);
+ }
+ c.save();
+ c.beginPath();
+ c.roundRect(x,y,width,height,radius);
+ const tint=c.createLinearGradient(0,y,0,y+height);
+ tint.addColorStop(0,'rgba(39,39,41,.36)');
+ tint.addColorStop(1,'rgba(22,22,25,.49)');
+ c.fillStyle=tint;
+ c.fill();
+ c.lineWidth=2;
+ c.strokeStyle='rgba(255,255,255,.29)';
+ c.stroke();
+ const copy=ScreenLocale.ui(state,'chat');
+ const placeholder=ScreenLocale.format(copy.ctComposer,chatTitle());
+ const characters=[...draft];
+ const value=characters.length>48?'…'+characters.slice(-48).join(''):draft||placeholder;
+ const labelY=expanded?y+75:y+height/2+13;
+ text(c,fitChatLabel(c,value,expanded?900:790,38),x+38,labelY,38,draft?'#fafafa':'#d8d8da','500');
+ if(expanded){
+  const chipsY=y+145;
+  const personaWidth=ctComposerChip(c,x+26,chipsY,copy.ctPersona,
+   'M11 9 A5 5 0 1 0 21 9 A5 5 0 1 0 11 9 M5 27 V24 C5 16 27 16 27 24 V27');
+  ctComposerChip(c,x+26+personaWidth+14,chipsY,copy.ctIdeas,
+   'M8 25 L11 18 L23 6 L27 10 L15 22 L8 25 Z M7 7 V13 M4 10 H10','#e4d6fa');
+ }else if(draft){
+  const middle=y+height/2;
+  rr(c,929,middle-33,66,66,33,'rgba(255,255,255,.14)');
+  c.translate(946,middle-16);
+  uiPath(c,'M6 17 L16 7 L26 17 M16 7 V26','#eee',2.6);
+ }
+ c.restore();
+}
+
+function ctComposerChip(c,x,y,label,icon,color='#efeff0'){
+ const title=fitChatLabel(c,label,238,31,'500');
+ c.font=`500 31px ${ScreenLocale.fontFamily(state,'chat')}`;
+ const width=Math.ceil(c.measureText(title).width)+83;
+ rr(c,x,y,width,64,27,'rgba(244,244,248,.105)');
+ text(c,title,x+58,y+43,31,'#ededee','500');
+ c.save();c.translate(x+16,y+16);uiPath(c,icon,color,2.4);c.restore();
+ return width;
+}
+
+let ctBlurredBackground;
+function captureCtBackdrop(c){
+ if(!c.canvas||!c.getTransform||typeof document==='undefined')return null;
+ const {a,b,c:skew,d,e,f}=c.getTransform();
+ if(a<=0||d<=0||b||skew)return null;
+ if(!ctBlurredBackground){
+  ctBlurredBackground=document.createElement('canvas');
+  ctBlurredBackground.width=360;
+  ctBlurredBackground.height=640;
+ }
+ const backdrop=ctBlurredBackground.getContext('2d');
+ if(!backdrop||!('filter' in backdrop))return null;
+ backdrop.clearRect(0,0,360,640);
+ backdrop.filter='blur(6px) saturate(1.22) brightness(.87)';
+ // Capture once before drawing any chat elements, so their ink cannot bleed into the glass.
+ backdrop.drawImage(c.canvas,e,f,1080*a,1920*d,0,0,360,640);
+ backdrop.filter='none';
+ return ctBlurredBackground;
+}
+
+function paintCtGlass(c,backdrop,x,y,w,h,radius,opacity,light){
+ if(opacity<=0||h<=0)return;
+ if(backdrop){
+  c.save();
+  c.beginPath();
+  c.roundRect(x,y,w,h,radius);
+  c.clip();
+  c.globalAlpha*=Math.min(1,opacity*1.5);
+  c.drawImage(backdrop,0,0,1080,1920);
+  c.restore();
+ }
+ const tone=light?122:16;
+ const alpha=opacity*(light?.48:.56);
+ rr(c,x,y,w,h,radius,`rgba(${tone},${tone},${tone},${alpha})`);
+}
+
+function ctVoiceTab(c,x,y,voice,free,backdrop){
+ const label=free?fitChatLabel(c,ScreenLocale.ui(state,'chat').free,140,24):'';
+ if(!voice&&!label)return;
+ c.save();
+ c.font=`400 24px ${ScreenLocale.fontFamily(state,'chat')}`;
+ const {width:iconWidth,height}=ctVoiceTabSize;
+ const width=(voice?iconWidth:18)+(label?c.measureText(label).width+18:0);
+ paintCtGlass(c,backdrop,x,y,width,height,20,.84,true);
+ if(voice){
+  rr(c,x+26,y+22,7,7,3.5,'#f9f9fa');
+  c.translate(x+29,y+25);
+  uiPath(c,'M10 -7 Q16 0 10 7 M17 -13 Q28 0 17 13','#f9f9fa',4);
+  c.translate(-x-29,-y-25);
+ }
+ if(label)text(c,label,x+(voice?iconWidth-6:18),y+33,24,'#eee');
+ c.restore();
+}
 
 function chatQuickReplies(style=state.chatChromeStyle,visible=state.chatQuickRepliesVisible){
  if(style!=='translucent'||visible===false)return [];
@@ -59,6 +203,8 @@ function chatQuickReplies(style=state.chatChromeStyle,visible=state.chatQuickRep
 
 function chatInputRestingBase(style=state.chatChromeStyle,quickRepliesVisible=state.chatQuickRepliesVisible){
  if(style==='ch')return 1690;
+ if(style==='co')return COStyle.restingBase;
+ if(style==='ct')return ctComposer.top-18;
  if(style!=='translucent')return 1735;
  return chatQuickReplies(style,quickRepliesVisible).length?1575:1748;
 }

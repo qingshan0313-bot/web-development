@@ -297,3 +297,8 @@ body[data-studio-module]:not([data-studio-module=chat]) .inspector-content {
   body > .studio-modules { flex-wrap:wrap; height:auto; overflow:visible; }
   .studio-modules [data-module] { min-height:30px; padding-inline:6px; }
 }
+
+/* Comparison chrome follows Frame; only the phone canvases carry the skin. */
+.chat-appearance-comparison { background:#f4f6fa; border-color:var(--stroke); }
+.chat-appearance-comparison figcaption,.chat-appearance-options legend { color:var(--ink); }
+.chat-appearance-options select { min-width:0; }

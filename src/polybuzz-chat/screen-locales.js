@@ -17,9 +17,27 @@ const ScreenLocale=(()=>{
  ko:{chat:['{name}에게 메시지 보내기','캐릭터 소개','무료','이렇게 물어보세요…','좀 더 말해 줘','진실 혹은 도전?','나 기다리고 있었어?'],call:['알 수 없는 발신자','효과','음소거','전환','종료','카메라 꺼짐','스피커','거절','응답','나중에 알림','메시지','키패드','오디오','통화 추가','비디오','더 보기','통화 종료'],create:['프로필 사진 *','AI로 생성','업로드','이름 *','캐릭터 이름을 입력하세요','3~36자로 입력해 주세요.','성별 *','남성','여성','논바이너리','소개','(전체 공개)','캐릭터를 간단히 소개해 주세요.','첫 인사 *','첫 메시지를 작성해 주세요…','기본 정보 1/2','저장 후 다음']}
  };
  const fieldLabels={chat:['输入框提示（{name} 代表角色名）','介绍标题','免费标签','快捷回复标题','快捷回复 1','快捷回复 2','快捷回复 3'],call:['默认来电人','效果','静音','翻转镜头','结束','摄像头关闭','扬声器','拒绝','接听','稍后提醒','消息','拨号键盘','音频','添加通话','视频','更多','通话结束'],create:['头像标题','AI 生成','上传','名称标题','名称占位文字','名称提示','性别标题','男性','女性','非二元','介绍标题','公开提示','介绍占位文字','开场白标题','开场白占位文字','顶部标题','底部按钮']};
+ const ctChatKeys=['ctComposer','ctPersona','ctIdeas'];
+ const ctChatText={
+  en:['Write your story','Persona','Story tools'],
+  de:['Schreib deine Geschichte','Persona','Story-Hilfen'],
+  fr:['Écris ton histoire','Persona','Outils de récit'],
+  es:['Escribe tu historia','Personaje','Ideas'],
+  'pt-BR':['Escreva sua história','Persona','Ideias'],
+  tr:['Hikâyeni yaz','Karakter','Hikâye araçları'],
+  it:['Scrivi la tua storia','Personaggio','Idee'],
+  'zh-TW':['寫下你的故事','人物設定','故事工具'],
+  ja:['あなたの物語を書いてください','ペルソナ','物語ツール'],
+  ko:['당신의 이야기를 써 보세요','페르소나','이야기 도구']
+ };
+ keys.chat.push(...ctChatKeys);
+ fieldLabels.chat.push('故事输入框提示','人物设定按钮','故事工具按钮');
  keys.inbox=['title','all','unread'];fieldLabels.inbox=['顶部标题','全部会话','未读分类'];
  const inboxText={en:['Chats','All chats','Unread'],de:['Chats','Alle Chats','Ungelesen'],fr:['Discussions','Toutes','Non lus'],es:['Chats','Todos','Sin leer'],'pt-BR':['Conversas','Todas','Não lidas'],tr:['Sohbetler','Tümü','Okunmamış'],it:['Chat','Tutte','Da leggere'],'zh-TW':['聊天','全部聊天','未讀'],ja:['チャット','すべて','未読'],ko:['채팅','전체','읽지 않음']};
- for(const [lang] of languages)values[lang].inbox=inboxText[lang];
+ for(const [lang] of languages){
+  values[lang].inbox=inboxText[lang];
+  values[lang].chat.push(...ctChatText[lang]);
+ }
  const valid=language=>languages.some(([id])=>id===language)?language:'en';
  const supported=module=>modules.includes(module);
  const locale=(project,module)=>valid(project.screenLocales?.[module]);
@@ -37,7 +55,12 @@ const ScreenLocale=(()=>{
   const lang=locale(project,module);project.screenUiOverrides??={};project.screenUiOverrides[module]??={};project.screenUiOverrides[module][lang]??={};
   project.screenUiOverrides[module][lang][key]=value.slice(0,240);
  }
- function resetUi(project,module){if(supported(module)&&project.screenUiOverrides?.[module])delete project.screenUiOverrides[module][locale(project,module)];}
+ function resetUi(project,module,fields){
+  const overrides=project.screenUiOverrides?.[module],lang=locale(project,module);
+  if(!supported(module)||!overrides?.[lang])return;
+  if(!fields){delete overrides[lang];return;}
+  for(const field of fields)delete overrides[lang][field];
+ }
  function normalize(project){
   const screenLocales={},screenUiOverrides={};
   for(const module of modules){
@@ -71,6 +94,6 @@ const ScreenLocale=(()=>{
   c.fillStyle=color;c.textAlign=align;c.fillText(value,x,y,width);c.restore();
  }
  function format(value,name){return String(value).replaceAll('{name}',String(name));}
- return {languages,modules,keys,values,fieldLabels,valid,locale,ui,switchTo,setUi,resetUi,normalize,copyVersions,hasCopy,copy,setCopy,fontFamily,text,format};
+ return {languages,modules,keys,values,fieldLabels,ctChatKeys,valid,locale,ui,switchTo,setUi,resetUi,normalize,copyVersions,hasCopy,copy,setCopy,fontFamily,text,format};
 })();
 if(typeof module!=='undefined')module.exports=ScreenLocale;

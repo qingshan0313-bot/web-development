@@ -1,7 +1,7 @@
 'use strict';
 // CH chrome is a rendering skin. It never owns or replaces project content.
 const CHStyle=(()=>{
- const kind=value=>['ch','translucent'].includes(value)?value:'polybuzz';
+ const kind=value=>['ch','co','ct','translucent'].includes(value)?value:'polybuzz';
  const browseKind=value=>['ch','co'].includes(value)?value:'polybuzz';
  const browseKey=module=>({home:'homeStyle',inbox:'inboxStyle'})[module];
  function setBrowse(project,module,value){
@@ -191,9 +191,8 @@ const CHStyle=(()=>{
  }
  const introGeometry=Object.freeze({x:79,width:922,textX:114,textWidth:850,font:32,radius:29});
  let frostScratch;
- function frostIntro(c,y,h,allowBackdrop){
-  const {x,width,radius}=introGeometry;
-  if(allowBackdrop&&c.canvas&&c.getTransform&&typeof document!=='undefined'){
+ function blurBackdrop(c,x,y,width,h,radius){
+  if(c.canvas&&c.getTransform&&typeof document!=='undefined'){
    const {a,d,e,f,b, c:skew}=c.getTransform();
    if(a>0&&d>0&&!b&&!skew){
     const px=60*a,py=60*d;
@@ -218,6 +217,10 @@ const CHStyle=(()=>{
     }
    }
   }
+ }
+ function frostIntro(c,y,h,allowBackdrop){
+  const {x,width,radius}=introGeometry;
+  if(allowBackdrop)blurBackdrop(c,x,y,width,h,radius);
   const tint=gradient(c,x,y,h,[[0,'rgba(13,15,18,.64)'],[1,'rgba(19,21,25,.51)']]);
   rr(c,x,y,width,h,radius,tint);
  }
@@ -309,6 +312,6 @@ const CHStyle=(()=>{
   if(o.input)dock(c,'home');
  }
  return {kind,browseKind,browseKey,background,setBrowse,setChat,copy,copyKeys,copyLabels,setCopy,resetCopy,
-  chatHeader,chatFooter,chatInput,introGeometry,frostIntro,voice,homeLayout,drawHome,inboxGeometry,drawInbox};
+  chatHeader,chatFooter,chatInput,introGeometry,blurBackdrop,frostIntro,voice,homeLayout,drawHome,inboxGeometry,drawInbox};
 })();
 if(typeof module!=='undefined')module.exports=CHStyle;

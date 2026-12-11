@@ -205,7 +205,7 @@ const InteractionDesign = (() => {
       }
     }
     c.restore();
-    if(o.nav&&d.showNav)chatHeader(c);if(o.input&&d.showInput)chatFooter(c);
+    if(o.nav&&d.showNav)chatHeader(c,o.chromeStyle,o.avatars);if(o.input&&d.showInput)chatFooter(c,o.chromeStyle,o.quickRepliesVisible,o);
   }
   const choice=(key,items,value)=>`<div class="ix-choices">${items.map(([id,label])=>`<button type="button" data-ix-set="${key}" data-value="${id}" aria-pressed="${String(id)===String(value)}">${label}</button>`).join('')}</div>`;
   const toggle=(key,label,value)=>`<label class="ix-toggle"><span>${label}</span><input type="checkbox" data-ix="${key}" ${value?'checked':''}></label>`;

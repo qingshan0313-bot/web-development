@@ -3,7 +3,7 @@
 const PresetApply=(()=>{
  const fields={
   chat:['character','chatTitle','chatRoles','avatar','userAvatar','background','intro','introLocales','messages','history','hold','endHold','historyTailLines','fontSize',
-   'fontWeight','bubbleOpacity','userOpacity','bubbleLimit','bubbleOffset','bubbleAnchor','personFirst','voiceBadge','freeBadge','translucentFreeBadge','chFreeBadge',
+   'fontWeight','bubbleOpacity','userOpacity','bubbleLimit','bubbleOffset','bubbleAnchor','personFirst','voiceBadge','freeBadge','translucentFreeBadge','chFreeBadge','coFreeBadge','coChatMore',
    'showSpeakerNames','enterDuration','chatChromeStyle','chatBubbleStyle','chatQuickRepliesVisible','characterAvatarVisible','userAvatarVisible',
    'sequence','story','videoName','videoKey','presetLegacy','videoSettings','speechLanguage','transcript','mainTrackMagnet','imageCrops'],
   home:['homeStyle','homeLocale','homeUiOverrides','cards','scrollSpeed','homeScrollMode','homeSearchMode','homeSearchText','coHomeFilterOpen'],

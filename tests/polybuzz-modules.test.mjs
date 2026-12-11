@@ -90,3 +90,37 @@ test("typing batches timeline paints and flushes the latest draft once", async (
   assert.equal(jobs.size,0);
   assert.deepEqual([-5,0,2.5,150].map(context.pageDuration),[1,1,2.5,120]);
 });
+
+test("chat style presets accept CO and CT independently without changing project content", async () => {
+  const module = { exports: {} };
+  vm.runInNewContext(await read("ch-style.js"), { module });
+  const styles = module.exports;
+  const messages = [{ text: "existing dialogue" }], story = { canvasDuration: 12 };
+  const project = { messages, story, background: "assets/example.jpg" };
+  styles.setChat(project, { chromeStyle:"co", bubbleStyle:"ct", quickRepliesVisible:true });
+  assert.equal(project.chatChromeStyle, "co");
+  assert.equal(project.chatBubbleStyle, "ct");
+  assert.equal(project.messages, messages);
+  assert.equal(project.story, story);
+  assert.equal(project.background, "assets/example.jpg");
+  assert.equal(styles.kind("translucent"),"translucent");
+  assert.equal(styles.kind("unknown"),"polybuzz");
+  assert.equal(styles.browseKind("ct"),"polybuzz");
+});
+
+test("CT localized controls survive project normalization and reset separately", async () => {
+  const module = { exports: {} };
+  vm.runInNewContext(await read("screen-locales.js"), { module });
+  const locale = module.exports, project = {screenLocales:{chat:"fr"}};
+  for (const [language] of locale.languages) {
+    const copy = locale.ui({screenLocales:{chat:language}}, "chat");
+    for (const key of locale.ctChatKeys) assert.ok(copy[key]?.length, language+":"+key);
+  }
+  locale.setUi(project,"chat","ctComposer","Custom composer");
+  locale.setUi(project,"chat","message","Existing other style");
+  Object.assign(project,locale.normalize(project));
+  assert.equal(locale.ui(project,"chat").ctComposer,"Custom composer");
+  locale.resetUi(project,"chat",locale.ctChatKeys);
+  assert.notEqual(locale.ui(project,"chat").ctComposer,"Custom composer");
+  assert.equal(locale.ui(project,"chat").message,"Existing other style");
+});
