@@ -298,7 +298,7 @@ window.DialogueWriter = (() => {
     RecognitionAppearance.newDialogue(next);
     for (const key of ['sequence','story','videoName','videoSettings','transcript','chatUndo','alignmentUndo'])
       delete next[key];
-    next.name='未命名对话';
+    next.name=defaultProjectName;
     next.character=draft.character || 'AI Character';
     next.avatar=initial.avatar;
     next.userAvatar=initial.userAvatar;

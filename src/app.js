@@ -129,7 +129,7 @@ const tools = [
   },
   {
     id: "chat-simulator",
-    name: "PolyBuzz 模拟工作台",
+    name: "应用模拟对话",
     category: "video",
     description: "聊天、主页双列流、会话列表、角色创建与通话模拟",
     meta: "多轨编辑 · 竖屏素材",
@@ -2116,7 +2116,7 @@ function setupChatSimulator() {
   const retry = $("[data-retry-chat-load]", loading);
   shell.append(loading);
   workspace.replaceChildren(shell);
-  $("#breadcrumb-current").textContent = "PolyBuzz 模拟工作台";
+  $("#breadcrumb-current").textContent = "应用模拟对话";
   $("#processing-label").textContent = "浏览器处理";
   const signal = toolController.signal;
   let frame, layoutObserver, deadline, slowNotice;
@@ -2130,20 +2130,20 @@ function setupChatSimulator() {
     frame?.remove();
     frame = document.createElement("iframe");
     frame.className = "reference-chat-frame";
-    frame.title = "PolyBuzz 模拟工作台";
+    frame.title = "应用模拟对话";
     frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox");
     frame.setAttribute("aria-busy", "true");
     frame.inert = true;
     loading.hidden = false;
     retry.hidden = true;
-    status.textContent = "正在打开 PolyBuzz 模拟工作台…";
+    status.textContent = "正在打开 应用模拟对话…";
     frame.src = "./polybuzz-chat/index.html?frame";
     shell.prepend(frame);
     slowNotice = setTimeout(() => {
       status.textContent = "加载比平时慢，正在等待编辑器…";
     }, 4500);
     deadline = setTimeout(() => {
-      status.textContent = "没能打开 PolyBuzz 模拟工作台，请重试。";
+      status.textContent = "没能打开 应用模拟对话，请重试。";
       retry.hidden = false;
     }, 12000);
   }
@@ -2158,8 +2158,8 @@ function setupChatSimulator() {
       if (height !== frame.style.height) frame.style.height = height;
     };
     layoutObserver = new ResizeObserver(fit);
-    for (const panel of [doc.querySelector("body > header"), doc.querySelector("body > nav"), doc.querySelector("body > main")]) {
-      if (panel) layoutObserver.observe(panel);
+    for (const panel of doc.querySelectorAll("body > header, body > main")) {
+      layoutObserver.observe(panel);
     }
     frame.inert = false;
     frame.removeAttribute("aria-busy");

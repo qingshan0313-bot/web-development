@@ -124,3 +124,17 @@ test("CT localized controls survive project normalization and reset separately",
   assert.notEqual(locale.ui(project,"chat").ctComposer,"Custom composer");
   assert.equal(locale.ui(project,"chat").message,"Existing other style");
 });
+
+test("Frame puts module navigation between the project name and export actions", async () => {
+  const html=await read("index.html");
+  const header=html.match(/<header>([\s\S]*?)<\/header>/)?.[1];
+  assert.match(header,/id="projectName"[\s\S]*class="studio-modules"[\s\S]*id="topExport"/);
+  assert.match(html,/<title>应用模拟对话 · Frame<\/title>/);
+  assert.match(await read("dialogue-writer.js"),/next\.name=defaultProjectName/);
+  const app=await read("app.js");
+  const script=app.slice(app.indexOf("function localDraftName("),app.indexOf("if(HomeExplore.isLegacy"));
+  const context=vm.createContext({defaultProjectName:"模拟对话01"});
+  vm.runInContext(script,context);
+  assert.equal(context.localDraftName("PolyBuzz · 对话尾板 01"),"模拟对话01");
+  assert.equal(context.localDraftName("现有项目"),"现有项目");
+});
