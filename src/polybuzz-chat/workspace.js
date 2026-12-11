@@ -117,7 +117,7 @@ const Workspace = (() => {
     exportView=false;
     reset();
     if(workTab==='presets')show('presets');
-    ScreenLanguage.translate();
+    ScreenLanguage.cancel();
   }
 
   function bubbleLimitOptions() {

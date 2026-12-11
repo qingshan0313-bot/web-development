@@ -983,13 +983,13 @@ function resetProjectView(){
  update();
 }
 function openProject(next,{presetModule}={}){
+ ScreenLanguage.cancel();
  if(state.videoName || BackgroundMedia.loaded)BackgroundMedia.clear(true,true);
  state=HomeLocale.refresh(next);
  ProjectMedia.normalize();
  ProjectMedia.migrateBackground(presetModule);
  resetProjectView();
- const owner=state;
- return Promise.all([BackgroundMedia.restore(),StoryMedia.restore(),ProjectMedia.restore()]).then(()=>{if(state===owner)ScreenLanguage.translate();});
+ return Promise.all([BackgroundMedia.restore(),StoryMedia.restore(),ProjectMedia.restore()]);
 }
 $('#projectFile').onchange=async e=>{
  try{
@@ -1172,7 +1172,6 @@ window.addEventListener('DOMContentLoaded', () => {
   BackgroundMedia.restore();
   StoryMedia.restore();
   ProjectMedia.restore();
-  ScreenLanguage.translate();
  }
 });
 

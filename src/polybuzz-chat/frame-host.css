@@ -306,3 +306,11 @@ body[data-studio-module]:not([data-studio-module=chat]) .inspector-content {
 .chat-appearance-comparison { background:#f4f6fa; border-color:var(--stroke); }
 .chat-appearance-comparison figcaption,.chat-appearance-options legend { color:var(--ink); }
 .chat-appearance-options select { min-width:0; }
+
+/* Translation uses the same Frame controls as the rest of the preview. */
+.screen-content-translation { gap:5px; }
+.screen-content-translation > span { flex-basis:100%; color:var(--muted); font-size:11px; }
+.screen-content-translation .translation-source { display:flex; flex:0 1 auto; align-items:center; gap:5px; }
+.translation-selection { max-height:220px; overflow:auto; padding:5px 9px; border:1px solid var(--stroke); border-radius:8px; }
+.translation-selection .check { align-items:flex-start; margin:6px 0; overflow-wrap:anywhere; }
+.translation-dialog input[type=password] { width:100%; }
