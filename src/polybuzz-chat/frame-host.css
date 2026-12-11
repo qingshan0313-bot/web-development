@@ -1,0 +1,316 @@
+/* Style only Frame's editor surfaces. App visuals in the canvas stay unchanged. */
+:root {
+  color-scheme: light;
+  --bg: #f7f8fa;
+  --panel: #fff;
+  --border: #ececee;
+  --ink: #101113;
+  --muted: #696e78;
+  --purple: #1265ff;
+  --bright: #104fae;
+  --tint: #edf4ff;
+  --stroke: #dce0e6;
+}
+body { color: var(--ink); font: 13px Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+[hidden] { display:none !important; }
+body > header {
+  position:relative; display:grid; min-height:56px; height:auto; align-items:center;
+  grid-template-columns:minmax(150px, min(24%, 380px)) minmax(0,1fr) auto;
+  grid-template-areas:"project modules actions"; gap:6px 12px;
+  padding:8px 14px; border:0; border-bottom:1px solid var(--border); background:var(--panel);
+}
+.project-label { grid-area:project; display:flex; align-items:center; gap:8px; margin:0; min-width:0; }
+.project-label span { white-space:nowrap; font-size:11px; color:var(--muted); }
+#projectName { min-width:0; flex:1; max-width:380px; width:100%; font-weight:600; }
+.topactions { grid-area:actions; justify-self:end; margin-left:0; gap:6px; flex-wrap:wrap; }
+#saveStatus { font-size:11px; color:var(--muted); }
+button, input:not([type=checkbox],[type=radio],[type=range]), textarea, select {
+  color:var(--ink); background:var(--panel); border:1px solid var(--stroke); border-radius:8px;
+}
+button { padding:6px 10px; min-height:28px; }
+button:not(:disabled):hover { color:var(--bright); background:var(--tint); border-color:#b4cdf6; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, [role=separator]:focus-visible {
+  outline:2px solid var(--purple); outline-offset:2px;
+}
+button.primary, #topExport, button.play {
+  color:white; background:var(--purple); border-color:var(--purple); font-weight:600;
+}
+button.primary:not(:disabled):hover, #topExport:not(:disabled):hover, button.play:not(:disabled):hover {
+  color:white; background:#0958e5; border-color:#0958e5;
+}
+button:disabled { cursor:not-allowed; opacity:.45; }
+button.active, button[aria-pressed=true], [role=tab][aria-selected=true] {
+  color:var(--bright); background:var(--tint); border-color:#bed4fa;
+}
+button.story-block-body, button.story-bubble-body { border:0; border-radius:5px; background:transparent; color:inherit; }
+button.story-edge { min-height:0; padding:0; }
+input:is([type=range],[type=checkbox],[type=radio]) { accent-color:var(--purple); }
+label, small, .subtle, .note, .stagehead, .timelinehead span, .asset-name, #chatDialogueList h3, .dialogue-row-meta,
+.story-labels, .layer-row span, .bubble-settings-scope, .trim-summary, .download-result p { color:var(--muted); }
+h1,h2,h3,strong,.timelinehead b { color:var(--ink); }
+body > header input, body > header button { font-size:12px; }
+body > main {
+  height:calc(100dvh - 60px); min-height:625px;
+  grid-template-columns:minmax(165px,.8fr) minmax(215px,1.25fr) minmax(220px,1fr);
+  grid-template-rows:minmax(275px,var(--editor-share, 54%)) 7px minmax(0,1fr);
+}
+main > .editor, main > .workspace-inspector { grid-row:1; background:var(--panel); border-color:var(--border); }
+main > .editor {grid-column:1; padding:11px;}
+main > .workspace-inspector {grid-column:2; border:0; border-left:1px solid var(--border);}
+main > .stage {
+  grid-column:3; grid-row:1 / -1; min-width:0;
+  padding:12px; background:#f3f5f8; border:0; border-left:1px solid var(--border);
+}
+main > .timeline {grid-column:1 / 3; grid-row:3; min-width:0; background:var(--panel); border:0; padding:9px 12px;}
+#workspaceSplit {grid-column:1 / 3; grid-row:2; background:#e9edf3; border-block:1px solid #e1e6ed;}
+#workspaceSplit:is(:hover,:focus-visible) {background:#b8d1ff;}
+.pane-label, .inspector-heading h2, .timelinehead b { color:var(--ink); font-size:13px; font-weight:650; }
+.pane-label {margin-bottom:8px;}
+.work-tabs {gap:4px;}
+.work-tabs button {padding:5px;}
+.stagehead {margin-bottom:0; font-size:11px;}
+.stagehead .dot {background:#31a875; box-shadow:none;}
+.canvaswrap {background:none; border:0; box-shadow:none; container-type:size;}
+.canvaswrap canvas {aspect-ratio:9/16; width:auto; height:100%; height:min(100cqh,177.7778cqw); max-width:100%; object-fit:contain; background:#101113; box-shadow:0 2px 12px #1011131c; border:0; border-radius:10px;}
+.playbar {color:var(--muted); gap:8px;}
+.playbar #time {font-size:10px; font-variant-numeric:tabular-nums; min-width:0;}
+.playbar button.play {width:auto; flex:none; padding-inline:9px; font-size:11px; height:auto;}
+.playbar select {min-width:50px; width:auto;}
+.chat-property-tabs {gap:8px; overflow-x:auto;}
+.chat-property-tabs button {font-size:12px; padding-inline:5px; color:var(--muted);}
+.chat-property-tabs button[aria-selected=true] {color:var(--bright);}
+.asset-entry-actions,.story-toolbar {gap:5px;}
+.asset-entry-actions button, .story-toolbar button, .story-toolbar label {min-height:27px; padding:4px 7px; font-size:11px;}
+.story-toolbar label {margin:0;}
+.story-toolbar .magnet-control, .story-toolbar .magnet-control:has(input:checked) {color:var(--ink); border-color:var(--stroke); background:var(--tint);}
+.asset-grid article, .message, .chatstyle, .story-inspector, #clipPanel, .bubble-settings-scope,
+.dialogue-row, .file-drop, .upload, .row-label, .ix-box, .ix-fields, .ix-card, .speech-settings,
+.recognition-panel, .export, .note, .layer-row {background:#f7f8fb; border-color:var(--border); color:var(--ink);}
+.asset-thumb, .asset-thumb:has(img) {background:#edf0f5; color:var(--ink);}
+.asset-thumb small, .asset-thumb .asset-play {color:white; background:#151925b8;}
+.dialogue-row[aria-pressed=true] {background:var(--tint); border-color:#a9c9ff;}
+.story-grid {background:#f5f7fa; border-color:var(--stroke);}
+.story-labels {background:#f5f7fa; font-size:11px;}
+.story-tick {color:#626c7a;}
+.story-tick::after {border-color:#acb4c2;}
+.story-ruler,.story-lane {border-color:var(--stroke);}
+#storyViewport {scrollbar-color:#b0bac8 #f4f6fa;}
+.story-bubble {background:#e2efff; border-color:#a3c4f5; color:#17447d;}
+.story-typing,.story-typing.is-selected {background:#f0eafa;border-color:#baa8e1;color:#614387;}
+.story-typing .story-bubble-body {color:inherit;}
+.story-typing.is-conflict,.story-typing.is-conflict.is-selected {background:#fff0f1;color:#9d2b40;border-color:#db7484;}
+.typing-status.is-conflict {color:#9d2b40;}
+.story-bubble.is-selected, .story-block.is-selected {background:#d6e6ff;color:#123c81;border-color:var(--purple); outline-color:var(--purple);}
+.story-block {background:#e7f3ee; border-color:#aad1be; color:#1c593d;}
+.story-block.story-pause {background:#f1eaff; border-color:#c5afe6; color:#5b3f84;}
+.story-block-body small {color:inherit;}
+.story-bubble .story-edge, .story-block .story-edge {background:#ffffff5c;color:inherit;}
+.story-end-hold {background:#edf4ff80;}
+#storyPlayhead {left:0; background:var(--purple); will-change:transform;}
+#storyPlayhead::before {color:var(--purple);background:var(--purple);border-color:var(--purple);}
+.story-guide {border-color:var(--purple);}
+.story-guide small {color:#fff;background:#104fae;}
+dialog, .video-trim, .script-match-dialog, .screen-copy-dialog, #dialogueWriter {
+  background:white;color:var(--ink);border:1px solid var(--stroke);
+}
+dialog::backdrop {background:#151c3270;}
+dialog label, dialog .subtle, .video-trim header p {color:var(--muted);}
+dialog .paneltitle {border-bottom-color:var(--border);}
+#exportCanvas,.trim-preview {background:#13151a;}
+.downloadlink {color:var(--bright);border-color:#c4d8fa;}
+@media (max-width:680px) {
+  body > header {padding:8px 10px;}
+  #saveStatus {display:none;}
+  body > main {height:auto; min-height:0; grid-template-columns: minmax(0,1fr); grid-template-rows:360px auto 244px 320px; }
+  main > .stage {grid-column:1;grid-row:1;border:0;}
+  main > .timeline {grid-column:1;grid-row:2;max-height:310px;}
+  main > .editor {grid-column:1;grid-row:3;border:0;border-top:1px solid var(--border);}
+  main > .workspace-inspector {grid-column:1;grid-row:4;border:0;border-top:1px solid var(--border);}
+  #workspaceSplit {display:none;}
+}
+.screen-language-controls {
+  justify-content:flex-start; gap:5px; margin:6px 0 1px; padding:5px; color:var(--ink);
+  background:#fff; border-color:var(--border); border-radius:8px;
+}
+.screen-language-controls label {color:var(--muted); font-size:11px;}
+.screen-language-controls button, .screen-language-controls select {font-size:11px; min-height:26px; padding:4px 7px;}
+.screen-language-controls select {appearance:auto; background-image:none;}
+.screen-language-controls[data-module=chat] label {flex:0 0 auto;}
+.screen-language-controls[data-module=chat] select {flex:0 1 auto; min-width:68px;}
+.screen-content-translation {color:var(--muted);}
+/* Override legacy .active rules that use !important. This affects editor
+   controls only, not the phone preview or exported art. */
+body button.active {
+  background:var(--tint) !important;
+  border-color:#bed4fa !important;
+  color:var(--bright) !important;
+}
+.work-tabs button[aria-pressed=true], .asset-filters button[aria-pressed=true],
+#storyMessageGroup[aria-pressed=true],
+.chat-appearance-tabs button[aria-pressed=true], .chat-appearance-combinations button[aria-pressed=true],
+.writer-tabs button[aria-pressed=true], #dialogueWriter .writer-paste-card[aria-pressed=true] {
+  background:var(--tint); border-color:#bed4fa; color:var(--bright);
+}
+#layerTracks .layer-row span {
+  background:#edf3fa; color:#526275; border:1px solid #e0e8f3;
+}
+#layerTracks .layer-row [aria-pressed=false] + span {opacity:1;background:#f5f6f8;color:#66727f;}
+.chatstyle summary, .download-result summary, .chat-preset-summary p {color:var(--muted);}
+.file-drop.drag-active {background:var(--tint);border-color:var(--purple);color:var(--bright);}
+
+.playbar #time {flex:0 0 auto;white-space:nowrap;}
+#seek {flex:1;min-width:28px;width:0;}
+#projectName {border-color:var(--stroke);background:#f7f8fa;}
+
+/* The interaction inspector is editor chrome. Keep the theme samples and
+   Canvas artwork independent from Frame's workspace palette. */
+.editing-interaction #storyInspector {
+  background:var(--panel); color:var(--ink); container-type:inline-size;
+}
+.editing-interaction .inspector-content {padding:8px 10px;}
+.editing-interaction .story-inspector-title {min-height:28px;}
+.ix-tabs {
+  grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px;
+  margin:6px 0 8px; padding:4px 0; background:var(--panel); border-color:var(--stroke);
+}
+.ix-tabs button {
+  min-height:28px; min-width:0; padding:3px 2px; font-size:11px; line-height:1.25;
+  color:var(--muted); border:1px solid transparent; border-radius:6px;
+}
+.ix-tabs button[aria-selected=true] {
+  color:var(--bright); background:var(--tint); border:1px solid #bed4fa;
+}
+.ix-body {gap:7px;}
+.ix-body h3 {margin:4px 0 0; font-size:12px;}
+#storyInspector .ix-body label, #storyInspector .ix-fields label {
+  min-width:0; margin:0; gap:3px; font-size:12px;
+}
+#storyInspector .ix-body :is(input,textarea,select),
+#storyInspector .ix-fields input {font-size:12px; margin-top:0;}
+#storyInspector .ix-body textarea {min-height:38px; padding:5px 7px;}
+#storyInspector .ix-body textarea[data-story-field=prompt] {height:52px;}
+.ix-body textarea[data-ix-option] {height:38px;}
+.ix-toggle {padding:1px 0; min-height:24px;}
+.ix-toggle input {width:14px; height:14px; flex:none; accent-color:var(--purple);}
+.ix-section-heading span {color:var(--muted); font-size:11px;}
+.ix-option {
+  min-width:0; padding:6px 8px; gap:5px;
+  background:#f7f8fa; border:1px solid var(--stroke); border-radius:8px;
+}
+.ix-option-head {flex-direction:row; align-items:center; flex-wrap:wrap; gap:4px 8px;}
+.ix-option-head b {font-size:12px;}
+.ix-option-head button {min-height:24px; padding:2px 5px; font-size:11px;}
+.ix-choices,.ix-targets,.ix-fields,.ix-layouts,.ix-themes,.ix-sound {gap:6px;}
+.ix-fields {grid-template-columns:repeat(2,minmax(0,1fr));}
+.ix-sound {grid-template-columns:minmax(0,1fr) auto;}
+.ix-sound button {height:auto;}
+.ix-choices button,.ix-targets button {padding:4px 6px; font-size:11px;}
+.ix-layouts>button,.ix-themes>button {gap:5px; padding:5px; font-size:11px;}
+.ix-themes strong {font-size:12px;}
+.ix-layout-symbol {border-color:#a1b4cd;}
+.ix-layout-symbol i {background:#6e9cdf;}
+.ix-layout-symbol i:first-child {background:#b0c4df;}
+.ix-layout-symbol.bottom {background:linear-gradient(transparent 40%,#edf4ff 40%);}
+.ix-layout-symbol.modal {border-color:#dce7f6;}
+.ix-choices button[aria-pressed=true],.ix-targets button[aria-pressed=true],
+.ix-layouts>button[aria-pressed=true],.ix-themes>button[aria-pressed=true] {
+  color:var(--bright); background:var(--tint); border-color:#a9c9ff; box-shadow:none;
+}
+.ix-body details {padding:7px; border-color:var(--stroke); background:#f7f8fa;}
+.ix-body details[open] {gap:7px;}
+.ix-body summary {font-size:12px;}
+.ix-preview-bar {
+  gap:4px; margin-top:8px; padding:5px 0; bottom:0;
+  background:var(--panel); border-top:1px solid var(--stroke);
+}
+.ix-preview-bar button {min-width:0; padding:4px 2px; font-size:11px; white-space:normal;}
+#storyInspector .ix-timing {font-size:11px !important; margin:5px 0;}
+.ix-warning {color:#854d13; background:#fff6e6; padding:6px; font-size:12px;}
+@container (max-width:270px) {
+  .ix-layouts {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+/* The internal cue markers are controls, not part of the exported image. */
+.story-cues .story-message {background:var(--tint); border-color:#a9c9ff; color:var(--bright);}
+.story-block.story-text-clip {background:#e8eff8; border-color:#b0c4df; color:#284e76;}
+.story-block.story-text-clip.is-selected {border-color:var(--purple);}
+
+/* Make background trim handles distinguishable from the separate end hold. */
+.story-materials .story-edge {
+  width:clamp(8px,30%,16px); color:var(--bright);
+  background:#ebf3ff; border-inline:1px solid #bed4fa;
+}
+.story-materials .story-edge:is(:hover,:focus-visible) {
+  color:#fff; background:var(--purple); border-color:var(--purple);
+}
+.story-end-hold {border-color:#91b5ed;}
+button.story-hold-handle {background:#4779bc; border-color:#91b5ed;}
+
+/* One shared project, with a compact visible module switcher. */
+body > header > .studio-modules {
+  grid-area:modules; display:flex; flex-wrap:wrap; justify-content:flex-start; align-items:center;
+  height:auto; min-width:0; padding:0; gap:3px; border:0; background:transparent;
+}
+@media (min-width:681px) {
+  body:not(.preset-preview-page) { display:flex; flex-direction:column; height:100dvh; }
+  body:not(.preset-preview-page) > main { flex:1 0 0px; height:auto; }
+  body > header { flex:none; }
+}
+@media (max-width:1019px) {
+  body > header { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"project actions" "modules modules"; }
+}
+@media (max-width:480px) {
+  body > header { grid-template-columns:minmax(0,1fr); grid-template-areas:"project" "modules" "actions"; }
+  .topactions { justify-self:start; }
+}
+.studio-modules [data-module] {
+  flex-shrink:0; min-height:27px; padding:3px 9px; white-space:nowrap; font-size:12px;
+  border-color:transparent;
+}
+.studio-modules [data-module]:focus-visible { outline-offset:-2px; }
+body[data-studio-module]:not([data-studio-module=chat]) .inspector-content {
+  min-width:0; overflow-wrap:anywhere;
+}
+[data-studio-module=home] .inbox-choices,
+[data-studio-module=inbox] .inbox-choices { max-height:130px; }
+.inbox-choices button[aria-pressed=true] { background:var(--tint); color:var(--bright); border-color:#a9c9ff; }
+[data-studio-module]:not([data-studio-module=chat]) #tracks button {
+  background:#e9f1ff; border-color:#bfd4f2; color:#244d86;
+}
+#callViewport { background:#f5f7fa; scrollbar-color:#b0bac8 #f4f6fa; }
+.call-track-labels,.call-controls-label { color:var(--muted); }
+.call-lane { border-color:var(--stroke); }
+#callTrack .call-clip { min-height:0; color:#184480; background:#e2efff; border-color:#a3c4f5; }
+#callTrack .call-talk { color:#1c593d; background:#e7f3ee; border-color:#aad1be; }
+#callTrack .call-tail { color:#526275; background:#edf3fa; border-color:#c6d1df; }
+#callTrack button.call-clip[aria-pressed=true] { border-color:var(--purple); box-shadow:inset 0 0 0 1px var(--purple); }
+.call-options button[aria-pressed=true] { background:var(--tint); color:var(--bright); border-color:#a9c9ff; }
+#callTrack .call-marker { background:transparent; border:0; }
+#callTrack .call-marker::after { background:#d6e6ff; border-color:#4779bc; }
+#callTrack .call-marker:is(:hover,:focus-visible) { background:#b8d1ff66; }
+#callPlayhead { left:0; background:var(--purple); }
+#callPlayhead::before { background:var(--purple); border-color:#104fae; }
+
+@media (max-width:680px) {
+  .studio-modules [data-module] { padding-inline:7px; }
+}
+
+/* Localized picker with native keyboard access and drop behavior. */
+.file-drop { position:relative; }
+.file-drop:focus-within { outline:2px solid var(--purple); outline-offset:1px; }
+.file-drop input[type=file] { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+@media (max-width:480px) {
+  .studio-modules [data-module] { min-height:30px; padding-inline:6px; }
+}
+
+/* Comparison chrome follows Frame; only the phone canvases carry the skin. */
+.chat-appearance-comparison { background:#f4f6fa; border-color:var(--stroke); }
+.chat-appearance-comparison figcaption,.chat-appearance-options legend { color:var(--ink); }
+.chat-appearance-options select { min-width:0; }
+
+/* Translation uses the same Frame controls as the rest of the preview. */
+.screen-content-translation { gap:5px; }
+.screen-content-translation > span { flex-basis:100%; color:var(--muted); font-size:11px; }
+.screen-content-translation .translation-source { display:flex; flex:0 1 auto; align-items:center; gap:5px; }
+.translation-selection { max-height:220px; overflow:auto; padding:5px 9px; border:1px solid var(--stroke); border-radius:8px; }
+.translation-selection .check { align-items:flex-start; margin:6px 0; overflow-wrap:anywhere; }
+.translation-dialog input[type=password] { width:100%; }

@@ -1,3 +1,5 @@
+import { loadFFmpeg } from "./media-libraries.js";
+
 /** Single-thread, browser-local ProRes 4444 export. The encoder runs in an owned worker. */
 const MAX_INPUT_BYTES = 256 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 512 * 1024 * 1024;
@@ -52,19 +54,16 @@ export function withProResEncoder(
         `${label}需要通过本地 HTTP 服务或 HTTPS 网站打开。请运行 npm run dev，或使用已部署的网址。`,
       );
     }
-    const FFmpeg = globalThis.FFmpegWASM?.FFmpeg;
-    if (!FFmpeg)
-      throw new Error(
-        `${label}未加载，请保留完整 vendor/ffmpeg 目录并刷新页面。`,
-      );
+    onProgress?.(0, `正在加载${label}…`);
+    checkAbort();
+    const FFmpeg = await waitWithAbort(loadFFmpeg(), signal);
+    checkAbort();
     const ffmpeg = new FFmpeg();
     const abort = () => ffmpeg.terminate();
     let timeout;
     let wasmObjectURL;
     signal?.addEventListener("abort", abort, { once: true });
     try {
-      checkAbort();
-      onProgress?.(0, `正在加载${label}…`);
       checkAbort();
       let wasmParts = await Promise.all([0, 1].map(async (index) => {
         const response = await fetch(new URL(`ffmpeg-core.wasm.part${index}`, base), { signal });

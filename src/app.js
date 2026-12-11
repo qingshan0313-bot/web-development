@@ -1,3 +1,5 @@
+import { accountPresetControlIds, normalizeAccountPreset } from "./account-preset-model.js";
+import { setupAccountPresetUI } from "./account-preset-ui.js";
 import { copyUndoState, createUndoHistory } from "./undo-history.js";
 import { download, zipFiles, loadImage, canvasBlob } from "./media.js";
 import {
@@ -7,6 +9,7 @@ import {
   exportVideo,
 } from "./video.js";
 import { setupChatEditor } from "./chat-ui.js";
+import { setupChoiceEditor } from "./choice-ui.js";
 import { setupMixEditor } from "./mix-ui.js";
 import { setupSmartEditor } from "./smart-ui.js";
 import {
@@ -17,6 +20,7 @@ import {
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const chatStartupTemplate = $(".reference-chat-loading")?.cloneNode(true);
 const escapeHTML = (value) =>
   String(value).replace(
     /[&<>"']/g,
@@ -124,6 +128,15 @@ const tools = [
     format: "MP4 / MOV / WebM · 竖屏动画",
   },
   {
+    id: "chat-simulator",
+    name: "应用模拟对话",
+    category: "video",
+    description: "聊天、主页双列流、会话列表、角色创建与通话模拟",
+    meta: "多轨编辑 · 竖屏素材",
+    subtitle: "在一个项目内切换五个制作模块，共用素材、手机预览与导出。",
+    format: "视频 · PNG · 项目文件",
+  },
+  {
     id: "timer",
     name: "数字计时器",
     category: "video",
@@ -137,9 +150,9 @@ const tools = [
     name: "选项动画",
     category: "video",
     description: "一个问题，让观众参与进来",
-    meta: "互动素材 · MP4 / MOV / WebM",
-    subtitle: "设置问题与选项，按时揭晓答案，导出完整动画。",
-    format: "720 × 1280 · MP4 / MOV / WebM",
+    meta: "互动素材 · 视频 / PNG 序列",
+    subtitle: "制作带问题的选项动画，或导出透明素材叠加到视频。",
+    format: "MP4 / MOV / WebM / PNG",
   },
   {
     id: "polaroid",
@@ -404,13 +417,36 @@ function syncUndoButton() {
 const settingsControls =
   "#settings input[id]:not([type=file]):not([type=password]), #settings textarea[id], #settings select[id]";
 
-function registerUndo({ capture = () => null, restore = () => {}, controls }) {
+function registerUndo({ capture = () => null, restore = () => {}, controls, preset = {} }) {
   const fields = controls ? $$(controls) : [];
   const readFields = () => fields.map((field) =>
     field.type === "checkbox" ? field.checked : field.value,
   );
   let previousFields = readFields();
+  const tool = currentTool;
+  const controlIds = accountPresetControlIds(tool);
+  const presetFields = fields.filter(({ id }) => controlIds.includes(id));
   undoEditor = {
+    capturePreset: () => normalizeAccountPreset(tool, {
+      controls: Object.fromEntries(presetFields.map((field) => [
+        field.id, field.type === "checkbox" ? field.checked : field.value,
+      ])),
+      ...preset.capture?.(),
+    }),
+    applyPreset(state) {
+      const normalized = normalizeAccountPreset(tool, state);
+      const model = preset.apply ? null : copyUndoState(capture());
+      recordEdit(() => {
+        for (const field of presetFields) {
+          if (!Object.hasOwn(normalized.controls || {}, field.id)) continue;
+          const value = normalized.controls[field.id];
+          if (field.type === "checkbox") field.checked = value;
+          else field.value = value;
+        }
+        if (preset.apply) preset.apply(normalized);
+        else restore(model);
+      });
+    },
     capture: () => ({ model: copyUndoState(capture()), fields: readFields() }),
     before: () => ({ model: copyUndoState(capture()), fields: previousFields }),
     refreshFields: () => { previousFields = readFields(); },
@@ -480,6 +516,10 @@ function closeWorkspace() {
   currentTool = null;
   $("#workspace").hidden = true;
   $("#home").hidden = false;
+  const breadcrumbTitle = $("#breadcrumb-current");
+  breadcrumbTitle.removeAttribute("role");
+  breadcrumbTitle.removeAttribute("aria-level");
+  breadcrumbTitle.removeAttribute("tabindex");
   $("#processing-label").textContent = "浏览器处理";
   renderTools();
 }
@@ -521,7 +561,7 @@ function previewTime(seconds) {
 }
 
 /** One playback clock drives the canvas, transport, and draggable playhead. */
-function createAnimationTimeline({ duration, draw, segments }) {
+function createAnimationTimeline({ duration, draw, segments, loop = () => false, onPlay, onPause }) {
   const panel = document.createElement("section");
   panel.className = "preview-timeline";
   panel.setAttribute("aria-label", "动画时间线");
@@ -568,6 +608,7 @@ function createAnimationTimeline({ duration, draw, segments }) {
   function pause() {
     cancelAnimationFrame(frame);
     frame = 0;
+    if (playing) onPause?.();
     playing = false;
     updateButton();
   }
@@ -578,13 +619,16 @@ function createAnimationTimeline({ duration, draw, segments }) {
     playing = true;
     updateButton();
     previousFrame = performance.now();
+    onPlay?.(current);
     render();
     function tick(now) {
       current += (now - previousFrame) / 1000;
       previousFrame = now;
       render();
-      if (current >= duration()) pause();
-      else frame = requestAnimationFrame(tick);
+      if (current >= duration()) {
+        pause();
+        if (loop()) play();
+      } else frame = requestAnimationFrame(tick);
     }
     frame = requestAnimationFrame(tick);
   }
@@ -649,15 +693,16 @@ function createAnimationTimeline({ duration, draw, segments }) {
   return { pause, refresh, render, play, seek, getCurrentTime: () => current };
 }
 
-function mountTool(id, settings, preview) {
+function mountTool(id, settings, preview, sidebar = "") {
   $("#workspace").classList.toggle("chat-workspace", id === "chat");
+  $("#workspace").classList.toggle("choice-workspace", id === "choices");
   $("#workspace").classList.toggle("mix-workspace", id === "mix");
   $("#workspace").classList.toggle("smart-workspace", id === "smart");
   $("#processing-label").textContent =
     id === "smart" ? "可选 AI 分析" : "浏览器处理";
   const tool = tools.find((t) => t.id === id);
   $("#workspace").innerHTML =
-    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><span class="workspace-badge">${tool.format}</span></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section></div>`;
+    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${id === "choices" ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
   $("#breadcrumb-current").textContent = tool.name;
   $$(".upload-box").forEach((box) => {
     const fileInput = $("input", box);
@@ -1318,6 +1363,7 @@ function setupRename() {
   registerUndo({
     controls: settingsControls,
     capture: () => ({ files, names }),
+    preset: { apply: () => renameAll() },
     restore(state) {
       ({ files, names } = state);
       render();
@@ -1499,7 +1545,15 @@ function setupSubtitles() {
   generate();
   registerUndo({
     controls: settingsControls,
-    capture: () => (rows),
+    capture: () => rows,
+    preset: {
+      capture: () => ({ rows }),
+      apply(state) {
+        importRevision++;
+        rows = state.rows;
+        render();
+      },
+    },
     restore(state) {
       importRevision++;
       rows = state;
@@ -1705,328 +1759,111 @@ function setupSmart() {
   setupSmartEditor(editorApi());
 }
 
-function setupAnimation(id) {
-  let settings = "";
-  if (id === "timer")
-    settings =
-      field(
-        "倒计时秒数",
-        input("timer-seconds", 10, "number", 'min="1" max="60"'),
-        "1 – 60 秒",
-      ) +
-      field(
-        "标题",
-        input("timer-title", "好事，即将发生。", "text", 'maxlength="24"'),
-      ) +
-      field(
-        "结束文字",
-        input("timer-end", "现在，开始吧。", "text", 'maxlength="24"'),
-      ) +
-      field(
-        "画幅",
-        select(
-          "timer-ratio",
-          [
-            ["landscape", "横屏 · 1280 × 720"],
-            ["portrait", "竖屏 · 720 × 1280"],
-          ],
-          "landscape",
-        ),
-      ) +
-      `<div class="field-row">${field("背景色", input("timer-bg", "#214b97", "color"))}${field("文字色", input("timer-color", "#eef5ff", "color"))}</div>`;
-  if (id === "choices")
-    settings =
-      field(
-        "问题",
-        input("question", "今天，想去哪里？", "text", 'maxlength="60"'),
-      ) +
-      field(
-        "选项",
-        '<textarea id="choice-options" rows="4" aria-describedby="choice-feedback">去山野，听风\n去海边，放空\n留在家，看一场电影</textarea>',
-        "每行一项，最多 4 项、共 160 字",
-      ) +
-      '<p id="choice-feedback" class="setting-hint" role="status" aria-live="polite"></p>' +
-      field(
-        "揭晓选项",
-        select(
-          "choice-answer",
-          [
-            [0, "A · 第 1 项"],
-            [1, "B · 第 2 项"],
-            [2, "C · 第 3 项"],
-            [3, "D · 第 4 项"],
-          ],
-          1,
-        ),
-      ) +
-      field(
-        "揭晓时间",
-        select(
-          "choice-delay",
-          [
-            [1, "1 秒后"],
-            [2, "2 秒后"],
-            [3, "3 秒后"],
-          ],
-          2,
-        ),
-      );
+function setupTimer() {
+  const settings =
+    field(
+      "倒计时秒数",
+      input("timer-seconds", 10, "number", 'min="1" max="60"'),
+      "1 – 60 秒",
+    ) +
+    field(
+      "标题",
+      input("timer-title", "好事，即将发生。", "text", 'maxlength="24"'),
+    ) +
+    field(
+      "结束文字",
+      input("timer-end", "现在，开始吧。", "text", 'maxlength="24"'),
+    ) +
+    field(
+      "画幅",
+      select(
+        "timer-ratio",
+        [
+          ["landscape", "横屏 · 1280 × 720"],
+          ["portrait", "竖屏 · 720 × 1280"],
+        ],
+        "landscape",
+      ),
+    ) +
+    `<div class="field-row">${field("背景色", input("timer-bg", "#214b97", "color"))}${field("文字色", input("timer-color", "#eef5ff", "color"))}</div>`;
   mountTool(
-    id,
+    "timer",
     settings +
       field("输出格式", select("animation-format", VIDEO_FORMATS, "mp4")) +
       `<label id="animation-alpha-control" class="alpha-option" hidden><input id="animation-alpha" type="checkbox" checked>透明背景（MOV · Alpha）<small>导出 ProRes 4444，方便叠加在剪辑画面上。</small></label>` +
       `<hr class="setting-divider"><p class="setting-hint">在画面下方播放、暂停或拖动时间线。确认效果后，导出无声 MP4、MOV 或 WebM 动画。</p>` +
       exportButton("导出动画"),
-    canvasPreview(
-      id === "timer" ? 1280 : 720,
-      id === "timer" ? 720 : 1280,
-      "",
-      id !== "timer",
-    ),
+    canvasPreview(1280, 720),
   );
   const { canvas, ctx } = previewContext();
-  const choiceLines = () =>
-    $("#choice-options")
-      .value.replace(/\r\n?/g, "\n")
-      .split("\n")
-      .filter((line) => line.trim().length > 0);
-  const choiceState = () => {
-    const options = choiceLines();
-    const count = Array.from(
-      $("#choice-options").value.replace(/[\r\n]/g, ""),
-    ).length;
-    const errors = [];
-    if (!options.length) errors.push("请至少填写 1 个选项");
-    if (options.length > 4)
-      errors.push(`当前有 ${options.length} 项，最多支持 4 项`);
-    if (count > 160) errors.push(`当前共 ${count} 字，最多支持 160 字`);
-    return {
-      options,
-      count,
-      error: errors.length ? `${errors.join("；")}。` : "",
-    };
-  };
-  const validateChoices = () => {
-    if (id !== "choices") return;
-    const state = choiceState();
-    const feedback = $("#choice-feedback");
-    feedback.textContent =
-      state.error ||
-      `共 ${state.options.length} 项 · ${state.count} / 160 字（不含换行）`;
-    feedback.style.color = state.error ? "#ad493e" : "";
-    $("#choice-options").setCustomValidity(state.error);
-    $("#choice-options").setAttribute(
-      "aria-invalid",
-      String(Boolean(state.error)),
-    );
-    $("#export").disabled = Boolean(state.error);
-    return state;
-  };
-  validateChoices();
-  const duration = () =>
-    id === "timer"
-      ? Math.floor(number("#timer-seconds", 1, 60, 10)) + 1
-      : Number($("#choice-delay").value) + 2;
+  const duration = () => Math.floor(number("#timer-seconds", 1, 60, 10)) + 1;
   function draw(time = 0) {
     const mov = $("#animation-format").value === "mov";
     const transparent = mov && $("#animation-alpha").checked;
     $("#animation-alpha-control").hidden = !mov;
     $(".preview-surface").classList.toggle("is-transparent", transparent);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (id === "timer") {
-      const portrait = $("#timer-ratio").value === "portrait";
-      const w = portrait ? 720 : 1280,
-        h = portrait ? 1280 : 720;
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
-      }
-      const seconds = Math.floor(number("#timer-seconds", 1, 60, 10));
-      const remaining = Math.max(
-        0,
-        seconds - Math.floor(Number.isFinite(time) ? time : 0),
-      );
-      if (!transparent) {
-        ctx.fillStyle = $("#timer-bg").value;
-        ctx.fillRect(0, 0, w, h);
-      }
-      ctx.textAlign = "center";
-      ctx.fillStyle = $("#timer-color").value;
-      ctx.globalAlpha = 0.5;
-      ctx.font = font(15);
-      ctx.fillText("MAKE EVERY SECOND COUNT", w / 2, h * 0.26);
-      ctx.globalAlpha = 1;
-      ctx.font = font(portrait ? 107 : 150, 300);
-      ctx.fillText(
-        `${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`,
-        w / 2,
-        h * 0.54,
-      );
-      ctx.globalAlpha = 0.8;
-      ctx.font = font(27);
-      ctx.fillText(
-        remaining === 0 ? $("#timer-end").value : $("#timer-title").value,
-        w / 2,
-        h * 0.66,
-      );
-      ctx.globalAlpha = 0.18;
-      rounded(ctx, w * 0.3, h * 0.75, w * 0.4, 3, 2, $("#timer-color").value);
-      ctx.globalAlpha = 0.85;
-      rounded(
-        ctx,
-        w * 0.3,
-        h * 0.75,
-        w * 0.4 * (remaining / seconds),
-        3,
-        2,
-        $("#timer-color").value,
-      );
-      ctx.globalAlpha = 1;
-    } else {
-      if (!transparent) {
-        ctx.fillStyle = "#e5ecf5";
-        ctx.fillRect(0, 0, 720, 1280);
-      }
-      ctx.textBaseline = "alphabetic";
-      ctx.fillStyle = "#6e86a8";
-      ctx.font = font(17);
-      ctx.textAlign = "center";
-      ctx.fillText("A MOMENT TO CHOOSE", 360, 150);
-      const state = choiceState();
-      if (state.error) {
-        ctx.fillStyle = "#253955";
-        ctx.font = font(32, 500);
-        ctx.fillText("请调整选项内容", 360, 490);
-        ctx.fillStyle = "#8d574f";
-        ctx.font = font(25);
-        wrapText(ctx, state.error, 540).forEach((line, index) =>
-          ctx.fillText(line, 360, 560 + index * 39),
-        );
-        ctx.fillStyle = "#748bac";
-        ctx.font = font(21);
-        ctx.fillText("已保留完整输入，未删除内容。", 360, 770);
-        $("#preview-info").textContent = "请修改选项后预览或导出";
-        return;
-      }
-      ctx.fillStyle = "#253955";
-      let questionSize = 40;
-      ctx.font = font(questionSize, 500);
-      while (
-        wrapText(ctx, $("#question").value, 560).length > 3 &&
-        questionSize > 20
-      ) {
-        questionSize -= 1;
-        ctx.font = font(questionSize, 500);
-      }
-      const questionLines = wrapText(ctx, $("#question").value, 560);
-      const questionLineHeight = Math.round(questionSize * 1.45);
-      questionLines.forEach((line, index) =>
-        ctx.fillText(line, 360, 260 + index * questionLineHeight),
-      );
-      const questionBottom =
-        260 +
-        (questionLines.length - 1) * questionLineHeight +
-        questionSize * 0.3;
-      const cardsTop = Math.max(410, questionBottom + 64);
-      const availableHeight = 1044 - cardsTop;
-      const gap = 22;
-      let optionSize = 28;
-      let optionLineHeight;
-      let cards;
-      let cardsHeight;
-      do {
-        ctx.font = font(optionSize);
-        optionLineHeight = Math.round(optionSize * 1.4);
-        cards = state.options.map((text) => {
-          const lines = wrapText(ctx, text, 450);
-          return {
-            lines,
-            height: Math.max(98, lines.length * optionLineHeight + 40),
-          };
-        });
-        cardsHeight =
-          cards.reduce((sum, card) => sum + card.height, 0) +
-          gap * (cards.length - 1);
-        if (cardsHeight <= availableHeight || optionSize <= 18) break;
-        optionSize--;
-      } while (true);
-      const chosen = Math.min(
-        Number($("#choice-answer").value),
-        state.options.length - 1,
-      );
-      const reveal = time >= Number($("#choice-delay").value);
-      let cardY =
-        cardsTop +
-        Math.min(60, Math.max(0, (availableHeight - cardsHeight) / 4));
-      cards.forEach((card, i) => {
-        const active = reveal && i === chosen;
-        rounded(
-          ctx,
-          65,
-          cardY,
-          590,
-          card.height,
-          16,
-          active ? "#285cda" : "#fff",
-        );
-        ctx.fillStyle = active ? "#bdc7d5" : "#8fa0b7";
-        ctx.font = font(24, 500);
-        ctx.textAlign = "left";
-        ctx.fillText(
-          String.fromCharCode(65 + i),
-          94,
-          cardY + card.height / 2 + 8,
-        );
-        ctx.fillStyle = active ? "#ffffff" : "#52698a";
-        ctx.font = font(optionSize);
-        const firstLineY =
-          cardY +
-          (card.height - (card.lines.length - 1) * optionLineHeight) / 2 +
-          optionSize * 0.35;
-        card.lines.forEach((line, lineIndex) =>
-          ctx.fillText(line, 146, firstLineY + lineIndex * optionLineHeight),
-        );
-        cardY += card.height + gap;
-      });
-      ctx.textAlign = "center";
-      ctx.font = font(18);
-      ctx.fillStyle = "#748bac";
-      ctx.fillText(
-        reveal ? "跟随你的心意。" : "给自己一点思考的时间。",
-        360,
-        1100,
-      );
+    const portrait = $("#timer-ratio").value === "portrait";
+    const w = portrait ? 720 : 1280,
+      h = portrait ? 1280 : 720;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
     }
+    const seconds = Math.floor(number("#timer-seconds", 1, 60, 10));
+    const remaining = Math.max(
+      0,
+      seconds - Math.floor(Number.isFinite(time) ? time : 0),
+    );
+    if (!transparent) {
+      ctx.fillStyle = $("#timer-bg").value;
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.textAlign = "center";
+    ctx.fillStyle = $("#timer-color").value;
+    ctx.globalAlpha = 0.5;
+    ctx.font = font(15);
+    ctx.fillText("MAKE EVERY SECOND COUNT", w / 2, h * 0.26);
+    ctx.globalAlpha = 1;
+    ctx.font = font(portrait ? 107 : 150, 300);
+    ctx.fillText(
+      `${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`,
+      w / 2,
+      h * 0.54,
+    );
+    ctx.globalAlpha = 0.8;
+    ctx.font = font(27);
+    ctx.fillText(
+      remaining === 0 ? $("#timer-end").value : $("#timer-title").value,
+      w / 2,
+      h * 0.66,
+    );
+    ctx.globalAlpha = 0.18;
+    rounded(ctx, w * 0.3, h * 0.75, w * 0.4, 3, 2, $("#timer-color").value);
+    ctx.globalAlpha = 0.85;
+    rounded(
+      ctx,
+      w * 0.3,
+      h * 0.75,
+      w * 0.4 * (remaining / seconds),
+      3,
+      2,
+      $("#timer-color").value,
+    );
+    ctx.globalAlpha = 1;
     $("#preview-info").textContent =
       `${canvas.width} × ${canvas.height} · ${duration().toFixed(1)} 秒`;
   }
   const timeline = createAnimationTimeline({
     duration,
     draw,
-    segments: () => {
-      if (id === "timer")
-        return [
-          { label: "倒计时", length: duration() - 1 },
-          { label: "结束", length: 1 },
-        ];
-      if (id === "choices")
-        return [
-          { label: "等待选择", length: Number($("#choice-delay").value) },
-          { label: "揭晓答案", length: 2 },
-        ];
-      return [];
-    },
+    segments: () => [
+      { label: "倒计时", length: duration() - 1 },
+      { label: "结束", length: 1 },
+    ],
   });
-  on($("#settings"), "input", () => {
-    validateChoices();
-    timeline.refresh();
-  });
+  on($("#settings"), "input", timeline.refresh);
   on($("#export"), "click", () => {
-    if (id === "choices" && validateChoices().error) {
-      toast(choiceState().error);
-      return;
-    }
     timeline.pause();
     const format = $("#animation-format").value;
     const exportDuration = duration();
@@ -2048,7 +1885,7 @@ function setupAnimation(id) {
         if (signal.aborted) throw new DOMException("已取消", "AbortError");
         download(
           blob,
-          videoFilename(`Frame_${tools.find((t) => t.id === id).name}`, format),
+          videoFilename("Frame_数字计时器", format),
         );
       } finally {
         timeline.render();
@@ -2058,7 +1895,6 @@ function setupAnimation(id) {
   registerUndo({
     controls: settingsControls,
     restore(state) {
-      validateChoices();
       timeline.refresh();
     },
   });
@@ -2251,6 +2087,14 @@ function setupPalette() {
   registerUndo({
     controls: settingsControls,
     capture: () => ({ image, colors }),
+    preset: {
+      capture: () => ({ colors }),
+      apply(state) {
+        colors = state.colors;
+        showColors();
+        setColor($("#picked-color").value);
+      },
+    },
     restore(state) {
       revision++;
       ({ image, colors } = state);
@@ -2258,6 +2102,77 @@ function setupPalette() {
       showColors();
       setColor($("#picked-color").value);
     },
+  });
+}
+
+function setupChatSimulator() {
+  const workspace = $("#workspace");
+  workspace.classList.remove("chat-workspace", "choice-workspace", "smart-workspace", "mix-workspace");
+  workspace.classList.add("reference-chat-workspace");
+  const shell = document.createElement("div");
+  shell.className = "reference-chat-mount";
+  const loading = chatStartupTemplate.cloneNode(true);
+  const status = $("[role=status]", loading);
+  const retry = $("[data-retry-chat-load]", loading);
+  shell.append(loading);
+  workspace.replaceChildren(shell);
+  $("#breadcrumb-current").textContent = "应用模拟对话";
+  $("#processing-label").textContent = "浏览器处理";
+  const signal = toolController.signal;
+  let frame, layoutObserver, deadline, slowNotice;
+  const clearClocks = () => {
+    clearTimeout(deadline);
+    clearTimeout(slowNotice);
+  };
+  function start() {
+    clearClocks();
+    layoutObserver?.disconnect();
+    frame?.remove();
+    frame = document.createElement("iframe");
+    frame.className = "reference-chat-frame";
+    frame.title = "应用模拟对话";
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox");
+    frame.setAttribute("aria-busy", "true");
+    frame.inert = true;
+    loading.hidden = false;
+    retry.hidden = true;
+    status.textContent = "正在打开 应用模拟对话…";
+    frame.src = "./polybuzz-chat/index.html?frame";
+    shell.prepend(frame);
+    slowNotice = setTimeout(() => {
+      status.textContent = "加载比平时慢，正在等待编辑器…";
+    }, 4500);
+    deadline = setTimeout(() => {
+      status.textContent = "没能打开 应用模拟对话，请重试。";
+      retry.hidden = false;
+    }, 12000);
+  }
+  window.addEventListener("message", (event) => {
+    if (event.origin !== location.origin || event.source !== frame?.contentWindow ||
+        event.data?.type !== "frame:chat-editor-ready" || loading.hidden) return;
+    clearClocks();
+    const doc = frame.contentDocument;
+    // On phones, let Frame own the scroll instead of trapping it in a nested page.
+    const fit = () => {
+      const height = frame.clientWidth <= 680 ? doc.body.scrollHeight + 2 + "px" : "";
+      if (height !== frame.style.height) frame.style.height = height;
+    };
+    layoutObserver = new ResizeObserver(fit);
+    for (const panel of doc.querySelectorAll("body > header, body > main")) {
+      layoutObserver.observe(panel);
+    }
+    frame.inert = false;
+    frame.removeAttribute("aria-busy");
+    loading.hidden = true;
+    fit();
+  }, { signal });
+  retry.addEventListener("click", start, { signal });
+  start();
+  cleanups.push(() => {
+    clearClocks();
+    layoutObserver?.disconnect();
+    shell.remove();
+    workspace.classList.remove("reference-chat-workspace");
   });
 }
 
@@ -2284,16 +2199,46 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
     bubbles: setupBubbles,
     palette: setupPalette,
     chat: setupChatAnimation,
-    timer: () => setupAnimation("timer"),
-    choices: () => setupAnimation("choices"),
+    "chat-simulator": setupChatSimulator,
+    timer: setupTimer,
+    choices: () => setupChoiceEditor(editorApi()),
   })[id]();
   const state = undoState || toolStates.get(id);
   toolStates.delete(id);
-  if (state) undoEditor.restore(state);
+  if (state && undoEditor) undoEditor.restore(state);
+  const presetEditor = undoEditor;
+  if (presetEditor) setupAccountPresetUI({
+    button: $("[data-account-preset-open]", $("#workspace")),
+    tool: id,
+    title: tool.name,
+    signal: toolController.signal,
+    capture: presetEditor.capturePreset,
+    apply: (settings) => presetEditor.applyPreset(settings),
+    toast,
+    cleanup: (cleanup) => cleanups.push(cleanup),
+  });
   syncUndoButton();
   renderNavigation();
   window.scrollTo({ top: 0, behavior: "instant" });
-  const heading = $(".workspace-heading h1");
+  const workspace = $("#workspace");
+  const oldHeading = $(".workspace-heading", workspace);
+  const actions = $(".workspace-heading-actions", workspace);
+  const settingsHeading = $(".settings-panel > .panel-heading", workspace);
+  if (actions && settingsHeading) {
+    $(".workspace-badge", actions)?.remove();
+    const namingHelp = $("#smart-help-button", workspace);
+    if (namingHelp) actions.prepend(namingHelp);
+    if (actions.children.length) {
+      actions.classList.add("workspace-tool-actions");
+      settingsHeading.classList.add("panel-heading-with-actions");
+      settingsHeading.append(actions);
+    }
+  }
+  oldHeading?.remove();
+  $(".back-button", workspace)?.remove();
+  const heading = $("#breadcrumb-current");
+  heading.setAttribute("role", "heading");
+  heading.setAttribute("aria-level", "1");
   heading.tabIndex = -1;
   heading.focus({ preventScroll: true });
   document.title = `${tools.find((t) => t.id === id).name} — Frame`;
@@ -2437,8 +2382,6 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape" && operationController) operationController.abort();
 });
-hydrateIcons();
-renderTools();
 function followToolLink() {
   if (operationController) {
     history.replaceState(
@@ -2457,4 +2400,154 @@ function followToolLink() {
   }
 }
 window.addEventListener("hashchange", followToolLink);
+
+// 登录提示不限制本地工具；访客状态仅控制弹窗，不授予账号权限。
+(async function initGlobalAuthGate() {
+  const dialog = $("#auth-gate-dialog");
+  const status = $("#auth-gate-status");
+  const googleBtnBox = $("#auth-google-btn-container");
+  const profileBox = $("#global-user-profile");
+  const avatar = $("#global-user-avatar");
+  const userName = $("#global-user-name");
+  const logoutBtn = $("#global-logout-btn");
+  const loginBtn = $("#global-login-btn");
+  const guestBtn = $("#auth-guest-btn");
+  const guestKey = "frame:guest-mode";
+
+  if (!dialog) return;
+
+  function hasChosenGuest() {
+    try {
+      return sessionStorage.getItem(guestKey) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function continueAsGuest() {
+    try {
+      sessionStorage.setItem(guestKey, "1");
+    } catch {
+      // The current page can still be used when storage is unavailable.
+    }
+    dialog.close();
+    loginBtn?.focus();
+  }
+
+  function updateProfileUI(user) {
+    if (user && (user.name || user.email || user.id)) {
+      if (profileBox) profileBox.hidden = false;
+      if (loginBtn) loginBtn.hidden = true;
+      try { sessionStorage.removeItem(guestKey); } catch {}
+      if (userName) userName.textContent = user.name || user.email || "已登录";
+      if (user.picture && avatar) {
+        avatar.src = user.picture;
+        avatar.hidden = false;
+      } else if (avatar) {
+        avatar.hidden = true;
+      }
+      if (dialog.open) dialog.close();
+    } else {
+      if (profileBox) profileBox.hidden = true;
+      if (loginBtn) loginBtn.hidden = false;
+      if (!hasChosenGuest() && !dialog.open) dialog.showModal();
+    }
+  }
+
+  guestBtn?.addEventListener("click", continueAsGuest);
+  loginBtn?.addEventListener("click", () => {
+    if (!dialog.open) dialog.showModal();
+  });
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    continueAsGuest();
+  });
+
+  if (logoutBtn) {
+    logoutBtn.addEventListener("click", async () => {
+      try {
+        await fetch("/api/auth/logout", { method: "POST" });
+      } catch {}
+      location.reload();
+    });
+  }
+
+  try {
+    const res = await fetch("/api/auth/config");
+    if (!res.ok) throw new Error("无法连接认证服务");
+    const data = await res.json();
+    if (data.user) {
+      updateProfileUI(data.user);
+      return;
+    }
+
+    // 未登录时显示登录选择，访客刷新同一个标签页不重复弹出。
+    updateProfileUI(null);
+
+    const clientId = data.googleClientId;
+    if (clientId) {
+      let verifying = false;
+      const script = document.createElement("script");
+      script.src = "https://accounts.google.com/gsi/client";
+      script.async = true;
+      script.defer = true;
+      script.onload = () => {
+        if (!window.google?.accounts?.id) return;
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: async (resp) => {
+            if (!resp?.credential || verifying) return;
+            verifying = true;
+            status.textContent = "正在验证登录…";
+            try {
+              const authRes = await fetch("/api/auth/google", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ credential: resp.credential }),
+              });
+              const authData = await authRes.json();
+              if (!authRes.ok || !authData.user) throw new Error(authData.error || "登录失败");
+              buttonResizeObserver.disconnect();
+              updateProfileUI(authData.user);
+              window.dispatchEvent(new CustomEvent("frame:google-sign-in", {
+                detail: { googleClientId: clientId, user: authData.user },
+              }));
+            } catch (err) {
+              status.textContent = err.message || "登录失败，请重试";
+              verifying = false;
+            }
+          },
+        });
+        let renderedWidth = 0;
+        const buttonResizeObserver = new ResizeObserver(() => {
+          const width = googleBtnBox.clientWidth;
+          if (!width || width === renderedWidth) return;
+          renderedWidth = width;
+          googleBtnBox.replaceChildren();
+          window.google.accounts.id.renderButton(googleBtnBox, {
+            theme: "outline",
+            size: "large",
+            text: "signin_with",
+            shape: "rectangular",
+            width,
+            locale: "zh-CN",
+          });
+        });
+        buttonResizeObserver.observe(googleBtnBox);
+      };
+      document.head.appendChild(script);
+    } else {
+      googleBtnBox.innerHTML = '<span style="font-size:12px;color:#94a3b8;">Google 登录未配置</span>';
+    }
+  } catch (err) {
+    // Keep the workspace accessible if authentication is offline.
+    if (loginBtn) loginBtn.hidden = false;
+    if (status) status.textContent = "暂时无法连接登录服务，你仍可使用本地工具。";
+    console.warn("Auth config check error:", err);
+  }
+})();
+hydrateIcons();
+renderTools();
 followToolLink();
+delete document.documentElement.dataset.chatBoot;
+

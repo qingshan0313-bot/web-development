@@ -647,7 +647,7 @@ export function renderChat(ctx, config = {}, frame = {}, assets = {}) {
   } else {
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
-    if (assets.backgroundImage) drawCover(ctx, assets.backgroundImage, chat);
+    if (assets.backgroundImage && frame.backgroundVisible !== false) drawCover(ctx, assets.backgroundImage, chat);
   }
   if (showHeader) {
     ctx.fillStyle = theme.panel;

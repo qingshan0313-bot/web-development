@@ -64,6 +64,18 @@ const number = (value, fallback, min, max) => {
     Math.max(min, Number.isFinite(parsed) ? parsed : fallback),
   );
 };
+export const CHAT_MAX_EDIT_SECONDS = 7200;
+const optionalTime = (value, min = 0) =>
+  value === null || value === "" || value === undefined ||
+  !["string", "number"].includes(typeof value) || !Number.isFinite(Number(value))
+    ? undefined
+    : number(value, min, min, CHAT_MAX_EDIT_SECONDS);
+
+const timingFields = (value, fields) => Object.fromEntries(
+  fields.map(([key, min]) => [key, optionalTime(value?.[key], min)])
+    .filter(([, value]) => value !== undefined),
+);
+
 const boolean = (value, fallback) =>
   typeof value === "boolean" ? value : fallback;
 const color = (value, fallback) => {
@@ -115,6 +127,7 @@ export function normalizeChatProject(input = CHAT_DEFAULTS) {
       side: choices(message.side, ["left", "right"], "left"),
       text,
       hold: number(message.hold, 1.2, 0.2, 10),
+      ...timingFields(message, [["timelineStart", 0], ["timelineTyping", 0.1], ["timelineHide", 0]]),
     };
   });
   const fileName =
@@ -150,6 +163,7 @@ export function normalizeChatProject(input = CHAT_DEFAULTS) {
   );
   return {
     version: 1,
+    ...timingFields(input, [["timelineBackgroundStart", 0], ["timelineBackgroundEnd", 0]]),
     title: boundedText(input.title, CHAT_DEFAULTS.title, 80, "对话标题"),
     messages,
     typingSpeed: number(input.typingSpeed, CHAT_DEFAULTS.typingSpeed, 1, 30),
@@ -216,17 +230,23 @@ export function buildChatSchedule(input = CHAT_DEFAULTS) {
   ];
   const messages = [];
   let cursor = config.startHold;
+  let previousTypingEnd = 0;
   for (const message of config.messages.filter(
     (item) => item.text.trim().length > 0,
   )) {
     const typingDuration =
       message.side === "right"
-        ? Math.max(0.2, Array.from(message.text).length / config.typingSpeed)
+        ? message.timelineTyping ?? Math.max(0.2, Array.from(message.text).length / config.typingSpeed)
         : 0;
-    const start = cursor;
+    const requestedStart = message.timelineStart ?? cursor;
+    const start = typingDuration ? Math.max(requestedStart, previousTypingEnd) : requestedStart;
     const typingEnd = start + typingDuration;
     const end = typingEnd + message.hold;
-    messages.push({ ...message, start, typingEnd, end });
+    if (typingDuration) previousTypingEnd = typingEnd;
+    const visibleEnd = message.timelineHide === undefined
+      ? Infinity
+      : Math.max(typingEnd + 0.1, message.timelineHide);
+    messages.push({ ...message, start, typingEnd, end, visibleEnd });
     segments.push({
       label: `消息 ${messages.length}`,
       length: end - start,
@@ -235,9 +255,19 @@ export function buildChatSchedule(input = CHAT_DEFAULTS) {
       kind: "message",
       messageId: message.id,
     });
-    cursor = end;
+    cursor = Math.max(cursor, end);
   }
-  const duration = Math.max(0.1, cursor + config.endHold);
+  messages.sort((a, b) => a.typingEnd - b.typingEnd);
+  const backgroundStart = config.timelineBackgroundStart ?? 0;
+  const backgroundStop = config.timelineBackgroundEnd === undefined
+    ? Infinity
+    : Math.max(backgroundStart + 0.1, config.timelineBackgroundEnd);
+  const duration = Math.max(
+    0.1, cursor + config.endHold,
+    ...messages.map(m => Number.isFinite(m.visibleEnd) ? m.visibleEnd : 0),
+    backgroundStart > 0 ? backgroundStart + 0.1 : 0,
+    Number.isFinite(backgroundStop) ? backgroundStop : 0,
+  );
   segments.push({
     label: "结束停留",
     length: duration - cursor,
@@ -245,7 +275,7 @@ export function buildChatSchedule(input = CHAT_DEFAULTS) {
     end: duration,
     kind: "end",
   });
-  return { duration, segments, messages, config };
+  return { duration, segments, messages, config, backgroundStart, backgroundStop };
 }
 
 /** Pure seeking: the same schedule/time always produces the same frame. */
@@ -259,15 +289,14 @@ export function getChatFrame(schedule, requestedTime = 0) {
   const retainLast =
     schedule.config.afterTyping === "hold" && last?.side === "right";
   const completed = schedule.messages.filter(
-    (message) => time >= message.typingEnd && !(retainLast && message === last),
+    (message) => time >= message.typingEnd && time < message.visibleEnd && !(retainLast && message === last),
   );
   const active =
-    schedule.messages.find(
-      (message) => time >= message.start && time < message.end,
-    ) || null;
+    schedule.messages.find(message => time >= message.start && time < message.typingEnd) ||
+    schedule.messages.findLast(message => time >= message.typingEnd && time < message.end) || null;
   const finished = time >= schedule.duration;
   let phase = time < schedule.config.startHold ? "start" : "end";
-  let inputText = retainLast && last && time >= last.typingEnd ? last.text : "";
+  let inputText = retainLast && last && time >= last.typingEnd && time < last.visibleEnd ? last.text : "";
   let activeCharacter = null;
   let typingProgress = phase === "end" && last ? 1 : 0;
   if (active) {
@@ -296,5 +325,6 @@ export function getChatFrame(schedule, requestedTime = 0) {
     activeCharacter,
     typingProgress,
     finished,
+    backgroundVisible: time >= (schedule.backgroundStart ?? 0) && time < (schedule.backgroundStop ?? Infinity),
   };
 }

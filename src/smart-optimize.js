@@ -50,14 +50,17 @@ export function optimizeSmartMedia(file, metadata, { signal, onProgress } = {}) 
 
       let bitrate = compress ? videoBudget : null;
       let attempt = 0;
+      const progressMilestones = [0, 75, 87.5, 93.75];
       const report = ({ progress }) => {
         if (!Number.isFinite(progress)) return;
         const value = Math.max(0, Math.min(1, progress));
-        onProgress?.((attempt + value) / 3, "FFmpeg 正在处理…");
+        const start = progressMilestones[attempt];
+        const end = progressMilestones[attempt + 1];
+        onProgress?.((start + (end - start) * value) / 100, "FFmpeg 正在处理…");
       };
       ffmpeg.on("progress", report);
       try {
-        for (attempt = 0; attempt < 3; attempt++) {
+        for (attempt = 0; attempt < progressMilestones.length - 1; attempt++) {
           checkAbort();
           const args = ["-y", "-i", source, "-map", "0:V:0"];
           if (video) {
@@ -76,10 +79,11 @@ export function optimizeSmartMedia(file, metadata, { signal, onProgress } = {}) 
               args.push("-frames:v", "1", "-c:v", "libwebp", "-quality", "82");
           }
           args.push("-threads", "1", output);
-          onProgress?.(attempt / 3, "FFmpeg 正在处理…");
+          report({ progress: 0 });
           const code = await ffmpeg.exec(args);
           checkAbort();
           if (code !== 0) throw new Error("FFmpeg 无法转换此素材。");
+          report({ progress: 1 });
 
           const data = await ffmpeg.readFile(output);
           checkAbort();

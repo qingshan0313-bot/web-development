@@ -58,7 +58,7 @@ git push origin main
 线上站点：https://qs-studio.spicyadage32.chatgpt.site/
 
 .openai/hosting.json 保存现有 Site 的项目标识，请保留；更新时复用该项目，不要创建重复站点。
-GitHub 用于源码同步，推送 GitHub 不会自动更新线上站点。当前通过 Sites 工作流另行同步源码、保存版本并部署。
+GitHub 的 main 分支是 Frame 的默认源码。先在 GitHub 对应的检出中修改并验证，提交并推送后，再把该 GitHub 提交同步到现有 Sites 项目，保存版本并部署。不要先在 Sites 上修改功能。推送 GitHub 不会自动更新 Sites。Cloud Run 和 Sites 必须以同一个已验证的 GitHub 提交 SHA 为发布源，使用各自的运行时配置。两边均上线且核对到同一提交后，才算发布完成；任一环境失败时，不要把单边更新标记为同步成功。
 不同开发账号能同步 GitHub 源码，但不等于都拥有 Sites 发布权限；发布需使用有权管理原站点的账号。
 
 ## 文件与凭据

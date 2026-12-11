@@ -1,4 +1,5 @@
 import { recordCanvas } from "./media.js";
+import { loadMediabunny } from "./media-libraries.js";
 import { exportCanvasProRes, exportVideoProRes } from "./prores-export.js";
 
 /** Shared format contract for all animation and video tools. */
@@ -26,14 +27,14 @@ function abortError() {
 function checkAbort(signal) {
   if (signal?.aborted) throw abortError();
 }
-function mediaLibrary() {
-  if (!globalThis.Mediabunny)
-    throw new Error("视频编码组件未加载，请保留完整工具目录并刷新页面。");
+async function mediaLibrary(format, signal) {
   if (typeof VideoEncoder === "undefined")
     throw new Error(
-      "当前浏览器不支持 H.264 导出，请使用新版 Chrome / Edge 打开本地页面或 HTTPS 网站，或选择 WebM。",
+      `当前浏览器不支持 ${format === "webm" ? "WebM" : "H.264"} 硬件或软件编码，请使用新版 Chrome / Edge 打开本地页面或 HTTPS 网站。`,
     );
-  return globalThis.Mediabunny;
+  const library = await loadMediabunny(signal);
+  checkAbort(signal);
+  return library;
 }
 function createOutput(library) {
   const container = new library.Mp4OutputFormat({ fastStart: "in-memory" });
@@ -66,7 +67,7 @@ async function requireH264(
     );
 }
 
-/** Deterministic fixed-frame H.264 rendering; WebM retains native real-time recording. */
+/** Fixed-frame H.264 and explicit VP8/VP9; legacy WebM callers use real-time recording. */
 export async function exportCanvasVideo(
   canvas,
   draw,
@@ -76,6 +77,9 @@ export async function exportCanvasVideo(
     fps = 30,
     videoBitsPerSecond = 6000000,
     audioBlob,
+    audioBuffer,
+    webmCodec,
+    alpha = false,
     onProgress,
     signal,
   } = {},
@@ -105,7 +109,7 @@ export async function exportCanvasVideo(
       signal,
       onProgress,
     });
-  if (format === "webm")
+  if (format === "webm" && !webmCodec)
     return recordCanvas(canvas, draw, {
       duration,
       fps,
@@ -119,22 +123,43 @@ export async function exportCanvasVideo(
     canvas.width % 2 ||
     canvas.height % 2
   )
-    throw new Error("H.264 视频的画布宽高必须是正偶数。");
-  const library = mediaLibrary();
-  onProgress?.(0, "正在准备 H.264 编码器");
-  await requireH264(
-    library,
-    { width: canvas.width, height: canvas.height, fps, videoBitsPerSecond },
-    signal,
-  );
-  const output = createOutput(library);
+    throw new Error("视频画布的宽高必须是正偶数。");
+  const webm = format === "webm";
+  const codec = webm ? webmCodec : "avc";
+  if (webm && !["vp8", "vp9"].includes(codec)) throw new Error("请选择 VP8 或 VP9 编码。");
+  onProgress?.(0, `正在准备 ${webm ? codec.toUpperCase() : "H.264"} 编码器`);
+  const library = await mediaLibrary(format, signal);
+  const quality = new library.Quality({ bitrate: videoBitsPerSecond });
+  if (webm) {
+    if (!(await library.canEncodeVideo(codec, {
+      width: canvas.width, height: canvas.height, frameRate: fps, quality,
+    }))) throw new Error(`当前浏览器无法编码所选尺寸的 ${codec.toUpperCase()} 视频。请切换编码或降低分辨率。`);
+  } else {
+    await requireH264(
+      library,
+      { width: canvas.width, height: canvas.height, fps, videoBitsPerSecond },
+      signal,
+    );
+  }
+  const output = webm
+    ? new library.Output({ format: new library.WebMOutputFormat(), target: new library.BufferTarget() })
+    : createOutput(library);
   const source = new library.CanvasSource(canvas, {
-    codec: "avc",
-    quality: new library.Quality({ bitrate: videoBitsPerSecond }),
-    alpha: "discard",
+    codec, quality,
+    alpha: webm && alpha ? "keep" : "discard",
     keyFrameInterval: 2,
   });
   output.addVideoTrack(source, { frameRate: fps });
+  let audio;
+  if (audioBuffer) {
+    const audioCodec = webm ? "opus" : "aac";
+    const bitrate = 96000;
+    if (!(await library.canEncodeAudio(audioCodec, {
+      numberOfChannels: audioBuffer.numberOfChannels, sampleRate: audioBuffer.sampleRate, bitrate,
+    }))) throw new Error(`当前浏览器不支持 ${audioCodec.toUpperCase()} 音效编码。可切换视频格式或关闭音效。`);
+    audio = new library.AudioBufferSource({ codec: audioCodec, bitrate });
+    output.addAudioTrack(audio);
+  }
   const cancel = () => {
     void output.cancel().catch(() => {});
   };
@@ -142,6 +167,10 @@ export async function exportCanvasVideo(
   try {
     checkAbort(signal);
     await output.start();
+    if (audio) {
+      await audio.add(audioBuffer);
+      audio.close();
+    }
     for (let index = 0; index < frameCount; index++) {
       checkAbort(signal);
       draw(index / fps);
@@ -187,7 +216,8 @@ export async function convertVideoBlob(
   checkAbort(signal);
   if (format === "webm") return blob;
   if (format === "mov") return exportVideoProRes(blob, { signal, onProgress });
-  const library = mediaLibrary();
+  onProgress?.(0, "正在准备视频编码");
+  const library = await mediaLibrary(format, signal);
   const input = new library.Input({
     source: new library.BlobSource(blob),
     formats: library.ALL_FORMATS,
@@ -199,7 +229,6 @@ export async function convertVideoBlob(
   };
   signal?.addEventListener("abort", cancel, { once: true });
   try {
-    onProgress?.(0, "正在准备视频编码");
     const video = await input.getPrimaryVideoTrack();
     if (!video) throw new Error("未找到视频画面，无法导出。");
     await requireH264(

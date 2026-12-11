@@ -701,3 +701,95 @@
     font-size: 8px;
   }
 }
+
+/* Dialogue timeline: HTML tracks, shared render clock. */
+.chat-workspace .timeline-ticks,
+.chat-workspace .timeline-segments { display: none; }
+.chat-multitrack {
+  margin-top: 18px;
+  min-width: 0;
+  border: 1px solid var(--line, #e2e4e9);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+}
+.chat-track-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 12px 14px;
+  color: #293444;
+  font-size: 12px;
+}
+.chat-track-toolbar strong { margin-right: 4px; font-size: 14px; }
+.chat-track-toolbar label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.chat-track-toolbar input[type="number"] { width: 55px; height: 30px; }
+.chat-track-toolbar input[type="range"] { width: 88px; }
+.chat-track-toolbar .button { min-height: 30px; }
+.chat-track-viewport { max-height: 390px; overflow: auto; border-block: 1px solid #e0e5ed; overscroll-behavior: contain; }
+.chat-track-grid { display: flex; min-width: max-content; background: #f4f6fa; }
+.chat-track-labels {
+  width: 80px;
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  flex: none;
+  background: #edf1f6;
+  border-right: 1px solid #d8e0eb;
+}
+.chat-track-labels span {
+  min-height: 28px;
+  display: flex;
+  align-items: flex-start;
+  padding: 6px 8px;
+  color: #47566d;
+  font-size: 12px;
+  border-bottom: 1px solid #e0e5ed;
+}
+.chat-track-stage { position: relative; flex: none; min-width: 220px; touch-action: pan-x pan-y; }
+.chat-track-ruler, .chat-track-lane {
+  position: relative;
+  height: 28px;
+  border-bottom: 1px solid #e0e5ed;
+  background-image: repeating-linear-gradient(to right, #dfe5ee 0 1px, transparent 1px var(--chat-tick-width));
+}
+.chat-track-ruler span { position: absolute; top: 6px; padding-left: 4px; color: #53647c; font-size: 10px; white-space: nowrap; }
+.chat-track-playhead, .chat-track-end { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+.chat-track-playhead { left: 0; width: 2px; z-index: 4; background: #2563eb; }
+.chat-track-playhead::before { content: ""; display: block; width: 8px; height: 8px; border-radius: 2px; background: #2563eb; }
+.chat-track-end { border-left: 1px dashed #657590; z-index: 1; }
+.chat-track-clip {
+  position: absolute;
+  top: 3px;
+  height: 22px;
+  z-index: 2;
+  border: 1px solid #94b3e9;
+  border-radius: 5px;
+  background: #dbeaff;
+  color: #1d3f77;
+  touch-action: none;
+}
+.chat-track-clip.right { background: #cadbff; }
+.chat-track-clip.typing { background: #e5dcff; color: #573794; border-color: #bca7eb; }
+.chat-track-clip.background { background: #d9ede8; color: #234e47; border-color: #9fcfc1; }
+.chat-track-clip.selected { outline: 2px solid #3665c8; z-index: 3; }
+.chat-track-clip-body, .chat-track-grip, .chat-track-add { border: 0; background: transparent; color: inherit; }
+.chat-track-clip-body {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding-inline: 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  white-space: nowrap;
+  font-size: 11px;
+  cursor: grab;
+}
+.chat-track-grip { position: absolute; top: 0; bottom: 0; z-index: 1; width: 8px; padding: 0; cursor: ew-resize; touch-action: none; }
+.chat-track-grip.start { left: 0; border-right: 1px solid currentColor; }
+.chat-track-grip.end { right: 0; border-left: 1px solid currentColor; }
+.chat-track-grip:focus-visible { opacity: 1; background: #fff; }
+.chat-track-add { padding: 3px 8px; font-size: 11px; color: #24579f; }
+.chat-track-help { padding: 9px 14px; font-size: 12px; color: #53647c; overflow-wrap: anywhere; }
+.chat-track-ruler { touch-action: pan-y; cursor: ew-resize; }

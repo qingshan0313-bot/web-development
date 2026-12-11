@@ -1,5 +1,8 @@
 import { readFile, writeFile, copyFile, mkdir, cp, unlink, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+import { promisify } from "node:util";
+import { brotliCompress, constants, gzip } from "node:zlib";
 
 const root = new URL("./", import.meta.url);
 const sitesBuild = process.argv.includes("--sites");
@@ -9,19 +12,27 @@ const browserFiles = [
   "index.html",
   "styles.css",
   "chat.css",
+  "choice.css",
   "mix.css",
   "smart.css",
   "icon.svg",
+  "chatgpt-icon.svg",
 ];
 const modules = [
   "undo-history",
   "media",
+  "media-libraries",
   "prores-export",
   "video-export",
   "video",
   "chat-model",
   "chat-renderer",
+  "chat-multitrack",
   "chat-ui",
+  "choice-model",
+  "choice-renderer",
+  "choice-audio",
+  "choice-ui",
   "mix-model",
   "video-join",
   "mix-preview",
@@ -31,6 +42,8 @@ const modules = [
   "smart-optimize",
   "smart-ai",
   "smart-ui",
+  "account-preset-model",
+  "account-preset-ui",
 ];
 const bindings = new Map();
 function connectImports(code) {
@@ -46,6 +59,29 @@ function connectImports(code) {
   );
 }
 await mkdir(browserOutput, { recursive: true });
+await cp(new URL("polybuzz-chat/", new URL("src/", root)), new URL("polybuzz-chat/", browserOutput), { recursive: true });
+// The editor still uses ordered classic scripts in development. Both deployment
+// targets receive the identical content-fingerprinted app shell.
+const chatOutput = new URL("polybuzz-chat/", browserOutput);
+const chatIndex = new URL("index.html", chatOutput);
+let chatHTML = await readFile(chatIndex, "utf8");
+const chatScriptTag = /<script defer src="([a-z0-9-]+\.js)(?:\?[^"]*)?"><\/script>/g;
+const chatScripts = [...chatHTML.matchAll(chatScriptTag)].map(match => match[1]);
+if (!chatScripts.length) throw new Error("Missing simulator entry scripts");
+const chatBundleName = "polybuzz-chat/studio.bundle.js";
+const chatBundle = [...await Promise.all(chatScripts.map(async file =>
+  "// " + file + "\n" + await readFile(new URL(file, chatOutput), "utf8")
+))].join("\n;\n");
+await writeFile(new URL(chatBundleName, browserOutput), chatBundle);
+const fingerprint = bytes => createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+chatHTML = chatHTML.replace(chatScriptTag, () => "");
+chatHTML = chatHTML.replace("</body>", `<script defer src="studio.bundle.js?v=${fingerprint(chatBundle)}"></script></body>`);
+const chatStyles = ["style.css", "interaction-design.css", "frame-host.css"];
+for (const file of chatStyles) {
+  const bytes = await readFile(new URL(file, chatOutput));
+  chatHTML = chatHTML.replace(new RegExp('href="' + file.replace(".", "\\.") + '(?:\\?[^"]*)?"'), `href="${file}?v=${fingerprint(bytes)}"`);
+}
+await writeFile(chatIndex, chatHTML);
 await cp(new URL("src/vendor/", root), new URL("vendor/", browserOutput), {
   recursive: true,
 });
@@ -75,6 +111,33 @@ console.log(
   `Built ${fileURLToPath(new URL("app.bundle.js", browserOutput))} (${Buffer.byteLength(bundle)} bytes)`,
 );
 
+const indexURL = new URL("index.html", browserOutput);
+const versioned = [...browserFiles.filter((file) => /\.(css|svg)$/.test(file)), "app.bundle.js"];
+let index = await readFile(indexURL, "utf8");
+for (const file of versioned) {
+  const bytes = await readFile(new URL(file, browserOutput));
+  const version = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+  index = index.replace(`"${file}"`, `"${file}?v=${version}"`);
+}
+await writeFile(indexURL, index);
+
+const compressedOutput = new URL(".compressed/", dist);
+if (!sitesBuild) {
+  await mkdir(compressedOutput, { recursive: true });
+  const compressBrotli = promisify(brotliCompress);
+  const compressGzip = promisify(gzip);
+  const brotliOptions = { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } };
+  await mkdir(new URL("polybuzz-chat/", compressedOutput), { recursive: true });
+  await Promise.all(["index.html", ...versioned.filter((file) => !file.endsWith(".svg")), "polybuzz-chat/index.html", chatBundleName, ...chatStyles.map(file => `polybuzz-chat/${file}`)].map(async (file) => {
+    const bytes = await readFile(new URL(file, browserOutput));
+    const [br, gz] = await Promise.all([compressBrotli(bytes, brotliOptions), compressGzip(bytes, { level: 9 })]);
+    await Promise.all([
+      writeFile(new URL(`${file}.br`, compressedOutput), br),
+      writeFile(new URL(`${file}.gz`, compressedOutput), gz),
+    ]);
+  }));
+}
+
 const wasmURL = new URL("vendor/ffmpeg/ffmpeg-core.wasm", browserOutput);
 const wasmBytes = await readFile(wasmURL);
 const chunkSize = 16 * 1024 * 1024;
@@ -91,9 +154,9 @@ if (sitesBuild) {
   await copyFile(new URL(".openai/hosting.json", root), new URL("hosting.json", hostingOutput));
   await cp(new URL("drizzle/", root), new URL("drizzle/", hostingOutput), { recursive: true });
   const workerEntry = await readFile(new URL("worker/index.js", root), "utf8");
-  await writeFile(new URL("index.js", serverOutput), workerEntry.replace("../src/", "./"));
+  await writeFile(new URL("index.js", serverOutput), workerEntry.replaceAll("../src/", "./"));
   await copyFile(new URL("worker/smart-relay-core.mjs", root), new URL("smart-relay-core.mjs", serverOutput));
-  for (const file of ["smart-model.js", "smart-preset-api.js"])
+  for (const file of ["smart-model.js", "smart-preset-api.js", "account-preset-api.js", "account-preset-model.js", "chat-model.js", "choice-model.js", "mix-model.js"])
     await copyFile(new URL(`src/${file}`, root), new URL(file, serverOutput));
   await writeFile(new URL("wrangler.json", serverOutput), JSON.stringify({
     main: "index.js",
@@ -102,6 +165,6 @@ if (sitesBuild) {
   }, null, 2) + "\n");
 
   // Older static Site builds emitted the same assets directly under dist/.
-  for (const entry of [...browserFiles, "app.bundle.js", "THIRD_PARTY_NOTICES.txt", "vendor/"])
+  for (const entry of [...browserFiles, "app.bundle.js", "THIRD_PARTY_NOTICES.txt", "vendor/", ".compressed/"])
     await rm(new URL(entry, dist), { recursive: true, force: true });
 }

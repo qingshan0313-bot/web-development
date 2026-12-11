@@ -1,6 +1,7 @@
 import {
   SMART_FIELDS,
   SMART_DEFAULTS,
+  SMART_COUNTRY_CYCLE_LIMIT,
   normalizeSmartSettings,
   normalizeSmartOptions,
   normalizeSmartGender,
@@ -162,7 +163,12 @@ export function setupSmartEditor(api) {
   let privateUniform = false;
   let presets = [];
   let presetsBusy = false;
+  let authConfig = { loaded: false, googleClientId: null, user: null };
+  let googleScriptPromise = null;
   const presetURL = "/api/smart/presets";
+  const authConfigURL = "/api/auth/config";
+  const googleAuthURL = "/api/auth/google";
+  const logoutURL = "/api/auth/logout";
   const selectedAssets = () => session.assets.filter((asset) => asset.selected);
   const getAsset = (id) => session.assets.find((asset) => asset.id === id);
   const setAsset = (id, value) => {
@@ -231,6 +237,15 @@ export function setupSmartEditor(api) {
         <div class="smart-field-pair">${settingInput("date", "日期 / YYMMDD", 'maxlength="10" inputmode="numeric"')}${settingInput("shorthand", "剪辑人 / 缩写", 'maxlength="32" placeholder="如 ZYY，代理填写公司名" title="制作人名字首字母；代理制作填写公司名称，与创意人字段分开。"')}</div>
         <div class="smart-field-pair">${settingInput("start", "起始序号", 'min="0" max="999999" step="1"', "number")}${settingInput("padding", "序号位数", 'min="1" max="8" step="1"', "number")}</div>
         <p id="smart-sequence-note" class="smart-note"></p>
+        <div class="smart-country-cycle">
+          <label class="smart-check"><input id="smart-country-cycle-enable" type="checkbox" aria-controls="smart-country-cycle-body"><span>按序号循环语言</span></label>
+          <div id="smart-country-cycle-body" hidden>
+            <p class="smart-note">从序号 01 开始按下列顺序重复。三项循环中，04 对应第 1 项、05 对应第 2 项。逐条手动修改优先。</p>
+            <div id="smart-country-cycle-slots"></div>
+            <button type="button" class="smart-text-button" data-smart-action="add-cycle-slot">＋ 添加语言</button>
+            <p id="smart-country-cycle-template-note" class="smart-note" hidden>模板没有 {country}，循环标签不会出现在文件名里。</p>
+          </div>
+        </div>
         ${field(
           "字段分隔符",
           select(
@@ -250,7 +265,7 @@ export function setupSmartEditor(api) {
       <p class="smart-note smart-session-note">文件和分析结果仅保留在当前标签页，切换工具不会丢失；刷新后需重新导入。建议及时导出命名清单。</p>
     </div>`,
     `<div class="smart-output">
-      <section class="smart-uniform-section"><div class="smart-section-heading"><h3>统一修改</h3><button type="button" class="smart-text-button" data-smart-action="options">管理字段选项</button></div><p class="smart-note">勾选并填写字段后，待分析素材会自动预填。分析结果优先，逐条手动修改的字段会保留。要批量更改已分析的素材，可点「应用统一修改」。</p><div class="smart-uniform-grid">${uniformMarkup()}</div><div class="smart-uniform-actions"><select id="smart-uniform-scope" aria-label="统一修改范围"><option value="selected">应用到所选素材</option><option value="all">应用到全部素材</option></select><button type="button" class="button secondary" data-smart-action="apply-uniform">应用统一修改</button><button type="button" class="smart-text-button" data-smart-action="clear-uniform">清空统一设置</button><button type="button" class="button secondary" data-smart-action="presets" aria-haspopup="dialog" aria-controls="smart-presets-dialog">保存 / 载入预设</button></div></section>
+      <section class="smart-uniform-section"><div class="smart-section-heading"><h3>统一修改</h3><button type="button" class="smart-text-button" data-smart-action="options">管理字段选项</button></div><p class="smart-note">勾选并填写字段后，待分析素材会自动预填。分析结果优先，逐条手动修改的字段会保留。要批量更改已分析的素材，可点「应用统一修改」。</p><div class="smart-uniform-grid">${uniformMarkup()}</div><div class="smart-uniform-actions"><select id="smart-uniform-scope" aria-label="统一修改范围"><option value="selected">应用到所选素材</option><option value="all">应用到全部素材</option></select><button type="button" class="button secondary" data-smart-action="apply-uniform">应用统一修改</button><button type="button" class="smart-text-button" data-smart-action="clear-uniform">清空统一设置</button><button type="button" class="button secondary" data-smart-action="presets" aria-haspopup="dialog" aria-controls="smart-presets-dialog">保存 / 载入预设</button><button type="button" id="smart-account-btn" class="smart-text-button" data-smart-action="presets">Google 账号登录</button></div></section>
       <div class="smart-list-toolbar"><label class="smart-check"><input id="smart-select-all" type="checkbox"><span id="smart-selection-count">已选 0 / 0</span></label><div><button type="button" data-smart-action="unlock-selected">解除所选字段保护</button><button type="button" data-smart-action="remove-selected">移除所选</button></div></div>
       <p id="smart-summary" class="smart-summary" role="status" hidden></p><p id="smart-name-error" class="smart-error" role="alert" hidden></p>
       <div id="smart-assets" class="smart-assets"></div>
@@ -258,7 +273,18 @@ export function setupSmartEditor(api) {
     </div>
     <dialog id="smart-presets-dialog" class="smart-dialog" aria-labelledby="smart-presets-title">
       <form method="dialog" class="smart-dialog-heading"><h3 id="smart-presets-title">统一修改预设</h3><button type="submit" class="smart-icon-button" aria-label="关闭预设">${icon("close")}</button></form>
+      <div id="smart-presets-account" class="smart-presets-account" hidden>
+        <div class="smart-presets-user">
+          <img id="smart-presets-avatar" class="smart-presets-avatar" alt="" hidden>
+          <div>
+            <strong id="smart-presets-user-name"></strong>
+            <span id="smart-presets-user-email" class="smart-note"></span>
+          </div>
+        </div>
+        <button type="button" id="smart-presets-logout" class="smart-text-button" data-smart-action="logout-account">退出登录</button>
+      </div>
       <p id="smart-presets-status" class="smart-note" role="status"></p>
+      <div id="smart-google-signin" class="smart-google-signin" hidden></div>
       <a id="smart-presets-signin" class="button primary" href="/signin-with-chatgpt?return_to=%2F%23smart" target="_top" hidden>用 ChatGPT 登录</a>
       <div id="smart-presets-controls" class="smart-presets-controls" hidden>
         <form id="smart-preset-form">
@@ -268,8 +294,17 @@ export function setupSmartEditor(api) {
         <div class="smart-preset-picker">
           <label class="field"><span>我的预设</span><select id="smart-preset-list"></select></label>
           <button type="button" class="button secondary" data-smart-action="load-preset">载入预设</button>
+          <button type="button" class="smart-text-button" data-smart-action="delete-preset">删除</button>
         </div>
       </div>
+    </dialog>
+    <dialog id="smart-overwrite-dialog" class="smart-dialog" aria-labelledby="smart-overwrite-title" aria-describedby="smart-overwrite-description">
+      <div class="smart-dialog-heading"><h3 id="smart-overwrite-title">覆盖同名预设？</h3></div>
+      <p id="smart-overwrite-description" class="smart-note"></p>
+      <form method="dialog" class="smart-optimize-actions">
+        <button class="button secondary" value="cancel" autofocus>取消</button>
+        <button class="button primary" value="overwrite">覆盖原预设</button>
+      </form>
     </dialog>
     <dialog id="smart-options-dialog" class="smart-dialog" aria-labelledby="smart-options-title"><form method="dialog" class="smart-dialog-heading"><h3 id="smart-options-title">管理字段选项</h3><button type="submit" class="smart-icon-button" aria-label="关闭字段选项">${icon("close")}</button></form><p class="smart-note">标签代码用于文件名，含义用于说明与 AI 判断。保存到当前浏览器，刷新后仍可使用；相同代码更新含义，不重复添加。</p><label class="field"><span>选择字段</span><select id="smart-options-field">${SMART_FIELDS.filter(({ id }) => id !== "gender").map((descriptor) => `<option value="${descriptor.id}">${escape(descriptor.label)}</option>`).join("")}</select></label><form id="smart-option-form" class="smart-option-add"><label><span>标签代码</span><input id="smart-option-value" type="text" placeholder="输入自定义代码" aria-label="新增选项代码" maxlength="64" autocomplete="off"></label><label><span>含义（可选）</span><input id="smart-option-label" type="text" placeholder="标签的说明" aria-label="新增选项含义" maxlength="80" autocomplete="off"></label><button type="submit" id="smart-option-save" class="button secondary" data-smart-action="add-option">保存标签</button></form><div id="smart-options-list"></div><button type="button" class="smart-text-button" data-smart-action="reset-options">恢复此字段默认选项</button></dialog>
     <dialog id="smart-preview-dialog" class="smart-dialog smart-media-dialog"><form method="dialog" class="smart-dialog-heading"><h3 id="smart-preview-title">素材预览</h3><button type="submit" class="smart-icon-button" aria-label="关闭素材预览">${icon("close")}</button></form><div id="smart-media-preview"></div></dialog>
@@ -343,12 +378,167 @@ export function setupSmartEditor(api) {
     if (!privateUniform) save(UNIFORM_KEY, uniformSnapshot());
   };
 
+  function updateAccountUI() {
+    const accountBtn = $("#smart-account-btn");
+    const accountBar = $("#smart-presets-account");
+    const avatar = $("#smart-presets-avatar");
+    const userName = $("#smart-presets-user-name");
+    const userEmail = $("#smart-presets-user-email");
+    const logoutBtn = $("#smart-presets-logout");
+    const user = authConfig.user;
+    if (accountBtn) {
+      accountBtn.textContent = user?.name || user?.email
+        ? `已登录：${user.name || user.email}`
+        : user
+          ? "已登录"
+          : "Google 账号登录";
+    }
+    if (!accountBar) return;
+    if (user && (user.name || user.email || user.provider === "google")) {
+      accountBar.hidden = false;
+      userName.textContent = user.name || user.email || "已登录账号";
+      userEmail.textContent = user.name && user.email ? user.email : "";
+      if (user.picture) {
+        avatar.src = user.picture;
+        avatar.hidden = false;
+      } else {
+        avatar.hidden = true;
+      }
+      logoutBtn.hidden = user.provider !== "google";
+    } else {
+      accountBar.hidden = true;
+    }
+  }
+
+  function setAuthConfig({ googleClientId = null, user = null } = {}) {
+    authConfig = { loaded: true, googleClientId, user };
+    updateAccountUI();
+  }
+
+  window.addEventListener("frame:google-sign-in", ({ detail }) => {
+    setAuthConfig(detail);
+  }, { signal });
+
+  async function loadAuthConfig() {
+    if (authConfig.loaded) return authConfig;
+    let data;
+    try {
+      const response = await fetch(authConfigURL, { signal });
+      if (response.ok && response.headers.get("Content-Type")?.includes("application/json"))
+        data = await response.json();
+    } catch {}
+    if (!authConfig.loaded && !signal.aborted) setAuthConfig(data || undefined);
+    return authConfig;
+  }
+
+  function loadGoogleIdentityScript() {
+    if (window.google?.accounts?.id) return Promise.resolve(window.google.accounts.id);
+    if (googleScriptPromise) return googleScriptPromise;
+    googleScriptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://accounts.google.com/gsi/client";
+      script.async = true;
+      script.defer = true;
+      script.onload = () => {
+        if (window.google?.accounts?.id) resolve(window.google.accounts.id);
+        else reject(new Error("Google 登录组件初始化失败。"));
+      };
+      script.onerror = () => {
+        googleScriptPromise = null;
+        reject(new Error("无法加载 Google 登录服务，请检查网络。"));
+      };
+      document.head.appendChild(script);
+    });
+    return googleScriptPromise;
+  }
+
+  async function handleGoogleCredential(response) {
+    const status = $("#smart-presets-status");
+    const googleBox = $("#smart-google-signin");
+    if (!response?.credential) return;
+    status.textContent = "正在验证 Google 登录…";
+    try {
+      const res = await fetch(googleAuthURL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential: response.credential }),
+        signal,
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error || "Google 登录失败，请重试。");
+      authConfig = { ...authConfig, loaded: true, user: result.user || null };
+      updateAccountUI();
+      if (googleBox) googleBox.hidden = true;
+      await requestPresets();
+    } catch (error) {
+      if (!signal.aborted) {
+        status.textContent = error?.message || "Google 登录失败，请重试。";
+      }
+    }
+  }
+
+  async function renderGoogleSignIn() {
+    const googleBox = $("#smart-google-signin");
+    const status = $("#smart-presets-status");
+    if (!googleBox || !authConfig.googleClientId) return false;
+    try {
+      const gsi = await loadGoogleIdentityScript();
+      gsi.initialize({
+        client_id: authConfig.googleClientId,
+        callback: handleGoogleCredential,
+      });
+      googleBox.replaceChildren();
+      gsi.renderButton(googleBox, {
+        theme: "outline",
+        size: "large",
+        text: "signin_with",
+        shape: "rectangular",
+        locale: "zh-CN",
+      });
+      googleBox.hidden = false;
+      return true;
+    } catch (error) {
+      status.textContent = error?.message || "无法加载 Google 登录按钮。";
+      return false;
+    }
+  }
+
+  async function logoutAccount() {
+    const status = $("#smart-presets-status");
+    try {
+      await fetch(logoutURL, { method: "POST", signal });
+    } catch {}
+    authConfig = { ...authConfig, user: null };
+    presets = [];
+    updateAccountUI();
+    showPresets();
+    status.textContent = "已退出登录。";
+    await requestPresets();
+  }
+
   function showPresets(selected = "") {
     const list = $("#smart-preset-list");
     list.replaceChildren(new Option(presets.length ? "选择预设" : "暂无预设", ""));
     for (const { id, name } of presets) list.add(new Option(name, id));
     list.value = selected;
     $("[data-smart-action='load-preset']", root).disabled = !list.value;
+    const delBtn = $("[data-smart-action='delete-preset']", root);
+    if (delBtn) delBtn.disabled = !list.value;
+  }
+
+  function confirmPresetOverwrite(name) {
+    const dialog = $("#smart-overwrite-dialog");
+    $("#smart-overwrite-description").textContent = `用当前设置替换「${name}」？取消会保留原预设。`;
+    dialog.returnValue = "cancel";
+    return new Promise((resolve) => {
+      const close = () => dialog.close("cancel");
+      dialog.addEventListener("close", () => {
+        signal.removeEventListener("abort", close);
+        resolve(dialog.returnValue === "overwrite" && !signal.aborted);
+      }, { once: true });
+      dialog.showModal();
+      signal.addEventListener("abort", close, { once: true });
+    });
   }
 
   async function requestPresets(name) {
@@ -357,42 +547,79 @@ export function setupSmartEditor(api) {
     const status = $("#smart-presets-status");
     const controls = $("#smart-presets-controls");
     const signIn = $("#smart-presets-signin");
+    const googleBox = $("#smart-google-signin");
     const saveButton = $("#smart-preset-form button");
+    const nameInput = $("#smart-preset-name");
+    const snapshot = name ? uniformSnapshot() : null;
     saveButton.disabled = true;
+    nameInput.readOnly = true;
     if (!name) {
       controls.hidden = true;
       signIn.hidden = true;
+      if (googleBox) googleBox.hidden = true;
     }
     status.textContent = name ? "正在保存…" : "正在读取预设…";
     try {
-      const response = await fetch(presetURL, {
+      await loadAuthConfig();
+      const writePreset = (presetName, id) => fetch(id ? `${presetURL}?id=${encodeURIComponent(id)}` : presetURL, {
         signal,
-        ...(name ? {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, ...uniformSnapshot() }),
-        } : {}),
+        method: id ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: presetName, ...snapshot }),
       });
+      let response = name ? await writePreset(name) : await fetch(presetURL, { signal });
+      const readResponse = async (response) => {
+        if (!response.headers.get("Content-Type")?.includes("application/json"))
+          throw new Error("当前部署未连接账号预设服务。");
+        return response.json();
+      };
+      let result;
+      let overwrote = false;
+      if (name && response.status === 409) {
+        result = await readResponse(response);
+        const conflict = result.conflict;
+        if (typeof conflict?.id === "string" && typeof conflict.name === "string") {
+          if (!$("#smart-presets-dialog").open || signal.aborted) return;
+          if (!await confirmPresetOverwrite(conflict.name)) {
+            status.textContent = "已取消覆盖，原预设未更改。";
+            return;
+          }
+          status.textContent = "正在覆盖预设…";
+          response = await writePreset(conflict.name, conflict.id);
+          result = undefined;
+          overwrote = true;
+        }
+      }
       if (response.status === 401) {
         controls.hidden = true;
-        signIn.hidden = false;
         presets = [];
-        status.textContent = "登录后可保存个人预设，并在其他设备载入。";
+        updateAccountUI();
+        if (authConfig.googleClientId) {
+          signIn.hidden = true;
+          status.textContent = "使用 Google 账号登录后，可保存个人预设并在其他设备载入。";
+          await renderGoogleSignIn();
+        } else {
+          if (googleBox) googleBox.hidden = true;
+          signIn.hidden = false;
+          status.textContent = "登录后可保存个人预设，并在其他设备载入（当前部署未配置 GOOGLE_CLIENT_ID）。";
+        }
         return;
       }
-      if (!response.headers.get("Content-Type")?.includes("application/json"))
-        throw new Error("当前部署未连接账号预设服务。");
-      const result = await response.json();
+      result ??= await readResponse(response);
       if (!response.ok) throw new Error(result.error || "操作失败，请重试。");
       if (name) {
-        presets.unshift(result.preset);
+        const index = presets.findIndex(({ id }) => id === result.preset.id);
+        if (index < 0) presets.unshift(result.preset);
+        else presets[index] = result.preset;
         showPresets(result.preset.id);
-        $("#smart-preset-name").value = "";
-        status.textContent = "已保存，可在其他设备载入。";
+        nameInput.value = "";
+        status.textContent = overwrote ? `已覆盖「${result.preset.name}」。` : "已保存，可在其他设备载入。";
       } else {
         presets = result.presets;
         showPresets();
         controls.hidden = false;
+        if (googleBox) googleBox.hidden = true;
+        signIn.hidden = true;
         status.textContent = "预设会保存勾选状态和字段值。";
       }
     } catch (error) {
@@ -404,6 +631,31 @@ export function setupSmartEditor(api) {
     } finally {
       presetsBusy = false;
       saveButton.disabled = false;
+      nameInput.readOnly = false;
+    }
+  }
+
+  async function deleteSelectedPreset() {
+    const list = $("#smart-preset-list");
+    const id = list?.value;
+    if (!id || presetsBusy) return;
+    presetsBusy = true;
+    const status = $("#smart-presets-status");
+    status.textContent = "正在删除预设…";
+    try {
+      const response = await fetch(`${presetURL}?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        signal,
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "删除失败，请重试。");
+      presets = presets.filter((item) => item.id !== id);
+      showPresets();
+      status.textContent = "预设已删除。";
+    } catch (error) {
+      if (!signal.aborted) status.textContent = error?.message || "删除失败，请重试。";
+    } finally {
+      presetsBusy = false;
     }
   }
 
@@ -480,20 +732,24 @@ export function setupSmartEditor(api) {
       !selected.length;
   }
 
-  function fieldOptions(key, value, emptyLabel) {
+  function fieldOptions(key, value, emptyLabel, languageLabels = false) {
     if (key === "gender") value = normalizeSmartGender(value);
-    const options = session.options[key];
+    const definitions = languageLabels ? SMART_FIELDS.find(({ id }) => id === key).options : [];
+    const options = !languageLabels || session.options[key].length ? session.options[key] : definitions;
+    const labels = { DE: "德语", FR: "法语", ES: "西班牙语", JP: "日语", KR: "韩语", PT: "葡萄牙语", IT: "意大利语", TH: "泰语", TR: "土耳其语", RU: "俄语" };
     const current = value && !options.some((option) => option.value === value)
       ? [{ value, label: value }]
       : [];
     return [
-      { value: "", label: emptyLabel },
+      ...(emptyLabel == null ? [] : [{ value: "", label: emptyLabel }]),
       ...current,
       ...options,
     ].map((option) => {
-      const label = option.value && option.label !== option.value
-        ? `${option.value} · ${option.label}`
-        : option.label;
+      const meaning = languageLabels && definitions.some((item) => item.value === option.value && item.label === option.label)
+        ? labels[option.value] ?? option.label : option.label;
+      const label = option.value && meaning !== option.value
+        ? `${option.value} · ${meaning}`
+        : meaning;
       return `<option value="${escape(option.value)}" ${option.value === value ? "selected" : ""}>${escape(label)}</option>`;
     }).join("");
   }
@@ -506,7 +762,28 @@ export function setupSmartEditor(api) {
       : `<input type="text" ${attributes} value="${escape(value)}" maxlength="120" placeholder="${escape(emptyLabel)}" autocomplete="off">`;
   }
 
+  function renderCountryCycle() {
+    const { enabled, codes } = session.settings.countryCycle;
+    $("#smart-country-cycle-enable").checked = enabled;
+    $("#smart-country-cycle-body").hidden = !enabled;
+    $("#smart-country-cycle-slots").innerHTML = enabled ? codes.map((code, index) =>
+      `<div class="smart-field-pair"><label class="field"><span>第 ${index + 1} 项</span><select data-smart-cycle-slot="${index}" aria-label="循环语言第 ${index + 1} 项">${fieldOptions("country", code, null, true)}</select></label><button type="button" class="smart-text-button" data-smart-action="remove-cycle-slot" data-smart-cycle-index="${index}" aria-label="移除循环语言第 ${index + 1} 项" ${codes.length < 2 ? "disabled" : ""}>移除</button></div>`
+    ).join("") : "";
+    $("[data-smart-action='add-cycle-slot']", root).disabled = codes.length >= SMART_COUNTRY_CYCLE_LIMIT;
+  }
+
+  function setCountryCycle(cycle, focusIndex) {
+    recordEdit(() => {
+      session.settings = normalizeSmartSettings({ ...session.settings, countryCycle: cycle });
+      persistSettings();
+      renderCountryCycle();
+      updateNames();
+      if (focusIndex !== undefined) $(`[data-smart-cycle-slot="${focusIndex}"]`, root)?.focus();
+    });
+  }
+
   function refreshFieldChoices() {
+    renderCountryCycle();
     $(".smart-uniform-grid", root).innerHTML = uniformMarkup();
     renderAssets();
   }
@@ -638,7 +915,13 @@ export function setupSmartEditor(api) {
       const control = document.getElementById(`smart-name-${entry.id}`);
       if (control && document.activeElement !== control)
         control.value = entry.name;
+      const label = control?.closest("[data-smart-id]")?.querySelector("[data-smart-country-output]");
+      if (label) {
+        label.hidden = !entry.usesCountryCycle;
+        label.textContent = entry.usesCountryCycle ? `循环标签：${entry.country}` : "";
+      }
     }
+    $("#smart-country-cycle-template-note").hidden = session.settings.template.includes("{country}");
     $("#smart-name-error").hidden = !nameError;
     $("#smart-name-error").textContent = nameError;
     syncControls();
@@ -653,7 +936,7 @@ export function setupSmartEditor(api) {
     const control = fieldControl(
       descriptor, value, "asset-field", `${asset.originalName}的${descriptor.label}`, "待补充",
     );
-    return `<div class="smart-asset-field ${locked ? "is-protected" : ""}" data-smart-field-wrap="${descriptor.id}"><div class="smart-field-heading">${fieldCaption(descriptor)}<div class="smart-field-actions"><button type="button" data-smart-action="unlock-field" data-smart-field-key="${descriptor.id}" ${locked ? "" : "hidden"} title="解除保护，允许后续统一修改和 AI 分析更新">手动 · 解锁</button>${newTagButton(descriptor)}</div></div>${control}</div>`;
+    return `<div class="smart-asset-field ${locked ? "is-protected" : ""}" data-smart-field-wrap="${descriptor.id}"><div class="smart-field-heading">${fieldCaption(descriptor)}<div class="smart-field-actions"><button type="button" data-smart-action="unlock-field" data-smart-field-key="${descriptor.id}" ${locked ? "" : "hidden"} title="解除保护，允许后续统一修改和 AI 分析更新">手动 · 解锁</button>${newTagButton(descriptor)}</div></div>${control}${descriptor.id === "country" ? '<small class="smart-note" data-smart-country-output hidden></small>' : ""}</div>`;
   }
 
   function renderAssets(updatedAssetId) {
@@ -1144,7 +1427,10 @@ export function setupSmartEditor(api) {
     void requestPresets(name);
   });
   on($("#smart-preset-list"), "change", (event) => {
-    $("[data-smart-action='load-preset']", root).disabled = !event.target.value;
+    const empty = !event.target.value;
+    $("[data-smart-action='load-preset']", root).disabled = empty;
+    const delBtn = $("[data-smart-action='delete-preset']", root);
+    if (delBtn) delBtn.disabled = empty;
   });
   on($("#smart-option-form"), "submit", (event) => {
     event.preventDefault();
@@ -1207,7 +1493,14 @@ export function setupSmartEditor(api) {
   });
   on(root, "change", (event) => {
     const target = event.target;
-    if (target.id === "smart-remember-key") {
+    if (target.id === "smart-country-cycle-enable") {
+      setCountryCycle({ ...session.settings.countryCycle, enabled: target.checked });
+    } else if (target.hasAttribute("data-smart-cycle-slot")) {
+      const cycle = session.settings.countryCycle;
+      const codes = cycle.codes.map((code, index) =>
+        index === Number(target.dataset.smartCycleSlot) ? target.value : code);
+      setCountryCycle({ ...cycle, codes }, Number(target.dataset.smartCycleSlot));
+    } else if (target.id === "smart-remember-key") {
       session.rememberKey = target.checked;
       if (target.checked) save(SECRET_KEY, session.apiKey);
       else {
@@ -1271,7 +1564,17 @@ export function setupSmartEditor(api) {
     const action = button.dataset.smartAction;
     const assetElement = button.closest("[data-smart-id]");
     const asset = assetElement && getAsset(assetElement.dataset.smartId);
-    if (action === "help") openNamingHelp();
+    if (action === "add-cycle-slot") {
+      const cycle = session.settings.countryCycle;
+      const code = session.options.country.find(({ value }) => !cycle.codes.includes(value))?.value || cycle.codes[0];
+      if (cycle.codes.length < SMART_COUNTRY_CYCLE_LIMIT)
+        setCountryCycle({ ...cycle, codes: [...cycle.codes, code] }, cycle.codes.length);
+    } else if (action === "remove-cycle-slot") {
+      const cycle = session.settings.countryCycle;
+      const index = Number(button.dataset.smartCycleIndex);
+      if (cycle.codes.length > 1)
+        setCountryCycle({ ...cycle, codes: cycle.codes.filter((_, i) => i !== index) }, Math.min(index, cycle.codes.length - 2));
+    } else if (action === "help") openNamingHelp();
     else if (action === "clear-key") clearSecret();
     else if (action === "analyze") void analyze(selectedAssets());
     else if (action === "analyze-one" && asset) void analyze([asset]);
@@ -1325,6 +1628,10 @@ export function setupSmartEditor(api) {
     } else if (action === "presets") {
       $("#smart-presets-dialog").showModal();
       void requestPresets();
+    } else if (action === "logout-account") {
+      void logoutAccount();
+    } else if (action === "delete-preset") {
+      void deleteSelectedPreset();
     } else if (action === "load-preset") {
       const preset = presets.find(({ id }) => id === $("#smart-preset-list").value);
       if (!preset) return;
@@ -1439,9 +1746,34 @@ export function setupSmartEditor(api) {
     closePreview();
   });
   renderOptions();
+  renderCountryCycle();
   renderAssets();
   registerUndo({
     controls: "[data-smart-setting], #smart-template, #smart-separator, #smart-model, #smart-base-url",
+    preset: {
+      capture() {
+        if (settingsError) throw new Error(settingsError);
+        return { settings: session.settings, options: session.options, uniform: uniformSnapshot() };
+      },
+      apply(state) {
+        if (analysisController || loading || exporting)
+          throw new Error("请等当前处理完成后再应用预设。");
+        session.settings = state.settings;
+        session.options = state.options;
+        settingsError = "";
+        sequenceEdited = true;
+        privateUniform = true;
+        Object.assign(uniformValues, state.uniform.values);
+        uniformEnabled.clear();
+        state.uniform.enabled.forEach((key) => uniformEnabled.add(key));
+        for (const control of $$("[data-smart-setting]", root))
+          control.value = session.settings[control.dataset.smartSetting];
+        $("#smart-template").value = session.settings.template;
+        $("#smart-separator").value = session.settings.separator;
+        refreshFieldChoices();
+        renderOptions();
+      },
+    },
     capture: () => ({
       assets: session.assets.map((asset) => asset.status === "analyzing"
         ? { ...asset, ...analysisPrevious.get(asset.id) }
@@ -1472,4 +1804,5 @@ export function setupSmartEditor(api) {
       renderOptions();
     },
   });
+  void loadAuthConfig();
 }
