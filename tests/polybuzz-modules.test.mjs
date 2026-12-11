@@ -45,3 +45,48 @@ test("Call timeline keeps the brand option independently of clips and audio", as
     model.plan(shown).segments.map(({ start, end }) => [start, end]));
   assert.deepEqual(model.audio(hidden, 0, 30), model.audio(shown, 0, 30));
 });
+
+test("export settings restore saved choices without applying invalid or unrelated fields", async () => {
+  const source = await read("app.js");
+  const fields = {
+    format: { tagName:"SELECT", type:"select-one", value:"video", options:[{value:"video"},{value:"sequence"}] },
+    range: { tagName:"SELECT", type:"select-one", value:"all", options:[{value:"all"},{value:"custom"}] },
+    rangeStart: { type:"number", value:"0" },
+    rangeEnd: { type:"number", value:"10" },
+    transparent: { type:"checkbox", checked:false },
+  };
+  const context = vm.createContext({ $: selector => fields[selector.slice(1)] });
+  vm.runInContext(source.slice(source.indexOf("const exportIds="),source.indexOf("function saveExportSettings()")),context);
+  context.restoreExportSettings({format:"sequence",range:"custom",rangeStart:"1.5",rangeEnd:"bad",transparent:true,other:"ignore"});
+  assert.deepEqual([fields.format.value,fields.range.value,fields.rangeStart.value,fields.rangeEnd.value,fields.transparent.checked],
+    ["sequence","custom","1.5","10",true]);
+  context.restoreExportSettings({format:"invalid",transparent:"false"});
+  assert.equal(fields.format.value,"sequence");
+  assert.equal(fields.transparent.checked,true);
+});
+
+test("typing batches timeline paints and flushes the latest draft once", async () => {
+  const source = await read("app.js");
+  const jobs = new Map(), frames = new Map(), writes = [];
+  let seq=0, paints=0, syncs=0;
+  const context = vm.createContext({
+    saveTimer:0,inputFrame:0,state:{text:""},presetPreviewPage:false,
+    $: () => ({}),setText:()=>{},window:{addEventListener:()=>{}},document:{addEventListener:()=>{}},
+    setTimeout:fn=>{jobs.set(++seq,fn);return seq;},clearTimeout:id=>jobs.delete(id),
+    requestAnimationFrame:fn=>{frames.set(++seq,fn);return seq;},cancelAnimationFrame:id=>frames.delete(id),
+    timeline:()=>paints++,sync:()=>syncs++,localStorage:{setItem:(_k,data)=>writes.push(JSON.parse(data))},
+  });
+  vm.runInContext(source.slice(source.indexOf("function persist()"),source.indexOf("let editorReady")),context);
+  vm.runInContext(source.slice(source.indexOf("function queueDraftSave()"),source.indexOf("function field(")),context);
+  for (const text of ["H","He","Hey"]) { context.state.text=text; context.queueInputUpdate(); }
+  assert.equal(frames.size,1);
+  assert.equal(jobs.size,1);
+  assert.deepEqual(writes,[]);
+  frames.values().next().value();
+  assert.deepEqual([paints,syncs],[1,1]);
+  context.flushDraftSave();
+  context.flushDraftSave();
+  assert.deepEqual(writes,[{text:"Hey"}]);
+  assert.equal(jobs.size,0);
+  assert.deepEqual([-5,0,2.5,150].map(context.pageDuration),[1,1,2.5,120]);
+});

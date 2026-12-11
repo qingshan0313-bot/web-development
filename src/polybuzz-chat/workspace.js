@@ -373,7 +373,7 @@ const Workspace = (() => {
   function updateExportControls() {
     if (currentPreset.classList.contains('active')) {
       const options=compositionOpts();
-      const matches=$('#format').value==='video'&&$('#exportScope').value==='full'&&!$('#transparent').checked&&
+      const matches=$('#range').value==='all'&&$('#format').value==='video'&&$('#exportScope').value==='full'&&!$('#transparent').checked&&
         Object.entries(exportLayers).every(([id,layer])=>!Object.hasOwn(layerLabels[state.module],layer)||
           $('#'+id).checked===(options[layer]!==false));
       setCurrentPreset(matches);
@@ -414,11 +414,12 @@ const Workspace = (() => {
     StoryEditor.clearPreview();
     time=Math.min(time,total());
     $('#exportTitle').textContent='导出 · '+moduleNames[state.module];
-    const previous=state.moduleExport?.[state.module] || (state.module==='chat'?state.exportOptions:null);
-    const defaults={resolution:'1080',fps:'30',rangeStart:'0',rangeEnd:'10'};
-    for(const [id,value] of Object.entries(defaults))$('#'+id).value=previous?.[id]??value;
-    $('#range').value='all';
+    const previous=state.moduleExport?.[state.module] ??
+      (state.module==='chat'&&!state.moduleExport?state.exportOptions:null);
+    for(const [id,value] of Object.entries({resolution:'1080',fps:'30',range:'all',rangeStart:'0',rangeEnd:'10'}))$('#'+id).value=value;
     useCurrentPreset();
+    restoreExportSettings(previous);
+    if(previous)setCurrentPreset(false);
     exportView=true;
     resetExportResult();
     dialog.scrollTop=0;
@@ -437,7 +438,6 @@ const Workspace = (() => {
     $('#format').querySelector('[value=mov]').hidden=call;
     $('#format').querySelector('[value=video]').textContent=call?'MP4 · 带声音':'视频 · MP4 / WebM';
     exportSettings();
-    saveExportSettings();
     dialog.showModal();
     updateExportControls();
     sync();
@@ -611,15 +611,23 @@ const Workspace = (() => {
     if(!key||exporting||(input.type==='number'&&input.value===''))return;
     const limits={duration:[1,120],scrollSpeed:[0,3000],history:[0,state.messages.length],historyTailLines:[0,30],hold:[0,60],fontSize:[22,60],
       fontWeight:[300,500],bubbleOpacity:[0,100],userOpacity:[0,100],enterDuration:[0,1.5]}[key];
-    state[key]=input.type==='checkbox'?input.checked:limits?StoryModel.clamp(Number(input.value),...limits):input.value;
+    state[key]=key==='duration'?pageDuration(input.value):input.type==='checkbox'?input.checked:limits?StoryModel.clamp(Number(input.value),...limits):input.value;
     const output=input.closest('label')?.querySelector('output');
     if(output)output.textContent=state[key]+'%';
     if(key==='personFirst'&&state.bubbleLimit===undefined){
       bubbleProperties.querySelector('[data-key=bubbleLimit]').value=state.personFirst?'3':'0';
     }
-    update();
+    if(input.type==='checkbox'||input.tagName==='SELECT')update();
+    else queueInputUpdate();
   }
-  $('#moduleProperties').oninput=changeProperty;
+  const moduleProperties=$('#moduleProperties');
+  moduleProperties.oninput=changeProperty;
+  const commitDuration=event=>{
+    if(event.target.dataset.key==='duration')event.target.value=state.duration;
+    flushDraftSave();
+  };
+  moduleProperties.addEventListener('change',commitDuration);
+  moduleProperties.addEventListener('focusout',commitDuration);
   bubbleProperties.oninput=changeProperty;
   bubbleProperties.onchange=event=>{
     if(event.target.type==='number')event.target.value=state[event.target.dataset.key];
