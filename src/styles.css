@@ -3002,3 +3002,15 @@ html[data-chat-boot] #home { display: none; }
   .chat-sk-timeline {grid-row: 3;}
   .chat-sk-assets,.chat-sk-properties {grid-row: 4;}
 }
+
+/* H5 试玩 */
+.art-playable { background: #e4ecff; }
+.playable-art, .playable-stage { display: grid; justify-items: center; gap: 14px; }
+.playable-art { color: #3659c7; }
+.playable-art svg { width: 34px; height: 34px; }
+.playable-art span { color: white; background: #3659c7; border-radius: 20px; padding: 8px 20px; font-size: 12px; }
+.playable-stage { background: #f6f7fa; padding: 20px 10px; color: #60697a; }
+.playable-stage iframe { width: min(100%, 340px, 36vh); aspect-ratio: 9/16; background: #11111c; border: 4px solid #222633; border-radius: 22px; }
+#ad-status { font-size: 13px; overflow-wrap: anywhere; }
+#ad-status:empty { display:none; }
+#settings:has(#ad-mode) .upload-box { margin-bottom: 14px; overflow-wrap: anywhere; }

@@ -4812,6 +4812,296 @@ function setupChoiceEditor(api) {
 
 return { setupChoiceEditor };
 })();
+const playableModule = (() => {
+const markup = `
+<style>
+*{box-sizing:border-box}body{margin:0;background:#11111c;color:white;font:16px system-ui}video{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}#sound{position:absolute;right:14px;top:16px;background:#161628aa;font-size:14px;padding:10px}button,input{font:inherit;border:0;border-radius:22px;padding:12px 18px}button{background:#7455ed;color:white;font-weight:bold;cursor:pointer}#panel{position:absolute;bottom:max(10%,env(safe-area-inset-bottom));left:6%;width:88%;display:grid;gap:10px;overflow-wrap:anywhere}#messages{display:grid;gap:8px;max-height:52vh;overflow:auto}#go{width:100%;box-shadow:0 5px 15px #120e3533}form{display:flex;gap:6px}input{min-width:0;flex:1}p{margin:0;padding:11px 15px;background:#171729df;border-radius:16px;width:fit-content;max-width:90%}.me{margin-left:auto;background:#6045cb}#empty{position:absolute;top:39%;width:100%;text-align:center;color:#c5c3e0;line-height:2}b{font-size:40px;color:#ac9dff}[hidden]{display:none!important}
+</style>
+<video playsinline muted></video><button id="sound" hidden>🔇</button><div id="empty"><b>▷</b><br>选择主视频开始预览</div>
+<div id="panel"><div id="messages"></div><form hidden><input maxlength="80" required autocomplete="off"><button aria-label="发送">➤</button></form><button id="go" hidden></button></div>
+`;
+function play(c) {
+  const q = (s) => document.querySelector(s),
+    v = q("video"),
+    go = q("#go"),
+    form = q("form"),
+    entry = q("input"),
+    sound = q("#sound"),
+    empty = q("#empty");
+  function button(label, fn) {
+    go.hidden = false;
+    go.textContent = label;
+    go.onclick = fn;
+  }
+  function download() {
+    button(c.cta, () => {
+      if (c.preview) {
+        go.textContent = "预览结束 · 已模拟跳转";
+        return;
+      }
+      const url =
+        /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+          ? c.ios
+          : c.android;
+      if (window.mraid?.open) window.mraid.open(url);
+      else location.href = url;
+    });
+  }
+  if (!c.a) return;
+  empty.hidden = true;
+  sound.hidden = false;
+  sound.onclick = () => {
+    v.muted = !v.muted;
+    sound.textContent = v.muted ? "🔇" : "🔊";
+  };
+  v.onerror = () => {
+    empty.hidden = false;
+    empty.textContent = "视频无法播放，请检查 MP4 编码";
+  };
+  function start() {
+    v.play().catch((e) => {
+      if (e.name === "NotAllowedError")
+        button("▶", () => {
+          go.hidden = true;
+          start();
+        });
+    });
+  }
+  function load(src) {
+    go.hidden = true;
+    v.src = src;
+    start();
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) v.pause();
+    else if (!v.ended) start();
+  });
+  if (c.chat) {
+    v.loop = true;
+    function msg(s, me) {
+      const p = document.createElement("p");
+      p.textContent = s;
+      if (me) p.className = "me";
+      q("#messages").append(p);
+      return p;
+    }
+    msg(c.who + " · " + c.hello);
+    form.hidden = false;
+    entry.placeholder = c.hint;
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (!entry.value.trim() || form.hidden) return;
+      entry.blur();
+      form.hidden = true;
+      msg(entry.value, true);
+      const wait = msg("…");
+      setTimeout(() => {
+        wait.textContent = c.reply;
+        download();
+      }, 900);
+    };
+  } else if (c.b)
+    v.onended = () =>
+      button(c.choice, () => {
+        v.onended = download;
+        load(c.b);
+      });
+  load(c.a);
+}
+function build(c) {
+  return (
+    '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    (c.preview ? "" : '<script src="mraid.js"><\/script>') +
+    markup +
+    "<script>(" +
+    play.toString() +
+    ")(" +
+    JSON.stringify(c).replaceAll("<", "\\u003c") +
+    ")<\/script>"
+  );
+}
+const mb = (n) => (n / 1048576).toFixed(2) + " MB";
+function setupPlayable({
+  mountTool,
+  field,
+  input,
+  select,
+  upload,
+  exportButton,
+  registerUndo,
+  settingsControls,
+  recordEdit,
+  cleanups,
+}) {
+  const $ = (key) => document.getElementById("ad-" + key);
+  const fields = [
+    ["choice", "剧情回复", "もう少しいる"],
+    ["who", "角色名", "ユナ"],
+    ["hello", "开场白", "あ、やっと来た！会いたかったよ。"],
+    ["reply", "固定回复", "ほんと？もっと話そうよ！"],
+    ["hint", "输入提示", "メッセージを入力"],
+    ["cta", "下载按钮", "今すぐダウンロード"],
+    ["ios", "iOS 商店链接", ""],
+    ["android", "Android 商店链接", ""],
+  ];
+  const controls = fields.map(([key, title, value]) =>
+    field(
+      title,
+      input(
+        "ad-" + key,
+        value,
+        "text",
+        value ? 'maxlength="80"' : 'placeholder="https://"',
+      ),
+    ),
+  );
+  const fileBox = (id, title) =>
+    upload("ad-" + id, title, "竖屏 MP4 · 建议 720p", "video/mp4", false, true);
+  mountTool(
+    "playable",
+    field(
+      "试玩模板",
+      select(
+        "ad-mode",
+        [
+          ["story", "剧情互动 · 两段视频"],
+          ["chat", "模拟聊天 · 单段循环"],
+        ],
+        "story",
+      ),
+    ) +
+      fileBox("a", "主视频") +
+      `<div id="ad-story">${fileBox("b", "后续视频")}${controls[0]}</div><div id="ad-chat" hidden>${controls.slice(1, 5).join("")}</div>` +
+      controls.slice(5).join("") +
+      exportButton("导出 HTML") +
+      '<p id="ad-status" role="status"></p>',
+    `<div class="playable-stage"><iframe id="ad-preview" title="试玩预览"></iframe><button class="button secondary" id="ad-run">重新预览</button><small id="ad-size"></small><small>修改文案后重新预览 · 仅模拟商店跳转</small></div>`,
+  );
+  const save = document.getElementById("export");
+  let files = {},
+    urls = [];
+  const release = () => {
+    urls.forEach((url) => URL.revokeObjectURL(url));
+    urls = [];
+  };
+  function config() {
+    return {
+      chat: $("mode").value === "chat",
+      ...Object.fromEntries(fields.map(([key]) => [key, $(key).value.trim()])),
+    };
+  }
+  function preview() {
+    release();
+    const c = config();
+    $("story").hidden = c.chat;
+    $("chat").hidden = !c.chat;
+    const list = [files.a, c.chat ? null : files.b];
+    for (const key of ["a", "b"])
+      $(key).previousElementSibling.textContent =
+        files[key]?.name || "竖屏 MP4 · 建议 720p";
+    const [a, b] = list.map((f) => {
+      if (!f) return null;
+      const url = URL.createObjectURL(f);
+      urls.push(url);
+      return url;
+    });
+    $("preview").srcdoc = build({ ...c, preview: true, a, b });
+    const bytes = list.reduce(
+      (sum, f) => sum + (f ? 4 * Math.ceil(f.size / 3) + 28 : 0),
+      new Blob([build(c)]).size,
+    );
+    $("size").textContent = a
+      ? "预计导出 " +
+        mb(bytes) +
+        (bytes > 5 * 1048576 ? " · 建议先压缩视频" : "")
+      : "视频仅在本机处理";
+    $("status").textContent = "";
+  }
+  registerUndo({
+    controls: settingsControls,
+    capture: () => ({ ...files }),
+    restore: (state) => {
+      files = state;
+      preview();
+    },
+  });
+  for (const key of ["a", "b"])
+    $(key).onchange = () => {
+      const file = $(key).files[0];
+      $(key).value = "";
+      if (!file) return;
+      if (!/\.mp4$/i.test(file.name)) {
+        $("status").textContent = "请选择 MP4 文件";
+        return;
+      }
+      recordEdit(() => {
+        files[key] = file;
+        preview();
+      });
+    };
+  $("mode").onchange = () => recordEdit(preview);
+  for (const [key] of fields) $(key).oninput = () => recordEdit(() => {}, key);
+  $("run").onclick = preview;
+  cleanups.push(() => {
+    $("preview")?.remove();
+    release();
+  });
+  function encode(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) return resolve(null);
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+  }
+  save.onclick = async () => {
+    const c = config(),
+      a = files.a,
+      b = c.chat ? null : files.b,
+      status = $("status");
+    if (!a || (!c.chat && !b)) {
+      status.textContent = "请补齐视频";
+      return;
+    }
+    for (const el of document.querySelectorAll("#settings input[type=text]")) {
+      if (
+        el.offsetWidth &&
+        (!el.value.trim() ||
+          (el.id.match(/-(ios|android)$/) &&
+            (!URL.canParse(el.value) ||
+              new URL(el.value).protocol !== "https:")))
+      ) {
+        el.focus();
+        status.textContent = "请补齐文案和 HTTPS 商店链接";
+        return;
+      }
+    }
+    save.disabled = true;
+    status.textContent = "正在打包…";
+    try {
+      c.a = await encode(a);
+      c.b = await encode(b);
+      if (!save.isConnected) return;
+      const blob = new Blob([build(c)], { type: "text/html" }),
+        link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = (c.chat ? "chat" : "story") + ".html";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      status.textContent = "已生成 " + link.download + " · " + mb(blob.size);
+    } catch {
+      status.textContent = "读取失败，请重新选择视频";
+    } finally {
+      save.disabled = false;
+    }
+  };
+  preview();
+}
+
+return { setupPlayable };
+})();
 const mix_modelModule = (() => {
 /** Pure pairing, validation and duplicate detection for browser-local batch mixing. */
 const MIX_DEFAULTS = Object.freeze({
@@ -7676,6 +7966,20 @@ function normalizeSmartUniform(input) {
   return { values, enabled };
 }
 
+const SMART_COUNTRY_CYCLE_LIMIT = 12;
+const COUNTRY_CYCLE_EXAMPLE = ["DE", "FR", "ES"];
+
+function normalizeSmartCountryCycle(value) {
+  const enabled = value?.enabled === true;
+  const codes = Array.isArray(value?.codes)
+    ? Array.from(value.codes.slice(0, SMART_COUNTRY_CYCLE_LIMIT), (code) =>
+      typeof code === "string" ? textValue(code, 64) : "")
+    : [...COUNTRY_CYCLE_EXAMPLE];
+  if (enabled && (!codes.length || codes.some((code) => !code)))
+    throw new Error("请为循环中的每个位置选择一种语言。");
+  return { enabled, codes: codes.length && codes.every(Boolean) ? codes : [...COUNTRY_CYCLE_EXAMPLE] };
+}
+
 const SMART_DEFAULTS = Object.freeze({
   date: todayCode(),
   start: 1,
@@ -7768,6 +8072,7 @@ function normalizeSmartSettings(value = {}) {
     ),
     separator,
     shorthand,
+    countryCycle: normalizeSmartCountryCycle(value.countryCycle),
     template: template.trim(),
   };
 }
@@ -8074,6 +8379,14 @@ function buildSmartNames(assets, value = {}) {
   return assets.map((asset, index) => {
     if (!isObject(asset)) throw new Error("素材格式无效。");
     const parts = filenameParts(asset);
+    const sequence = settings.start + index;
+    const { enabled, codes } = settings.countryCycle;
+    // Start at sequence 01; sequence 00 precedes slot one. Selections do not
+    // affect assignment, so preview and partial downloads stay consistent.
+    const usesCountryCycle = enabled && !(Array.isArray(asset.manualFields) && asset.manualFields.includes("country"));
+    const country = usesCountryCycle
+      ? codes[(sequence - 1 + codes.length) % codes.length]
+      : textValue(asset.fields?.country);
     const context = {
       ...Object.fromEntries(
         SMART_FIELDS.map(({ id }) => [id, textValue(smartFieldValue(asset, id))]),
@@ -8081,7 +8394,8 @@ function buildSmartNames(assets, value = {}) {
       ...namingContext(asset),
       date: settings.date,
       shorthand: settings.shorthand,
-      sequence: String(settings.start + index).padStart(settings.padding, "0"),
+      country,
+      sequence: String(sequence).padStart(settings.padding, "0"),
       original: parts.original,
       extension: parts.extension,
       separator: settings.separator,
@@ -8111,7 +8425,7 @@ function buildSmartNames(assets, value = {}) {
       duplicate++;
     } while (used.has(name.normalize("NFC").toLowerCase()));
     used.add(name.normalize("NFC").toLowerCase());
-    return { id: asset.id, name, originalName: parts.originalName };
+    return { id: asset.id, name, originalName: parts.originalName, country, usesCountryCycle };
   });
 }
 
@@ -8152,7 +8466,7 @@ function smartCsv(assets, settings = {}, suppliedNames) {
     rows.push([
       names[index].originalName,
       names[index].name,
-      ...SMART_FIELDS.map(({ id }) => smartFieldValue(asset, id) || ""),
+      ...SMART_FIELDS.map(({ id }) => id === "country" ? fallbackNames[index].country : smartFieldValue(asset, id) || ""),
       metadata.width || "",
       metadata.height || "",
       metadata.duration || "",
@@ -8162,7 +8476,7 @@ function smartCsv(assets, settings = {}, suppliedNames) {
   return `\uFEFF${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}\r\n`;
 }
 
-return { normalizeSmartGender, SMART_FIELDS, normalizeSmartUniform, SMART_DEFAULTS, normalizeSmartSettings, normalizeSmartOptions, upgradeSmartOptions, defaultSmartFields, isSmartFemaleCategoryDisabled, applySmartFields, previewSmartUniformFields, applySmartAnalysis, smartRatio, formatSmartNamingDuration, buildSmartNames, smartCsv };
+return { normalizeSmartGender, SMART_FIELDS, normalizeSmartUniform, SMART_COUNTRY_CYCLE_LIMIT, SMART_DEFAULTS, normalizeSmartSettings, normalizeSmartOptions, upgradeSmartOptions, defaultSmartFields, isSmartFemaleCategoryDisabled, applySmartFields, previewSmartUniformFields, applySmartAnalysis, smartRatio, formatSmartNamingDuration, buildSmartNames, smartCsv };
 })();
 const smart_mediaModule = (() => {
 const { loadImage } = mediaModule;
@@ -8931,6 +9245,7 @@ const smart_uiModule = (() => {
 const {
   SMART_FIELDS,
   SMART_DEFAULTS,
+  SMART_COUNTRY_CYCLE_LIMIT,
   normalizeSmartSettings,
   normalizeSmartOptions,
   normalizeSmartGender,
@@ -9166,6 +9481,15 @@ function setupSmartEditor(api) {
         <div class="smart-field-pair">${settingInput("date", "日期 / YYMMDD", 'maxlength="10" inputmode="numeric"')}${settingInput("shorthand", "剪辑人 / 缩写", 'maxlength="32" placeholder="如 ZYY，代理填写公司名" title="制作人名字首字母；代理制作填写公司名称，与创意人字段分开。"')}</div>
         <div class="smart-field-pair">${settingInput("start", "起始序号", 'min="0" max="999999" step="1"', "number")}${settingInput("padding", "序号位数", 'min="1" max="8" step="1"', "number")}</div>
         <p id="smart-sequence-note" class="smart-note"></p>
+        <div class="smart-country-cycle">
+          <label class="smart-check"><input id="smart-country-cycle-enable" type="checkbox" aria-controls="smart-country-cycle-body"><span>按序号循环语言</span></label>
+          <div id="smart-country-cycle-body" hidden>
+            <p class="smart-note">从序号 01 开始按下列顺序重复。三项循环中，04 对应第 1 项、05 对应第 2 项。逐条手动修改优先。</p>
+            <div id="smart-country-cycle-slots"></div>
+            <button type="button" class="smart-text-button" data-smart-action="add-cycle-slot">＋ 添加语言</button>
+            <p id="smart-country-cycle-template-note" class="smart-note" hidden>模板没有 {country}，循环标签不会出现在文件名里。</p>
+          </div>
+        </div>
         ${field(
           "字段分隔符",
           select(
@@ -9217,6 +9541,14 @@ function setupSmartEditor(api) {
           <button type="button" class="smart-text-button" data-smart-action="delete-preset">删除</button>
         </div>
       </div>
+    </dialog>
+    <dialog id="smart-overwrite-dialog" class="smart-dialog" aria-labelledby="smart-overwrite-title" aria-describedby="smart-overwrite-description">
+      <div class="smart-dialog-heading"><h3 id="smart-overwrite-title">覆盖同名预设？</h3></div>
+      <p id="smart-overwrite-description" class="smart-note"></p>
+      <form method="dialog" class="smart-optimize-actions">
+        <button class="button secondary" value="cancel" autofocus>取消</button>
+        <button class="button primary" value="overwrite">覆盖原预设</button>
+      </form>
     </dialog>
     <dialog id="smart-options-dialog" class="smart-dialog" aria-labelledby="smart-options-title"><form method="dialog" class="smart-dialog-heading"><h3 id="smart-options-title">管理字段选项</h3><button type="submit" class="smart-icon-button" aria-label="关闭字段选项">${icon("close")}</button></form><p class="smart-note">标签代码用于文件名，含义用于说明与 AI 判断。保存到当前浏览器，刷新后仍可使用；相同代码更新含义，不重复添加。</p><label class="field"><span>选择字段</span><select id="smart-options-field">${SMART_FIELDS.filter(({ id }) => id !== "gender").map((descriptor) => `<option value="${descriptor.id}">${escape(descriptor.label)}</option>`).join("")}</select></label><form id="smart-option-form" class="smart-option-add"><label><span>标签代码</span><input id="smart-option-value" type="text" placeholder="输入自定义代码" aria-label="新增选项代码" maxlength="64" autocomplete="off"></label><label><span>含义（可选）</span><input id="smart-option-label" type="text" placeholder="标签的说明" aria-label="新增选项含义" maxlength="80" autocomplete="off"></label><button type="submit" id="smart-option-save" class="button secondary" data-smart-action="add-option">保存标签</button></form><div id="smart-options-list"></div><button type="button" class="smart-text-button" data-smart-action="reset-options">恢复此字段默认选项</button></dialog>
     <dialog id="smart-preview-dialog" class="smart-dialog smart-media-dialog"><form method="dialog" class="smart-dialog-heading"><h3 id="smart-preview-title">素材预览</h3><button type="submit" class="smart-icon-button" aria-label="关闭素材预览">${icon("close")}</button></form><div id="smart-media-preview"></div></dialog>
@@ -9438,6 +9770,21 @@ function setupSmartEditor(api) {
     if (delBtn) delBtn.disabled = !list.value;
   }
 
+  function confirmPresetOverwrite(name) {
+    const dialog = $("#smart-overwrite-dialog");
+    $("#smart-overwrite-description").textContent = `用当前设置替换「${name}」？取消会保留原预设。`;
+    dialog.returnValue = "cancel";
+    return new Promise((resolve) => {
+      const close = () => dialog.close("cancel");
+      dialog.addEventListener("close", () => {
+        signal.removeEventListener("abort", close);
+        resolve(dialog.returnValue === "overwrite" && !signal.aborted);
+      }, { once: true });
+      dialog.showModal();
+      signal.addEventListener("abort", close, { once: true });
+    });
+  }
+
   async function requestPresets(name) {
     if (presetsBusy) return;
     presetsBusy = true;
@@ -9446,7 +9793,10 @@ function setupSmartEditor(api) {
     const signIn = $("#smart-presets-signin");
     const googleBox = $("#smart-google-signin");
     const saveButton = $("#smart-preset-form button");
+    const nameInput = $("#smart-preset-name");
+    const snapshot = name ? uniformSnapshot() : null;
     saveButton.disabled = true;
+    nameInput.readOnly = true;
     if (!name) {
       controls.hidden = true;
       signIn.hidden = true;
@@ -9455,14 +9805,35 @@ function setupSmartEditor(api) {
     status.textContent = name ? "正在保存…" : "正在读取预设…";
     try {
       await loadAuthConfig();
-      const response = await fetch(presetURL, {
+      const writePreset = (presetName, id) => fetch(id ? `${presetURL}?id=${encodeURIComponent(id)}` : presetURL, {
         signal,
-        ...(name ? {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, ...uniformSnapshot() }),
-        } : {}),
+        method: id ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: presetName, ...snapshot }),
       });
+      let response = name ? await writePreset(name) : await fetch(presetURL, { signal });
+      const readResponse = async (response) => {
+        if (!response.headers.get("Content-Type")?.includes("application/json"))
+          throw new Error("当前部署未连接账号预设服务。");
+        return response.json();
+      };
+      let result;
+      let overwrote = false;
+      if (name && response.status === 409) {
+        result = await readResponse(response);
+        const conflict = result.conflict;
+        if (typeof conflict?.id === "string" && typeof conflict.name === "string") {
+          if (!$("#smart-presets-dialog").open || signal.aborted) return;
+          if (!await confirmPresetOverwrite(conflict.name)) {
+            status.textContent = "已取消覆盖，原预设未更改。";
+            return;
+          }
+          status.textContent = "正在覆盖预设…";
+          response = await writePreset(conflict.name, conflict.id);
+          result = undefined;
+          overwrote = true;
+        }
+      }
       if (response.status === 401) {
         controls.hidden = true;
         presets = [];
@@ -9478,15 +9849,15 @@ function setupSmartEditor(api) {
         }
         return;
       }
-      if (!response.headers.get("Content-Type")?.includes("application/json"))
-        throw new Error("当前部署未连接账号预设服务。");
-      const result = await response.json();
+      result ??= await readResponse(response);
       if (!response.ok) throw new Error(result.error || "操作失败，请重试。");
       if (name) {
-        presets.unshift(result.preset);
+        const index = presets.findIndex(({ id }) => id === result.preset.id);
+        if (index < 0) presets.unshift(result.preset);
+        else presets[index] = result.preset;
         showPresets(result.preset.id);
-        $("#smart-preset-name").value = "";
-        status.textContent = "已保存，可在其他设备载入。";
+        nameInput.value = "";
+        status.textContent = overwrote ? `已覆盖「${result.preset.name}」。` : "已保存，可在其他设备载入。";
       } else {
         presets = result.presets;
         showPresets();
@@ -9504,6 +9875,7 @@ function setupSmartEditor(api) {
     } finally {
       presetsBusy = false;
       saveButton.disabled = false;
+      nameInput.readOnly = false;
     }
   }
 
@@ -9604,20 +9976,24 @@ function setupSmartEditor(api) {
       !selected.length;
   }
 
-  function fieldOptions(key, value, emptyLabel) {
+  function fieldOptions(key, value, emptyLabel, languageLabels = false) {
     if (key === "gender") value = normalizeSmartGender(value);
-    const options = session.options[key];
+    const definitions = languageLabels ? SMART_FIELDS.find(({ id }) => id === key).options : [];
+    const options = !languageLabels || session.options[key].length ? session.options[key] : definitions;
+    const labels = { DE: "德语", FR: "法语", ES: "西班牙语", JP: "日语", KR: "韩语", PT: "葡萄牙语", IT: "意大利语", TH: "泰语", TR: "土耳其语", RU: "俄语" };
     const current = value && !options.some((option) => option.value === value)
       ? [{ value, label: value }]
       : [];
     return [
-      { value: "", label: emptyLabel },
+      ...(emptyLabel == null ? [] : [{ value: "", label: emptyLabel }]),
       ...current,
       ...options,
     ].map((option) => {
-      const label = option.value && option.label !== option.value
-        ? `${option.value} · ${option.label}`
-        : option.label;
+      const meaning = languageLabels && definitions.some((item) => item.value === option.value && item.label === option.label)
+        ? labels[option.value] ?? option.label : option.label;
+      const label = option.value && meaning !== option.value
+        ? `${option.value} · ${meaning}`
+        : meaning;
       return `<option value="${escape(option.value)}" ${option.value === value ? "selected" : ""}>${escape(label)}</option>`;
     }).join("");
   }
@@ -9630,7 +10006,28 @@ function setupSmartEditor(api) {
       : `<input type="text" ${attributes} value="${escape(value)}" maxlength="120" placeholder="${escape(emptyLabel)}" autocomplete="off">`;
   }
 
+  function renderCountryCycle() {
+    const { enabled, codes } = session.settings.countryCycle;
+    $("#smart-country-cycle-enable").checked = enabled;
+    $("#smart-country-cycle-body").hidden = !enabled;
+    $("#smart-country-cycle-slots").innerHTML = enabled ? codes.map((code, index) =>
+      `<div class="smart-field-pair"><label class="field"><span>第 ${index + 1} 项</span><select data-smart-cycle-slot="${index}" aria-label="循环语言第 ${index + 1} 项">${fieldOptions("country", code, null, true)}</select></label><button type="button" class="smart-text-button" data-smart-action="remove-cycle-slot" data-smart-cycle-index="${index}" aria-label="移除循环语言第 ${index + 1} 项" ${codes.length < 2 ? "disabled" : ""}>移除</button></div>`
+    ).join("") : "";
+    $("[data-smart-action='add-cycle-slot']", root).disabled = codes.length >= SMART_COUNTRY_CYCLE_LIMIT;
+  }
+
+  function setCountryCycle(cycle, focusIndex) {
+    recordEdit(() => {
+      session.settings = normalizeSmartSettings({ ...session.settings, countryCycle: cycle });
+      persistSettings();
+      renderCountryCycle();
+      updateNames();
+      if (focusIndex !== undefined) $(`[data-smart-cycle-slot="${focusIndex}"]`, root)?.focus();
+    });
+  }
+
   function refreshFieldChoices() {
+    renderCountryCycle();
     $(".smart-uniform-grid", root).innerHTML = uniformMarkup();
     renderAssets();
   }
@@ -9762,7 +10159,13 @@ function setupSmartEditor(api) {
       const control = document.getElementById(`smart-name-${entry.id}`);
       if (control && document.activeElement !== control)
         control.value = entry.name;
+      const label = control?.closest("[data-smart-id]")?.querySelector("[data-smart-country-output]");
+      if (label) {
+        label.hidden = !entry.usesCountryCycle;
+        label.textContent = entry.usesCountryCycle ? `循环标签：${entry.country}` : "";
+      }
     }
+    $("#smart-country-cycle-template-note").hidden = session.settings.template.includes("{country}");
     $("#smart-name-error").hidden = !nameError;
     $("#smart-name-error").textContent = nameError;
     syncControls();
@@ -9777,7 +10180,7 @@ function setupSmartEditor(api) {
     const control = fieldControl(
       descriptor, value, "asset-field", `${asset.originalName}的${descriptor.label}`, "待补充",
     );
-    return `<div class="smart-asset-field ${locked ? "is-protected" : ""}" data-smart-field-wrap="${descriptor.id}"><div class="smart-field-heading">${fieldCaption(descriptor)}<div class="smart-field-actions"><button type="button" data-smart-action="unlock-field" data-smart-field-key="${descriptor.id}" ${locked ? "" : "hidden"} title="解除保护，允许后续统一修改和 AI 分析更新">手动 · 解锁</button>${newTagButton(descriptor)}</div></div>${control}</div>`;
+    return `<div class="smart-asset-field ${locked ? "is-protected" : ""}" data-smart-field-wrap="${descriptor.id}"><div class="smart-field-heading">${fieldCaption(descriptor)}<div class="smart-field-actions"><button type="button" data-smart-action="unlock-field" data-smart-field-key="${descriptor.id}" ${locked ? "" : "hidden"} title="解除保护，允许后续统一修改和 AI 分析更新">手动 · 解锁</button>${newTagButton(descriptor)}</div></div>${control}${descriptor.id === "country" ? '<small class="smart-note" data-smart-country-output hidden></small>' : ""}</div>`;
   }
 
   function renderAssets(updatedAssetId) {
@@ -10334,7 +10737,14 @@ function setupSmartEditor(api) {
   });
   on(root, "change", (event) => {
     const target = event.target;
-    if (target.id === "smart-remember-key") {
+    if (target.id === "smart-country-cycle-enable") {
+      setCountryCycle({ ...session.settings.countryCycle, enabled: target.checked });
+    } else if (target.hasAttribute("data-smart-cycle-slot")) {
+      const cycle = session.settings.countryCycle;
+      const codes = cycle.codes.map((code, index) =>
+        index === Number(target.dataset.smartCycleSlot) ? target.value : code);
+      setCountryCycle({ ...cycle, codes }, Number(target.dataset.smartCycleSlot));
+    } else if (target.id === "smart-remember-key") {
       session.rememberKey = target.checked;
       if (target.checked) save(SECRET_KEY, session.apiKey);
       else {
@@ -10398,7 +10808,17 @@ function setupSmartEditor(api) {
     const action = button.dataset.smartAction;
     const assetElement = button.closest("[data-smart-id]");
     const asset = assetElement && getAsset(assetElement.dataset.smartId);
-    if (action === "help") openNamingHelp();
+    if (action === "add-cycle-slot") {
+      const cycle = session.settings.countryCycle;
+      const code = session.options.country.find(({ value }) => !cycle.codes.includes(value))?.value || cycle.codes[0];
+      if (cycle.codes.length < SMART_COUNTRY_CYCLE_LIMIT)
+        setCountryCycle({ ...cycle, codes: [...cycle.codes, code] }, cycle.codes.length);
+    } else if (action === "remove-cycle-slot") {
+      const cycle = session.settings.countryCycle;
+      const index = Number(button.dataset.smartCycleIndex);
+      if (cycle.codes.length > 1)
+        setCountryCycle({ ...cycle, codes: cycle.codes.filter((_, i) => i !== index) }, Math.min(index, cycle.codes.length - 2));
+    } else if (action === "help") openNamingHelp();
     else if (action === "clear-key") clearSecret();
     else if (action === "analyze") void analyze(selectedAssets());
     else if (action === "analyze-one" && asset) void analyze([asset]);
@@ -10570,6 +10990,7 @@ function setupSmartEditor(api) {
     closePreview();
   });
   renderOptions();
+  renderCountryCycle();
   renderAssets();
   registerUndo({
     controls: "[data-smart-setting], #smart-template, #smart-separator, #smart-model, #smart-base-url",
@@ -10967,6 +11388,7 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
 return { setupAccountPresetUI };
 })();
 (() => {
+const { setupPlayable } = playableModule;
 const { accountPresetControlIds, normalizeAccountPreset } = account_preset_modelModule;
 const { setupAccountPresetUI } = account_preset_uiModule;
 const { copyUndoState, createUndoHistory } = undo_historyModule;
@@ -10989,6 +11411,7 @@ const {
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const chatStartupTemplate = $(".reference-chat-loading")?.cloneNode(true);
 const escapeHTML = (value) =>
   String(value).replace(
     /[&<>"']/g,
@@ -11096,6 +11519,15 @@ const tools = [
     format: "MP4 / MOV / WebM · 竖屏动画",
   },
   {
+    id: "chat-simulator",
+    name: "应用模拟对话",
+    category: "video",
+    description: "聊天、主页双列流、会话列表、角色创建与通话模拟",
+    meta: "多轨编辑 · 竖屏素材",
+    subtitle: "在一个项目内切换五个制作模块，共用素材、手机预览与导出。",
+    format: "视频 · PNG · 项目文件",
+  },
+  {
     id: "timer",
     name: "数字计时器",
     category: "video",
@@ -11112,6 +11544,15 @@ const tools = [
     meta: "互动素材 · 视频 / PNG 序列",
     subtitle: "制作带问题的选项动画，或导出透明素材叠加到视频。",
     format: "MP4 / MOV / WebM / PNG",
+  },
+  {
+    id: "playable",
+    name: "H5 试玩",
+    category: "video",
+    description: "让观众点击剧情，或与角色聊天",
+    meta: "互动素材 · HTML",
+    subtitle: "选择模板，导入竖屏视频，预览后导出单文件广告。",
+    format: "9:16 · HTML",
   },
   {
     id: "polaroid",
@@ -11154,6 +11595,7 @@ function artwork(id) {
     chat: '<div class="chat-art"><div class="chat-bubble">今天，也要去看风景吗？</div><div class="chat-bubble reply">当然，出发吧。</div><div class="chat-bubble"><span class="typing-dots"><i></i><i></i><i></i></span></div></div>',
     timer:
       '<div class="timer-art"><span class="timer-digit">0</span><span class="timer-digit">0</span><span class="timer-colon">:</span><span class="timer-digit">1</span><span class="timer-digit">0</span></div>',
+    playable: `<div class="playable-art">${icon("play")}<span>继续剧情　→</span></div>`,
     choices: `<div class="choice-art"><div class="choice-line"><b>A</b><i></i></div><div class="choice-line selected"><b>B</b><i></i>${icon("check")}</div><div class="choice-line"><b>C</b><i></i></div></div>`,
     polaroid:
       '<div class="polaroid-art"><div class="polaroid-photo"></div></div><div class="polaroid-art second"><div class="polaroid-photo"></div></div>',
@@ -11475,6 +11917,10 @@ function closeWorkspace() {
   currentTool = null;
   $("#workspace").hidden = true;
   $("#home").hidden = false;
+  const breadcrumbTitle = $("#breadcrumb-current");
+  breadcrumbTitle.removeAttribute("role");
+  breadcrumbTitle.removeAttribute("aria-level");
+  breadcrumbTitle.removeAttribute("tabindex");
   $("#processing-label").textContent = "浏览器处理";
   renderTools();
 }
@@ -11657,7 +12103,7 @@ function mountTool(id, settings, preview, sidebar = "") {
     id === "smart" ? "可选 AI 分析" : "浏览器处理";
   const tool = tools.find((t) => t.id === id);
   $("#workspace").innerHTML =
-    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${id === "choices" ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
+    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${["choices","playable"].includes(id) ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
   $("#breadcrumb-current").textContent = tool.name;
   $$(".upload-box").forEach((box) => {
     const fileInput = $("input", box);
@@ -13060,6 +13506,77 @@ function setupPalette() {
   });
 }
 
+function setupChatSimulator() {
+  const workspace = $("#workspace");
+  workspace.classList.remove("chat-workspace", "choice-workspace", "smart-workspace", "mix-workspace");
+  workspace.classList.add("reference-chat-workspace");
+  const shell = document.createElement("div");
+  shell.className = "reference-chat-mount";
+  const loading = chatStartupTemplate.cloneNode(true);
+  const status = $("[role=status]", loading);
+  const retry = $("[data-retry-chat-load]", loading);
+  shell.append(loading);
+  workspace.replaceChildren(shell);
+  $("#breadcrumb-current").textContent = "应用模拟对话";
+  $("#processing-label").textContent = "浏览器处理";
+  const signal = toolController.signal;
+  let frame, layoutObserver, deadline, slowNotice;
+  const clearClocks = () => {
+    clearTimeout(deadline);
+    clearTimeout(slowNotice);
+  };
+  function start() {
+    clearClocks();
+    layoutObserver?.disconnect();
+    frame?.remove();
+    frame = document.createElement("iframe");
+    frame.className = "reference-chat-frame";
+    frame.title = "应用模拟对话";
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox");
+    frame.setAttribute("aria-busy", "true");
+    frame.inert = true;
+    loading.hidden = false;
+    retry.hidden = true;
+    status.textContent = "正在打开 应用模拟对话…";
+    frame.src = "./polybuzz-chat/index.html?frame";
+    shell.prepend(frame);
+    slowNotice = setTimeout(() => {
+      status.textContent = "加载比平时慢，正在等待编辑器…";
+    }, 4500);
+    deadline = setTimeout(() => {
+      status.textContent = "没能打开 应用模拟对话，请重试。";
+      retry.hidden = false;
+    }, 12000);
+  }
+  window.addEventListener("message", (event) => {
+    if (event.origin !== location.origin || event.source !== frame?.contentWindow ||
+        event.data?.type !== "frame:chat-editor-ready" || loading.hidden) return;
+    clearClocks();
+    const doc = frame.contentDocument;
+    // On phones, let Frame own the scroll instead of trapping it in a nested page.
+    const fit = () => {
+      const height = frame.clientWidth <= 680 ? doc.body.scrollHeight + 2 + "px" : "";
+      if (height !== frame.style.height) frame.style.height = height;
+    };
+    layoutObserver = new ResizeObserver(fit);
+    for (const panel of doc.querySelectorAll("body > header, body > main")) {
+      layoutObserver.observe(panel);
+    }
+    frame.inert = false;
+    frame.removeAttribute("aria-busy");
+    loading.hidden = true;
+    fit();
+  }, { signal });
+  retry.addEventListener("click", start, { signal });
+  start();
+  cleanups.push(() => {
+    clearClocks();
+    layoutObserver?.disconnect();
+    shell.remove();
+    workspace.classList.remove("reference-chat-workspace");
+  });
+}
+
 function openTool(id, sourceCategory = activeCategory, undoState) {
   const tool = tools.find((item) => item.id === id);
   if (!tool) return;
@@ -13083,14 +13600,16 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
     bubbles: setupBubbles,
     palette: setupPalette,
     chat: setupChatAnimation,
+    "chat-simulator": setupChatSimulator,
     timer: setupTimer,
+    playable: () => setupPlayable({ mountTool, field, input, select, upload, exportButton, registerUndo, settingsControls, recordEdit, cleanups }),
     choices: () => setupChoiceEditor(editorApi()),
   })[id]();
   const state = undoState || toolStates.get(id);
   toolStates.delete(id);
-  if (state) undoEditor.restore(state);
+  if (state && undoEditor) undoEditor.restore(state);
   const presetEditor = undoEditor;
-  setupAccountPresetUI({
+  if (presetEditor && id !== "playable") setupAccountPresetUI({
     button: $("[data-account-preset-open]", $("#workspace")),
     tool: id,
     title: tool.name,
@@ -13103,7 +13622,25 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
   syncUndoButton();
   renderNavigation();
   window.scrollTo({ top: 0, behavior: "instant" });
-  const heading = $(".workspace-heading h1");
+  const workspace = $("#workspace");
+  const oldHeading = $(".workspace-heading", workspace);
+  const actions = $(".workspace-heading-actions", workspace);
+  const settingsHeading = $(".settings-panel > .panel-heading", workspace);
+  if (actions && settingsHeading) {
+    $(".workspace-badge", actions)?.remove();
+    const namingHelp = $("#smart-help-button", workspace);
+    if (namingHelp) actions.prepend(namingHelp);
+    if (actions.children.length) {
+      actions.classList.add("workspace-tool-actions");
+      settingsHeading.classList.add("panel-heading-with-actions");
+      settingsHeading.append(actions);
+    }
+  }
+  oldHeading?.remove();
+  $(".back-button", workspace)?.remove();
+  const heading = $("#breadcrumb-current");
+  heading.setAttribute("role", "heading");
+  heading.setAttribute("aria-level", "1");
   heading.tabIndex = -1;
   heading.focus({ preventScroll: true });
   document.title = `${tools.find((t) => t.id === id).name} — Frame`;
@@ -13266,7 +13803,7 @@ function followToolLink() {
 }
 window.addEventListener("hashchange", followToolLink);
 
-// 全站前置登录 Gatekeeper 逻辑
+// 登录提示不限制本地工具；访客状态仅控制弹窗，不授予账号权限。
 (async function initGlobalAuthGate() {
   const dialog = $("#auth-gate-dialog");
   const status = $("#auth-gate-status");
@@ -13275,12 +13812,35 @@ window.addEventListener("hashchange", followToolLink);
   const avatar = $("#global-user-avatar");
   const userName = $("#global-user-name");
   const logoutBtn = $("#global-logout-btn");
+  const loginBtn = $("#global-login-btn");
+  const guestBtn = $("#auth-guest-btn");
+  const guestKey = "frame:guest-mode";
 
   if (!dialog) return;
+
+  function hasChosenGuest() {
+    try {
+      return sessionStorage.getItem(guestKey) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function continueAsGuest() {
+    try {
+      sessionStorage.setItem(guestKey, "1");
+    } catch {
+      // The current page can still be used when storage is unavailable.
+    }
+    dialog.close();
+    loginBtn?.focus();
+  }
 
   function updateProfileUI(user) {
     if (user && (user.name || user.email || user.id)) {
       if (profileBox) profileBox.hidden = false;
+      if (loginBtn) loginBtn.hidden = true;
+      try { sessionStorage.removeItem(guestKey); } catch {}
       if (userName) userName.textContent = user.name || user.email || "已登录";
       if (user.picture && avatar) {
         avatar.src = user.picture;
@@ -13291,13 +13851,18 @@ window.addEventListener("hashchange", followToolLink);
       if (dialog.open) dialog.close();
     } else {
       if (profileBox) profileBox.hidden = true;
-      if (!dialog.open) dialog.showModal();
+      if (loginBtn) loginBtn.hidden = false;
+      if (!hasChosenGuest() && !dialog.open) dialog.showModal();
     }
   }
 
-  // 防止用户按 ESC 关闭弹窗
-  dialog.addEventListener("cancel", (e) => {
-    e.preventDefault();
+  guestBtn?.addEventListener("click", continueAsGuest);
+  loginBtn?.addEventListener("click", () => {
+    if (!dialog.open) dialog.showModal();
+  });
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    continueAsGuest();
   });
 
   if (logoutBtn) {
@@ -13318,7 +13883,7 @@ window.addEventListener("hashchange", followToolLink);
       return;
     }
 
-    // 未登录，弹出强登录窗口
+    // 未登录时显示登录选择，访客刷新同一个标签页不重复弹出。
     updateProfileUI(null);
 
     const clientId = data.googleClientId;
@@ -13377,13 +13942,16 @@ window.addEventListener("hashchange", followToolLink);
       googleBtnBox.innerHTML = '<span style="font-size:12px;color:#94a3b8;">Google 登录未配置</span>';
     }
   } catch (err) {
-    // 离线或纯静态模式下若无 auth 服务，弹出提示但不完全卡死
+    // Keep the workspace accessible if authentication is offline.
+    if (loginBtn) loginBtn.hidden = false;
+    if (status) status.textContent = "暂时无法连接登录服务，你仍可使用本地工具。";
     console.warn("Auth config check error:", err);
   }
 })();
 hydrateIcons();
 renderTools();
 followToolLink();
+delete document.documentElement.dataset.chatBoot;
 
 
 })();

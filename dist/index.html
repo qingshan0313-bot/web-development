@@ -10,12 +10,12 @@
     />
     <title>Frame — 素材工具台</title>
     <link rel="icon" href="icon.svg?v=9e25cfb944f09665" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css?v=bbdefa95ba509f87" />
+    <link rel="stylesheet" href="styles.css?v=15de533f04f80ba5" />
     <link rel="stylesheet" href="chat.css?v=3f1b8054387577ce" />
     <link rel="stylesheet" href="choice.css?v=2be024591fa31c46" />
     <link rel="stylesheet" href="mix.css?v=a14db871c86d999a" />
-    <link rel="stylesheet" href="smart.css?v=4971dc197a96ff9f" />
-    <script src="app.bundle.js?v=0bdd891524e0c8b0" defer></script>
+    <link rel="stylesheet" href="smart.css?v=4cd636520aca9f97" />
+    <script src="app.bundle.js?v=6be9283585f3bbac" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -52,6 +52,7 @@
               <span id="global-user-name"></span>
               <button id="global-logout-btn" type="button" class="button secondary mini">退出</button>
             </div>
+            <button id="global-login-btn" type="button" class="button secondary mini global-login-button" aria-haspopup="dialog" aria-controls="auth-gate-dialog" hidden>登录</button>
             <button id="undo" type="button" class="button secondary undo-button"
               data-action="undo" aria-keyshortcuts="Control+Z Meta+Z"
               title="撤销（Ctrl / ⌘ + Z）" disabled>撤销</button>
@@ -66,15 +67,15 @@
           </div>
         </header>
 
-        <!-- 全站前置登录遮罩弹窗 -->
-        <dialog id="auth-gate-dialog" class="auth-gate-dialog">
+        <!-- 登录与访客入口 -->
+        <dialog id="auth-gate-dialog" class="auth-gate-dialog" aria-labelledby="auth-gate-title" aria-describedby="auth-gate-description">
           <div class="auth-gate-content">
             <div class="auth-gate-brand">
               <span class="brand-mark">
                 <svg viewBox="0 0 24 24"><path d="M8 4H4v5M16 4h4v5M4 15v5h4M20 15v5h-4M9 9h6v6H9z"/></svg>
               </span>
-              <h2>欢迎使用 Frame 素材工具台</h2>
-              <p>请先登录您的账号以解锁全部创作工具与云端预设同步功能。</p>
+              <h2 id="auth-gate-title">欢迎使用 Frame 素材工具台</h2>
+              <p id="auth-gate-description">可以先使用工作台；保存和跨设备载入账号预设需要登录。</p>
             </div>
             <div id="auth-gate-status" class="auth-gate-status" role="status"></div>
             <div class="auth-gate-actions">
@@ -83,6 +84,7 @@
                 <img src="chatgpt-icon.svg?v=abbcf3952ad7a21d" width="18" height="18" alt="" />
                 <span>使用 ChatGPT 登录</span>
               </a>
+              <button id="auth-guest-btn" type="button" class="button secondary auth-guest-button">暂不登录</button>
             </div>
             <div class="auth-gate-footer">
               <span>所有素材仅在本地浏览器处理，保护您的创作隐私与资产安全。</span>
@@ -172,7 +174,34 @@
             >
           </footer>
         </main>
-        <main id="workspace" class="workspace" hidden></main>
+        <main id="workspace" class="workspace" hidden>
+          <div class="reference-chat-loading">
+            <div class="reference-chat-placeholder" aria-hidden="true">
+              <div class="chat-sk-project"><span></span><span></span></div>
+              <div class="chat-sk-assets"><span></span><span></span><span></span></div>
+              <div class="chat-sk-properties"><span></span><span></span><span></span><span></span></div>
+              <div class="chat-sk-preview"><span class="chat-sk-phone"></span></div>
+              <div class="chat-sk-timeline"><span></span><span></span><span></span></div>
+            </div>
+            <div class="chat-sk-status">
+              <p role="status">正在打开 应用模拟对话…</p>
+              <button type="button" class="button secondary" data-retry-chat-load hidden>重新加载</button>
+            </div>
+          </div>
+        </main>
+        <script>
+          if (location.hash === "#chat-simulator") {
+            document.documentElement.dataset.chatBoot = "";
+            const startup = document.querySelector(".reference-chat-loading");
+            const retry = startup.querySelector("[data-retry-chat-load]");
+            retry.addEventListener("click", () => location.reload());
+            setTimeout(() => {
+              if (!document.documentElement.hasAttribute("data-chat-boot")) return;
+              startup.querySelector("[role=status]").textContent = "工作区未能及时加载，请重试。";
+              retry.hidden = false;
+            }, 12000);
+          }
+        </script>
       </div>
     </div>
     <dialog id="help-dialog" class="help-dialog">

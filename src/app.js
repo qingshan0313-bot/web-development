@@ -1,3 +1,4 @@
+import { setupPlayable } from "./playable.js";
 import { accountPresetControlIds, normalizeAccountPreset } from "./account-preset-model.js";
 import { setupAccountPresetUI } from "./account-preset-ui.js";
 import { copyUndoState, createUndoHistory } from "./undo-history.js";
@@ -155,6 +156,15 @@ const tools = [
     format: "MP4 / MOV / WebM / PNG",
   },
   {
+    id: "playable",
+    name: "H5 试玩",
+    category: "video",
+    description: "让观众点击剧情，或与角色聊天",
+    meta: "互动素材 · HTML",
+    subtitle: "选择模板，导入竖屏视频，预览后导出单文件广告。",
+    format: "9:16 · HTML",
+  },
+  {
     id: "polaroid",
     name: "相纸图",
     category: "image",
@@ -195,6 +205,7 @@ function artwork(id) {
     chat: '<div class="chat-art"><div class="chat-bubble">今天，也要去看风景吗？</div><div class="chat-bubble reply">当然，出发吧。</div><div class="chat-bubble"><span class="typing-dots"><i></i><i></i><i></i></span></div></div>',
     timer:
       '<div class="timer-art"><span class="timer-digit">0</span><span class="timer-digit">0</span><span class="timer-colon">:</span><span class="timer-digit">1</span><span class="timer-digit">0</span></div>',
+    playable: `<div class="playable-art">${icon("play")}<span>继续剧情　→</span></div>`,
     choices: `<div class="choice-art"><div class="choice-line"><b>A</b><i></i></div><div class="choice-line selected"><b>B</b><i></i>${icon("check")}</div><div class="choice-line"><b>C</b><i></i></div></div>`,
     polaroid:
       '<div class="polaroid-art"><div class="polaroid-photo"></div></div><div class="polaroid-art second"><div class="polaroid-photo"></div></div>',
@@ -702,7 +713,7 @@ function mountTool(id, settings, preview, sidebar = "") {
     id === "smart" ? "可选 AI 分析" : "浏览器处理";
   const tool = tools.find((t) => t.id === id);
   $("#workspace").innerHTML =
-    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${id === "choices" ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
+    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${["choices","playable"].includes(id) ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
   $("#breadcrumb-current").textContent = tool.name;
   $$(".upload-box").forEach((box) => {
     const fileInput = $("input", box);
@@ -2201,13 +2212,14 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
     chat: setupChatAnimation,
     "chat-simulator": setupChatSimulator,
     timer: setupTimer,
+    playable: () => setupPlayable({ mountTool, field, input, select, upload, exportButton, registerUndo, settingsControls, recordEdit, cleanups }),
     choices: () => setupChoiceEditor(editorApi()),
   })[id]();
   const state = undoState || toolStates.get(id);
   toolStates.delete(id);
   if (state && undoEditor) undoEditor.restore(state);
   const presetEditor = undoEditor;
-  if (presetEditor) setupAccountPresetUI({
+  if (presetEditor && id !== "playable") setupAccountPresetUI({
     button: $("[data-account-preset-open]", $("#workspace")),
     tool: id,
     title: tool.name,
