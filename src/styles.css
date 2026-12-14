@@ -3014,3 +3014,11 @@ html[data-chat-boot] #home { display: none; }
 #ad-status { font-size: 13px; overflow-wrap: anywhere; }
 #ad-status:empty { display:none; }
 #settings:has(#ad-mode) .upload-box { margin-bottom: 14px; overflow-wrap: anywhere; }
+.ad-picker { position:relative; }
+.ad-picker .upload-box { padding-inline: 30px; }
+.ad-picker small { max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.ad-picker button { position:absolute; right:6px; top:6px; background:#edf0f6; border-radius:50%; width:23px; height:23px; }
+.ad-help { color:#6c758a; font-size:12px; margin-bottom:12px; }
+#settings:has(#ad-mode) details { margin-bottom:14px; border-top:1px solid var(--line); }
+#settings:has(#ad-mode) summary { padding:12px 0; font-size:13px; font-weight:600; cursor:pointer; }
+@media(min-width:900px){.preview-panel:has(.playable-stage){position:sticky;top:78px}}

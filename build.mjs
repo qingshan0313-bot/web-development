@@ -33,6 +33,7 @@ const modules = [
   "choice-renderer",
   "choice-audio",
   "choice-ui",
+  "playable-scene",
   "playable",
   "mix-model",
   "video-join",
