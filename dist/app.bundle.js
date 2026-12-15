@@ -5169,9 +5169,11 @@ ${keyboardCss}
 .rin #art video{width:100%;height:100%;object-fit:cover;object-position:center 35%}
 @media(max-height:550px){.rin section:has(form){bottom:3%;max-height:calc(97% - 51px)}.rin section:has(form) form{margin:5px 0}.rin .keys{gap:3px;padding:4px}.rin .keys button{height:clamp(21px,6vh,28px)}}
 
+@media(max-height:520px){.ghost section:has(.line):not(:has(.option)){top:clamp(56px,calc(100% - 175px),44.5%);bottom:auto;max-height:52%}}
 .ghost #art video{width:100%;height:100%;object-fit:cover;object-position:50% 25%}
 .ghost #art:has(video){transform:none!important}
-@media(orientation:portrait){
+/* A wide desktop window still contains a tall portrait creative. */
+@media(min-height:521px){
  .ghost section{top:44.5%;bottom:auto;max-height:calc(51% - env(safe-area-inset-bottom))}
  .ghost .intro{margin:2% 3%}
  .ghost .line{line-height:1.36;padding:clamp(5px,1dvh,12px) 14px;margin-top:clamp(4px,.65dvh,8px)}
@@ -5179,7 +5181,7 @@ ${keyboardCss}
  .ghost .option{margin-top:clamp(5px,.8dvh,10px);min-height:43px;padding:clamp(5px,.85dvh,11px) 12px}
  .ghost .option:after{line-height:1}
 }
-@media(orientation:portrait) and (max-height:660px){
+@media(min-height:521px) and (max-height:660px){
  .ghost .line{padding:5px 11px;margin-top:4px}
  .ghost .hint{margin-top:5px}
  .ghost .option{margin-top:5px;padding:4px 10px}
