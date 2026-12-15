@@ -197,7 +197,7 @@ export async function handleSmartRelay(
   try {
     if (pathname === "/api/spark") {
       try {
-        const body = await readJson(request, signal, 65536,
+        const body = await readJson(request, signal, 3 * 1024 * 1024,
           failure(413, "请求过大"), failure(400, "请求无效"));
         return await sparkRequest(body, signal);
       } catch (error) {
@@ -305,6 +305,43 @@ async function sparkRequest(body, signal) {
       return errorResponse("请检查提示词和请求编号。", 400);
     name = image ? "submit_seedream_image" : "submit_seedance_multimodal";
     args = { promptText, idempotencyKey, ...(image ? { count: 1 } : { batchCount: 1 }) };
+    if (image && body.model) {
+      if (!["doubao@doubao-seedream-5-0-pro-260628", "doubao@doubao-seedream-5-0-flash-260915",
+        "doubao@doubao-seedream-5-5-261028", "openai@gpt-image-2", "openai@gpt-image-2.5-flare",
+        "openai@gpt-image-2.5-sunburst", "google@gemini-3-pro-image"].includes(body.model))
+        return errorResponse("图片模型无效。", 400);
+      Object.assign(args, { models: [body.model], size: "9:16" });
+    }
+    if (body.frame !== undefined) {
+      if (typeof body.frame !== "string" || !body.frame.startsWith("data:image/jpeg;base64,/9j/"))
+        return errorResponse("请检查参考画面。", 400);
+      if (image) {
+        const { capability, style, extension } = body;
+        if (!["image_refinement", "image_expansion"].includes(capability) ||
+            typeof style !== "string" || !style.trim() || style.length > 80)
+          return errorResponse("请检查图片处理模式和风格。", 400);
+        name = "submit_spark_material_task";
+        args = { capability, style, promptText, idempotencyKey,
+          imageFiles: [{ name: "portrait.jpg", mimeType: "image/jpeg", data: body.frame }] };
+        if (capability === "image_refinement") args.size = "2k";
+        else {
+          args.extension = {};
+          for (const key of ["top", "bottom", "left", "right"]) {
+            const n = extension?.[key];
+            if (!Number.isInteger(n) || n < 0 || n > 512 || n % 8)
+              return errorResponse("扩图尺寸无效。", 400);
+            args.extension[key] = n;
+          }
+        }
+      } else {
+      if (![4, 5, 6, 8].includes(body.duration)) return errorResponse("视频时长无效。", 400);
+      Object.assign(args, {
+        promptText: "[img_1] " + promptText, aspectRatio: "9:16", resolution: "720p",
+        duration: body.duration, models: ["doubao@doubao-seedance-2-0-260128"],
+        imageFiles: [{ name: "portrait.jpg", mimeType: "image/jpeg", data: body.frame }],
+      });
+      }
+    }
   } else return errorResponse("未知操作。", 400);
 
   const response = await fetch("https://marketspark.yukework.com/spark/mcp", {

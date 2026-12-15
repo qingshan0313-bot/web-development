@@ -5778,8 +5778,10 @@ function setupPlayable({
       ),
     ),
   );
+  const frameTools = id =>
+    `<button type="button" class="button secondary mini ad-frame-tools" data-frame-slot="${id}">转 9:16 · 画面生视频</button>`;
   const fileBox = (id, title) =>
-    upload("ad-" + id, title, "竖屏 MP4 · 建议 720p", "video/mp4", false, true);
+    upload("ad-" + id, title, "竖屏 MP4 · 建议 720p", "video/mp4", false, true) + frameTools(id);
   const presets = {
     branch: [
       "秘密の約束",
@@ -5866,7 +5868,7 @@ function setupPlayable({
       ),
     );
     const picker = (k) =>
-      `<div class="ad-picker">${upload("ad-" + prefix(m, k), label(k), k === "art" ? "JPG / PNG / WebP / MP4" : k === "logo" ? "PNG / WebP / JPG" : "MP3 / M4A", accept(k), false, true)}<button type="button" hidden id="ad-${prefix(m, k)}-remove" aria-label="移除${label(k)}">×</button></div>`;
+      `<div class="ad-picker">${upload("ad-" + prefix(m, k), label(k), k === "art" ? "JPG / PNG / WebP / MP4" : k === "logo" ? "PNG / WebP / JPG" : "MP3 / M4A", accept(k), false, true)}<button type="button" hidden id="ad-${prefix(m, k)}-remove" aria-label="移除${label(k)}">×</button></div>` + (k === "art" ? frameTools(prefix(m, k)) : "");
     return `<div hidden id="ad-${m}"><p class="ad-help">${m === "rin" ? "两次自由输入 · 点按或滑动日文假名键" : "两轮 A/B 选择 · 四条路径汇合"}。</p>${names(m).slice(0, 3).map(picker).join("")}${m === "branch" ? "<details><summary>角色配音 · 6 段</summary>" + names(m).slice(3).map(picker).join("") + "</details>" : ""}
  <details open><summary>互动文案</summary>${text.slice(0, -8).join("")}</details>
  <details><summary>品牌与结束页</summary>${text.slice(-8, -2).join("")}</details>${text.slice(-2).join("")}</div>`;
@@ -5913,6 +5915,24 @@ function setupPlayable({
     urls.forEach((url) => URL.revokeObjectURL(url));
     urls = [];
   };
+  for (const button of document.querySelectorAll("[data-frame-slot]")) {
+    const id = button.dataset.frameSlot;
+    button.onclick = () => {
+      const original = files[id];
+      document.dispatchEvent(new CustomEvent("frame:portrait", { detail: {
+        file: original, videoOnly: !id.endsWith("-art"),
+        apply(file) {
+          if (!button.isConnected) return false;
+          if (files[id] !== original && !confirm("素材已更新，确认替换当前素材？")) return false;
+          recordEdit(() => {
+            files[id] = file;
+            preview();
+          });
+          return true;
+        },
+      }}));
+    };
+  }
   const pending = new Map();
   const backgrounds = new WeakMap();
   const mode = () => $("mode").value;

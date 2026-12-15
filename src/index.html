@@ -245,15 +245,53 @@
       <button class="button primary" data-action="close-help">开始使用</button>
     </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <dialog id="portrait" class="help-dialog" aria-label="试玩画面适配">
+      <button class="button secondary mini" id="portrait-close" style="float:right">关闭</button>
+      <h2>试玩画面 · 9:16</h2>
+      <p>本机处理 · 可从视频中选取一帧。仅提交生成时上传预览画面。</p>
+      <div class="portrait-grid">
+        <canvas width="720" height="1280" id="portrait-preview"></canvas>
+        <div>
+          <label>选择图片或视频<input id="portrait-file" type="file" accept="image/*,video/mp4"></label>
+          <label hidden>选择视频帧<input id="portrait-time" type="range" min="0" step="0.04"></label>
+          <label>构图<select id="portrait-fit"><option value="crop">铺满裁切</option><option value="fit">保留全图 · 模糊补边</option></select></label>
+          <label>画面位置<input id="portrait-position" type="range" value="50"></label>
+          <p id="portrait-info" role="status">请选择素材</p>
+        </div>
+      </div>
+      <div class="portrait-actions">
+        <button class="button secondary mini" id="portrait-save">下载 JPG</button>
+        <button class="button secondary mini" id="portrait-apply">用作背景</button>
+        <button class="button secondary mini" id="portrait-enhance">图片增强</button>
+        <button class="button secondary mini" id="portrait-expand">AI 扩图 9:16</button>
+        <button class="button primary mini" id="portrait-video">画面生视频 →</button>
+      </div>
+    </dialog>
     <dialog id="spark" class="help-dialog" aria-labelledby="spark-title">
       <button class="button secondary mini" id="spark-close" aria-label="关闭" style="float:right">关闭</button>
       <h2 id="spark-title">Ad Spark 创意助手</h2>
       <p>Token 仅在当前页面使用，经 Frame 服务端转发至 Ad Spark。</p>
       <label>访问 Token<input type="password" autocomplete="off" id="spark-token" placeholder="spark_mcp_…" /></label>
       <button class="button secondary mini" id="spark-test">测试连接</button>
+      <div id="spark-reference" hidden>
+        <img alt="参考画面" width="72" />
+        <strong id="spark-operation"></strong>
+        <label>风格键（由 Spark 校验）<input id="spark-style" value="default" maxlength="80"></label>
+        <label>Seedance 2.0 · 9:16 · 720p<select id="spark-duration"><option value="4">4 秒</option><option value="5">5 秒</option><option value="6">6 秒</option><option value="8">8 秒</option></select></label>
+        <button class="button secondary mini" id="spark-detach">移除参考画面</button>
+      </div>
       <label>生成类型<select id="spark-type"><option value="image">图片 · Seedream</option><option value="video">视频 · Seedance</option></select></label>
+      <label>文生图模型 · 9:16<select id="spark-model">
+        <option value="doubao@doubao-seedream-5-0-pro-260628">Seedream 5.0 Pro</option>
+        <option value="openai@gpt-image-2">GPT Image 2</option>
+        <option value="openai@gpt-image-2.5-flare">GPT Image 2.5 Flare</option>
+        <option value="openai@gpt-image-2.5-sunburst">GPT Image 2.5 Sunburst</option>
+        <option value="doubao@doubao-seedream-5-0-flash-260915">Seedream 5.0 Flash</option>
+        <option value="doubao@doubao-seedream-5-5-261028">Seedream 5.5</option>
+        <option value="google@gemini-3-pro-image">Gemini 3 Pro Image</option>
+      </select></label>
       <label>提示词<textarea id="spark-prompt" maxlength="4000" rows="4" placeholder="描述主体、场景、光线和镜头运动…"></textarea></label>
-      <p>按 Spark 默认参数生成 1 份，可能消耗账户额度。</p>
+      <p>生成 1 份，可能消耗账户额度。</p>
       <button class="button primary" id="spark-submit">提交生成</button>
       <details><summary>查询已有任务</summary>
         <input id="spark-id" inputmode="numeric" aria-label="任务编号" placeholder="任务编号 reqId" />

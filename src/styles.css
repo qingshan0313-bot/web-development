@@ -3035,3 +3035,14 @@ html[data-chat-boot] #home { display: none; }
 #spark summary { cursor: pointer; color: #666; }
 #spark-results a { text-decoration: underline; }
 #spark-open { white-space: nowrap; }
+
+.ad-frame-tools { width:100%; margin: 4px 0 14px; }
+#portrait { padding:24px; max-height:92dvh; overflow:auto; }
+.portrait-grid { display:grid; grid-template-columns:40% minmax(0,1fr); gap:18px; align-items:center; }
+#portrait-preview { width:100%; background:#e8e8e8; border-radius:12px; }
+#portrait label { font-size:13px; }
+#portrait :is(input,select) { width:100%; margin:6px 0 14px; display:block; }
+.portrait-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:18px; }
+#portrait .button { margin:0; }
+#spark-reference img { vertical-align:middle; margin:10px 14px 10px 0; border-radius:6px; }
+#spark [hidden], #portrait [hidden] { display:none; }
