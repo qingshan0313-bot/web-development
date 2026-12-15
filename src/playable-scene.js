@@ -189,6 +189,15 @@ header strong{display:flex;align-items:center;gap:7px;font-size:21px;letter-spac
 .rin form{margin:10px 0 8px}
 ${keyboardCss}
 [hidden]{display:none!important}#art video{width:100%;height:100%;object-fit:cover}.card{overflow-wrap:anywhere}
+
+.rin section:has(form){display:flex;flex-direction:column;overflow:hidden;bottom:max(6.5%,calc(env(safe-area-inset-bottom) + 23px));max-height:calc(100% - max(6.5%,calc(env(safe-area-inset-bottom) + 23px)) - max(70px,calc(env(safe-area-inset-top) + 50px)))}
+.rin .thread{min-height:0;max-height:clamp(118px,29dvh,300px);overflow:auto;scrollbar-width:none;overscroll-behavior:contain;padding:1px 0 4px}
+.rin section:has(form) form{margin:clamp(13px,3.2dvh,32px) 0 8px;flex:none}
+.rin .keys{flex:none}
+@media(max-height:790px){.rin .thread:has(.me)>:nth-child(-n+2){display:none}}
+.rin .waiting .keys{pointer-events:none;opacity:.7}
+.rin #art video{width:100%;height:100%;object-fit:cover;object-position:center 35%}
+@media(max-height:550px){.rin section:has(form){bottom:3%;max-height:calc(97% - 51px)}.rin section:has(form) form{margin:5px 0}.rin .keys{gap:3px;padding:4px}.rin .keys button{height:clamp(21px,6vh,28px)}}
 </style>
 <main class=""><div id="art"></div><header><button id="sound" aria-label="音声を切り替える"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z"/><path id="waves" d="M16 9l6 6m0-6-6 6"/></svg></button><button id="restart" aria-label="最初から"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg></button><strong><img hidden alt=""><span></span></strong></header>
 <section aria-live="polite"></section><footer></footer></main>
@@ -212,6 +221,7 @@ function scene(c, keyboard) {
   if (c.video) {
     video = document.createElement("video");
     video.muted = video.loop = video.playsInline = video.autoplay = true;
+    video.setAttribute("muted", "");
     video.src = c.art;
     $("#art").append(video);
   } else if (c.art)
@@ -233,6 +243,7 @@ function scene(c, keyboard) {
     $("#sound").setAttribute("aria-pressed", String(!off));
   }
   function start() {
+    if (video?.paused) video.play().catch(() => {});
     begun = true;
     icons();
     if (c.music && !muted && music.paused) music.play().catch(() => {});
@@ -397,6 +408,12 @@ function scene(c, keyboard) {
     return init;
   }
   function chat() {
+    let thread;
+    function message(text, cls = "line") {
+      const node = add("div", text, cls, thread);
+      thread.scrollTop = thread.scrollHeight;
+      return node;
+    }
     function composer() {
       const f = add("form", ""),
         input = add("input", "", "", f),
@@ -418,31 +435,36 @@ function scene(c, keyboard) {
       input.onfocus = start;
       input.onclick = start;
       keyboard(input, keys, update, start);
-      box.scrollTop = box.scrollHeight;
+      thread.scrollTop = thread.scrollHeight;
       f.onsubmit = (e) => {
         e.preventDefault();
         const t = input.value.trim();
         if (!t || !f.isConnected) return;
         start();
-        f.remove();
-        keys.remove();
+        if (input.disabled) return;
         if (step++) return finish();
-        add("div", "あなた", "meta right");
-        line(t, true);
-        add("div", "既読", "meta right");
-        const status = line("入力中...");
+        input.blur();
+        input.value = "";
+        input.disabled = send.disabled = keys.inert = true;
+        box.classList.add("waiting");
+        message("あなた", "meta right");
+        message(t, "line me");
+        message("既読", "meta right");
+        const status = message("入力中...");
         wait(1350, () => {
           status.remove();
-          $("#art").style.transform = "scale(1.07)";
-          line(c.reply);
-          composer();
+          message(c.reply);
+          box.classList.remove("waiting");
+          input.disabled = keys.inert = false;
         });
       };
     }
     function init() {
       box.replaceChildren();
-      add("div", c.who, "meta");
-      line(c.hello);
+      box.classList.remove("waiting");
+      thread = add("div", "", "thread");
+      message(c.who, "meta");
+      message(c.hello);
       composer();
     }
 
