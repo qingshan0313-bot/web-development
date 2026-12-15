@@ -167,7 +167,7 @@ async function readJson(message, signal, limit, tooLarge, invalid) {
 
 export async function handleSmartRelay(
   request,
-  { expectedOrigin = new URL(request.url).origin, maxConcurrent = 4 } = {},
+  { expectedOrigin = new URL(request.url).origin, maxConcurrent = 4, sparkFetch = fetch } = {},
 ) {
   const { pathname } = new URL(request.url);
   if (pathname === "/api/capabilities") {
@@ -203,13 +203,17 @@ export async function handleSmartRelay(
         const operation = body?.action === "test" ? "连接测试" : readOnly ? "进度查询" : "生成请求";
         for (let attempt = 0; ; attempt++) {
           try {
-            const result = await sparkRequest(body, signal);
+            const attemptSignal = readOnly ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : signal;
+            const result = await sparkRequest(body, attemptSignal, sparkFetch);
             if (!readOnly || attempt || ![502, 503, 504].includes(result.status)) return result;
           } catch (error) {
             if (!readOnly || attempt || signal.aborted) {
-              const code = error.cause?.code;
-              const timeout = signal.aborted || /TIMEOUT|TIMEDOUT/.test(code);
-              const reason = timeout ? "连接超时" :
+              const code = error.cause?.code || error.code;
+              const connectionTimeout = /CONNECT_TIMEOUT|ETIMEDOUT/.test(code);
+              const timeout = connectionTimeout || signal.aborted || error.name === "TimeoutError" ||
+                error.name === "AbortError" || /TIMEOUT/.test(code);
+              const reason = connectionTimeout ? "连接 Spark 超时，请检查公司内网或 VPN" :
+                timeout ? "等待 Spark 响应超时" :
                 ["ENOTFOUND", "EAI_AGAIN"].includes(code) ? "无法解析 Spark 域名" :
                 error instanceof SyntaxError ? "Spark 返回的数据格式异常" : "无法连接 Spark 服务";
               const advice = readOnly ? "请稍后重试。" : "提交状态未知，请先核实 Spark 记录，避免重复扣费。";
@@ -304,7 +308,7 @@ export async function handleSmartRelay(
   }
 }
 
-async function sparkRequest(body, signal) {
+async function sparkRequest(body, signal, sparkFetch) {
   const { token, action, promptText, reqId, idempotencyKey } = body || {};
   if (typeof token !== "string" || !/^spark_mcp_[\w-]{8,256}$/.test(token))
     return errorResponse("请填写有效的 Spark Token。", 400);
@@ -362,7 +366,7 @@ async function sparkRequest(body, signal) {
     }
   } else return errorResponse("未知操作。", 400);
 
-  const response = await fetch("https://marketspark.yukework.com/spark/mcp", {
+  const response = await sparkFetch("https://marketspark.yukework.com/spark/mcp", {
     method: "POST", redirect: "error", signal,
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json",
       Accept: "application/json, text/event-stream" },
