@@ -215,6 +215,23 @@ ${keyboardCss}
 .rin .waiting .keys{pointer-events:none;opacity:.7}
 .rin #art video{width:100%;height:100%;object-fit:cover;object-position:center 35%}
 @media(max-height:550px){.rin section:has(form){bottom:3%;max-height:calc(97% - 51px)}.rin section:has(form) form{margin:5px 0}.rin .keys{gap:3px;padding:4px}.rin .keys button{height:clamp(21px,6vh,28px)}}
+
+.ghost #art video{width:100%;height:100%;object-fit:cover;object-position:50% 25%}
+.ghost #art:has(video){transform:none!important}
+@media(orientation:portrait){
+ .ghost section{top:44.5%;bottom:auto;max-height:calc(51% - env(safe-area-inset-bottom))}
+ .ghost .intro{margin:2% 3%}
+ .ghost .line{line-height:1.36;padding:clamp(5px,1dvh,12px) 14px;margin-top:clamp(4px,.65dvh,8px)}
+ .ghost .hint{margin-top:clamp(6px,1.3dvh,17px)}
+ .ghost .option{margin-top:clamp(5px,.8dvh,10px);min-height:43px;padding:clamp(5px,.85dvh,11px) 12px}
+ .ghost .option:after{line-height:1}
+}
+@media(orientation:portrait) and (max-height:660px){
+ .ghost .line{padding:5px 11px;margin-top:4px}
+ .ghost .hint{margin-top:5px}
+ .ghost .option{margin-top:5px;padding:4px 10px}
+ .ghost .card{padding:10px}
+}
 </style>
 <main class=""><div id="art"></div><header><button id="sound" aria-label="音声を切り替える"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z"/><path id="waves" d="M16 9l6 6m0-6-6 6"/></svg></button><button id="restart" aria-label="最初から"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg></button><strong><img hidden alt=""><span></span></strong></header>
 <section aria-live="polite"></section><footer></footer></main>
@@ -314,7 +331,12 @@ function scene(c, keyboard) {
       $(".card button").textContent = "プレビュー完了";
       return;
     }
-    const url = /android/i.test(navigator.userAgent) ? c.android : c.ios;
+    const url =
+      c.ios &&
+      (/iphone|ipad|ipod/i.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))
+        ? c.ios
+        : c.android;
     api.open(url);
   }
   function finish() {

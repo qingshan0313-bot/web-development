@@ -5168,6 +5168,23 @@ ${keyboardCss}
 .rin .waiting .keys{pointer-events:none;opacity:.7}
 .rin #art video{width:100%;height:100%;object-fit:cover;object-position:center 35%}
 @media(max-height:550px){.rin section:has(form){bottom:3%;max-height:calc(97% - 51px)}.rin section:has(form) form{margin:5px 0}.rin .keys{gap:3px;padding:4px}.rin .keys button{height:clamp(21px,6vh,28px)}}
+
+.ghost #art video{width:100%;height:100%;object-fit:cover;object-position:50% 25%}
+.ghost #art:has(video){transform:none!important}
+@media(orientation:portrait){
+ .ghost section{top:44.5%;bottom:auto;max-height:calc(51% - env(safe-area-inset-bottom))}
+ .ghost .intro{margin:2% 3%}
+ .ghost .line{line-height:1.36;padding:clamp(5px,1dvh,12px) 14px;margin-top:clamp(4px,.65dvh,8px)}
+ .ghost .hint{margin-top:clamp(6px,1.3dvh,17px)}
+ .ghost .option{margin-top:clamp(5px,.8dvh,10px);min-height:43px;padding:clamp(5px,.85dvh,11px) 12px}
+ .ghost .option:after{line-height:1}
+}
+@media(orientation:portrait) and (max-height:660px){
+ .ghost .line{padding:5px 11px;margin-top:4px}
+ .ghost .hint{margin-top:5px}
+ .ghost .option{margin-top:5px;padding:4px 10px}
+ .ghost .card{padding:10px}
+}
 </style>
 <main class=""><div id="art"></div><header><button id="sound" aria-label="音声を切り替える"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z"/><path id="waves" d="M16 9l6 6m0-6-6 6"/></svg></button><button id="restart" aria-label="最初から"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg></button><strong><img hidden alt=""><span></span></strong></header>
 <section aria-live="polite"></section><footer></footer></main>
@@ -5267,7 +5284,12 @@ function scene(c, keyboard) {
       $(".card button").textContent = "プレビュー完了";
       return;
     }
-    const url = /android/i.test(navigator.userAgent) ? c.android : c.ios;
+    const url =
+      c.ios &&
+      (/iphone|ipad|ipod/i.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))
+        ? c.ios
+        : c.android;
     api.open(url);
   }
   function finish() {
@@ -5517,7 +5539,7 @@ function play(c, keyboard) {
       const url =
         /iphone|ipad|ipod/i.test(navigator.userAgent) ||
         (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
-          ? c.ios
+          ? c.ios || c.android
           : c.android;
       api.open(url);
     });
@@ -5613,6 +5635,8 @@ function build(c) {
       ")",
   );
 }
+const defaultStore =
+  "https://play.google.com/store/apps/details?id=live.musetale.story";
 const maxSize = 5000000;
 function tooLarge(blob, status) {
   if (blob.size <= maxSize) return false;
@@ -5639,9 +5663,9 @@ function setupPlayable({
     ["hello", "开场白", "あ、やっと来た！会いたかったよ。"],
     ["reply", "固定回复", "ほんと？もっと話そうよ！"],
     ["hint", "输入提示", "メッセージを入力"],
-    ["cta", "下载按钮", "今すぐダウンロード"],
-    ["ios", "iOS 商店链接", ""],
-    ["android", "Android 商店链接", ""],
+    ["cta", "下载按钮", "無料ダウンロード"],
+    ["ios", "iOS 专用链接（选填）", ""],
+    ["android", "默认下载链接 · Google Play", defaultStore],
   ];
   const controls = fields.map(([key, title, value]) =>
     field(
@@ -5677,7 +5701,7 @@ function setupPlayable({
       "秘密の約束",
       "もっと話そう。",
       "#約束",
-      "続きを見る",
+      "無料ダウンロード",
     ],
     rin: [
       "ユナ",
@@ -5687,7 +5711,7 @@ function setupPlayable({
       "二人だけの時間",
       "もっと話そう。",
       "タップして続ける ↓",
-      "続きを見る",
+      "無料ダウンロード",
     ],
   };
   const media = { art: "角色背景", logo: "Logo", music: "背景音乐" };
@@ -5716,8 +5740,8 @@ function setupPlayable({
     ...sceneLabels[m],
     brand: "品牌名",
     footer: "底部说明",
-    ios: "iOS / 官网链接",
-    android: "Android 链接",
+    ios: "iOS 专用链接（选填）",
+    android: "默认下载链接 · Google Play",
   });
   const prefix = (m, k) => m + "-" + k;
   function panel(m) {
@@ -5726,12 +5750,14 @@ function setupPlayable({
         title,
         input(
           "ad-" + prefix(m, k),
-          presets[m][i] ??
-            (k === "brand"
-              ? "AI Chat"
-              : k === "footer"
-                ? "このコンテンツは生成AIを活用して作成されています"
-                : ""),
+          k === "android"
+            ? defaultStore
+            : (presets[m][i] ??
+                (k === "brand"
+                  ? "AI Chat"
+                  : k === "footer"
+                    ? "このコンテンツは生成AIを活用して作成されています"
+                    : "")),
           "text",
           k === "ios" || k === "android"
             ? 'placeholder="https://"'
@@ -5890,7 +5916,7 @@ function setupPlayable({
         return;
       }
       for (const k of Object.keys(sceneFields(m))) {
-        if (k === "footer" || k === "tags") continue;
+        if (k === "footer" || k === "tags" || (k === "ios" && !c.ios)) continue;
         if (
           !c[k] ||
           (["ios", "android"].includes(k) &&
@@ -6044,6 +6070,7 @@ function setupPlayable({
     for (const el of document.querySelectorAll("#settings input[type=text]")) {
       if (
         el.offsetWidth &&
+        !(el.id === "ad-ios" && !el.value.trim()) &&
         (!el.value.trim() ||
           (el.id.match(/-(ios|android)$/) &&
             (!URL.canParse(el.value) ||
