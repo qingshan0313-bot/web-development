@@ -3022,3 +3022,16 @@ html[data-chat-boot] #home { display: none; }
 #settings:has(#ad-mode) details { margin-bottom:14px; border-top:1px solid var(--line); }
 #settings:has(#ad-mode) summary { padding:12px 0; font-size:13px; font-weight:600; cursor:pointer; }
 @media(min-width:900px){.preview-panel:has(.playable-stage){position:sticky;top:78px}}
+
+#spark { padding: 28px; max-height: 90dvh; overflow: auto; }
+#spark label, #spark details, #spark output, #spark-results a {
+  display: block; margin-top: 16px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere;
+}
+#spark :is(input, select, textarea) {
+  display: block; width: 100%; padding: 10px 12px; margin: 6px 0 10px;
+  border-radius: 9px; border: 1px solid #ddd; background: white; color: #222; font: inherit;
+}
+#spark .button { margin: 0; }
+#spark summary { cursor: pointer; color: #666; }
+#spark-results a { text-decoration: underline; }
+#spark-open { white-space: nowrap; }

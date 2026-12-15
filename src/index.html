@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="choice.css" />
     <link rel="stylesheet" href="mix.css" />
     <link rel="stylesheet" href="smart.css" />
+    <script src="spark.js" defer></script>
     <script src="app.bundle.js" defer></script>
   </head>
   <body>
@@ -47,6 +48,7 @@
             <strong id="breadcrumb-current">工作台</strong>
           </div>
           <div class="topbar-right">
+            <button class="button secondary mini" id="spark-open">Ad Spark</button>
             <div id="global-user-profile" class="global-user-profile" hidden>
               <img id="global-user-avatar" class="global-user-avatar" alt="" hidden />
               <span id="global-user-name"></span>
@@ -243,5 +245,22 @@
       <button class="button primary" data-action="close-help">开始使用</button>
     </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <dialog id="spark" class="help-dialog" aria-labelledby="spark-title">
+      <button class="button secondary mini" id="spark-close" aria-label="关闭" style="float:right">关闭</button>
+      <h2 id="spark-title">Ad Spark 创意助手</h2>
+      <p>Token 仅在当前页面使用，经 Frame 服务端转发至 Ad Spark。</p>
+      <label>访问 Token<input type="password" autocomplete="off" id="spark-token" placeholder="spark_mcp_…" /></label>
+      <button class="button secondary mini" id="spark-test">测试连接</button>
+      <label>生成类型<select id="spark-type"><option value="image">图片 · Seedream</option><option value="video">视频 · Seedance</option></select></label>
+      <label>提示词<textarea id="spark-prompt" maxlength="4000" rows="4" placeholder="描述主体、场景、光线和镜头运动…"></textarea></label>
+      <p>按 Spark 默认参数生成 1 份，可能消耗账户额度。</p>
+      <button class="button primary" id="spark-submit">提交生成</button>
+      <details><summary>查询已有任务</summary>
+        <input id="spark-id" inputmode="numeric" aria-label="任务编号" placeholder="任务编号 reqId" />
+        <button class="button secondary mini" id="spark-query">查询进度</button>
+      </details>
+      <output aria-live="polite" id="spark-status"></output>
+      <div id="spark-results"></div>
+    </dialog>
   </body>
 </html>

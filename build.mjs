@@ -15,6 +15,7 @@ const browserFiles = [
   "choice.css",
   "mix.css",
   "smart.css",
+  "spark.js",
   "icon.svg",
   "chatgpt-icon.svg",
 ];
@@ -115,7 +116,7 @@ console.log(
 );
 
 const indexURL = new URL("index.html", browserOutput);
-const versioned = [...browserFiles.filter((file) => /\.(css|svg)$/.test(file)), "app.bundle.js"];
+const versioned = [...browserFiles.filter((file) => /\.(css|svg|js)$/.test(file)), "app.bundle.js"];
 let index = await readFile(indexURL, "utf8");
 for (const file of versioned) {
   const bytes = await readFile(new URL(file, browserOutput));

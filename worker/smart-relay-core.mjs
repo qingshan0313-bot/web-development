@@ -28,7 +28,7 @@ function errorResponse(message, status, headers) {
 }
 
 export function isSmartRelayPath(pathname) {
-  return pathname === "/api/capabilities" || pathname === "/api/smart/analyze";
+  return pathname === "/api/spark" || pathname === "/api/capabilities" || pathname === "/api/smart/analyze";
 }
 
 function failure(status, message, code) {
@@ -175,7 +175,7 @@ export async function handleSmartRelay(
       ? json({ smartAiRelay: true })
       : errorResponse("仅支持 GET。", 405, { Allow: "GET" });
   }
-  if (pathname !== "/api/smart/analyze") return null;
+  if (pathname !== "/api/spark" && pathname !== "/api/smart/analyze") return null;
   if (request.method !== "POST")
     return errorResponse("仅支持 POST。", 405, { Allow: "POST" });
   if (
@@ -195,6 +195,15 @@ export async function handleSmartRelay(
   const signal = AbortSignal.any([request.signal, timeout.signal]);
   let stage = "request";
   try {
+    if (pathname === "/api/spark") {
+      try {
+        const body = await readJson(request, signal, 65536,
+          failure(413, "请求过大"), failure(400, "请求无效"));
+        return await sparkRequest(body, signal);
+      } catch (error) {
+        return errorResponse(error.status ? error.message : "Spark 连接中断，请核对任务状态后再试。", error.status || 502);
+      }
+    }
     const body = await readJson(
       request,
       signal,
@@ -275,4 +284,55 @@ export async function handleSmartRelay(
     clearTimeout(timer);
     activeRequests--;
   }
+}
+
+async function sparkRequest(body, signal) {
+  const { token, action, promptText, reqId, idempotencyKey } = body || {};
+  if (typeof token !== "string" || !/^spark_mcp_[\w-]{8,256}$/.test(token))
+    return errorResponse("请填写有效的 Spark Token。", 400);
+  const image = action === "image";
+  let name, args;
+  if (action === "test") {
+    name = "get_heygen_guide";
+    args = {};
+  } else if (action === "status") {
+    if (!Number.isSafeInteger(reqId) || reqId <= 0) return errorResponse("任务编号无效。", 400);
+    name = "get_spark_task_status";
+    args = { reqId };
+  } else if (image || action === "video") {
+    if (typeof promptText !== "string" || !promptText.trim() || promptText.length > 4000 ||
+        typeof idempotencyKey !== "string" || !/^[a-f0-9-]{36}$/i.test(idempotencyKey))
+      return errorResponse("请检查提示词和请求编号。", 400);
+    name = image ? "submit_seedream_image" : "submit_seedance_multimodal";
+    args = { promptText, idempotencyKey, ...(image ? { count: 1 } : { batchCount: 1 }) };
+  } else return errorResponse("未知操作。", 400);
+
+  const response = await fetch("https://marketspark.yukework.com/spark/mcp", {
+    method: "POST", redirect: "error", signal,
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  if (!response.ok)
+    return errorResponse([401, 403].includes(response.status) ? "Token 无效或没有权限。" :
+      "Spark 暂不可用（" + response.status + "）。", response.status);
+  const raw = await response.text();
+  const rpc = JSON.parse(raw.trimStart().startsWith("{") ? raw :
+    raw.split(/\r?\n/).find(line => line.startsWith("data:")).slice(5));
+  const result = rpc.result;
+  const text = result?.content?.[0]?.text;
+  const safe = value => String(value || "Spark 未返回有效结果。").replaceAll(token, "***").slice(0, 400);
+  if (rpc.error || !result || result.isError)
+    return errorResponse(safe(rpc.error?.message || text), 422);
+  const data = result.structuredContent ?? JSON.parse(text);
+  if (data.error || data.ok === false || data.needConfirm)
+    return errorResponse(safe(data.error?.message || data.error || data.message || data.errors || "请调整提示词后重试。"), 422);
+  if (action === "test") return data.capabilities ? json({ ok: true }) : errorResponse("连接验证失败。", 502);
+  const id = Number(data.reqId ?? data.tasks?.[0]?.reqId ?? reqId);
+  const urls = [data.resultUrls, data.resultUrl, data.videoUrl, data.imageUrl].flat()
+    .filter(url => typeof url === "string" && /^https?:\/\//i.test(url));
+  if (!Number.isSafeInteger(id) && !urls.length)
+    return errorResponse(safe(data.message || "未取得任务编号，请先在 Spark 核实提交记录。"), 502);
+  return json({ reqId: id, done: data.done === true, resultUrls: urls,
+    status: safe(data.statusText || data.status || data.message || "处理中") });
 }
