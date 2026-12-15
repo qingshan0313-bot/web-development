@@ -256,10 +256,8 @@ function scene(c, keyboard) {
   let video;
   if (c.video) {
     video = document.createElement("video");
-    video.muted = video.loop = video.playsInline = video.autoplay = true;
-    video.setAttribute("muted", "");
-    video.src = c.art;
     $("#art").append(video);
+    api.loopVideo(video, c.art, c.poster, c.animation);
   } else if (c.art)
     $("#art").style.setProperty("--image", 'url("' + c.art + '")');
   api.track(video, music, voice);
@@ -281,7 +279,7 @@ function scene(c, keyboard) {
   }
   function start() {
     if (!api.interacted) return;
-    if (video?.paused) video.play().catch(() => {});
+    api.wakeVideo();
     begun = true;
     icons();
     if (c.music && !muted && music.paused) music.play().catch(() => {});

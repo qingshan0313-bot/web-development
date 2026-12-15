@@ -10,7 +10,10 @@ export function runPlayable(mount) {
     timers = new Set(),
     media = new Set(),
     resume = new Set();
-  let interacted = false;
+  let interacted = false,
+    wakeVideo,
+    onVisible,
+    onHidden;
   function schedule(job) {
     job.since = performance.now();
     job.id = window.setTimeout(() => {
@@ -22,6 +25,7 @@ export function runPlayable(mount) {
     if (show === active) return;
     active = show;
     if (!active) {
+      onHidden?.();
       for (const job of timers) {
         window.clearTimeout(job.id);
         job.ms = Math.max(0, job.ms - (performance.now() - job.since));
@@ -41,9 +45,105 @@ export function runPlayable(mount) {
     }
     for (const el of resume) if (el.src && !el.ended) el.play().catch(() => {});
     resume.clear();
+    onVisible?.();
     for (const job of timers) schedule(job);
   }
   const api = {
+    loopVideo(video, source, poster, animation) {
+      media.add(video);
+      const art = video.parentElement;
+      const cover = document.createElement("img");
+      cover.alt = "";
+      cover.style.cssText =
+        "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:inherit;pointer-events:none";
+      if (poster) {
+        cover.src = poster;
+        art.append(cover);
+        video.poster = poster;
+      }
+      let failed = false,
+        last = -1,
+        watch,
+        attempts = 0;
+      function fallback() {
+        if (!active || failed) return;
+        if (animation) {
+          failed = true;
+          window.clearTimeout(watch);
+          cover.src = animation;
+          if (!cover.isConnected) art.append(cover);
+          cover.hidden = false;
+          video.pause();
+          video.hidden = true;
+          return;
+        }
+        if (poster) cover.hidden = false;
+        if (attempts++ < 2) {
+          video.load();
+          play();
+        }
+      }
+      function check() {
+        if (!active || failed) return;
+        if (video.error || video.paused || video.currentTime === last) {
+          fallback();
+          return;
+        }
+        last = video.currentTime;
+        watch = window.setTimeout(check, 1500);
+      }
+      function play() {
+        if (!active || failed) return;
+        window.clearTimeout(watch);
+        last = video.currentTime;
+        watch = window.setTimeout(check, 1800);
+        video.play().catch((e) => {
+          if (e.name !== "AbortError") fallback();
+        });
+      }
+      video.onplaying = () => {
+        if (!active || failed) {
+          video.pause();
+          return;
+        }
+        attempts = 0;
+        const reveal = () => {
+          if (active && !failed && !video.paused) cover.hidden = true;
+        };
+        if (video.requestVideoFrameCallback)
+          video.requestVideoFrameCallback(reveal);
+        else reveal();
+      };
+      video.onerror = fallback;
+      video.onended = () => {
+        if (active && !failed) {
+          video.currentTime = 0;
+          play();
+        }
+      };
+      video.muted = video.defaultMuted = video.loop = video.playsInline = true;
+      video.setAttribute("webkit-playsinline", "");
+      video.preload = "auto";
+      video.src = source;
+      wakeVideo = () => {
+        if (!failed && (video.paused || video.ended)) play();
+      };
+      onVisible = () => {
+        if (failed) {
+          cover.src = animation;
+          return;
+        }
+        play();
+      };
+      onHidden = () => {
+        window.clearTimeout(watch);
+        if (failed && poster) cover.src = poster;
+      };
+      play();
+    },
+    wakeVideo() {
+      wakeVideo?.();
+    },
     track(...elements) {
       for (const el of elements) if (el) media.add(el);
     },

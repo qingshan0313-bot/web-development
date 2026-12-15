@@ -309,6 +309,7 @@ export function setupPlayable({
     urls = [];
   };
   const pending = new Map();
+  const backgrounds = new WeakMap();
   const mode = () => $("mode").value;
   function loadLocal(m) {
     if (!local || files[m + "Loaded"] || pending.has(m)) return;
@@ -342,8 +343,16 @@ export function setupPlayable({
           if (el.value === value && typeof data[k] === "string")
             el.value = data[k];
         }
-        for (const item of items)
-          if (item && !(item[0] in files)) files[item[0]] = item[1];
+        for (const item of items) {
+          if (item && !(item[0] in files)) {
+            files[item[0]] = item[1];
+            if (item[0] === prefix(m, "art") && data.poster && data.animation)
+              backgrounds.set(item[1], {
+                poster: data.poster,
+                animation: data.animation,
+              });
+          }
+        }
         register();
       })
       .catch(() => {})
@@ -360,6 +369,7 @@ export function setupPlayable({
       mode: m,
       voices: [],
       video: files[prefix(m, "art")]?.type === "video/mp4",
+      ...backgrounds.get(files[prefix(m, "art")]),
     };
     for (const k of Object.keys(sceneFields(m)))
       c[k] = $(prefix(m, k)).value.trim();
