@@ -190,11 +190,27 @@ header strong{display:flex;align-items:center;gap:7px;font-size:21px;letter-spac
 ${keyboardCss}
 [hidden]{display:none!important}#art video{width:100%;height:100%;object-fit:cover}.card{overflow-wrap:anywhere}
 
-.rin section:has(form){display:flex;flex-direction:column;overflow:hidden;bottom:max(6.5%,calc(env(safe-area-inset-bottom) + 23px));max-height:calc(100% - max(6.5%,calc(env(safe-area-inset-bottom) + 23px)) - max(70px,calc(env(safe-area-inset-top) + 50px)))}
-.rin .thread{min-height:0;max-height:clamp(118px,29dvh,300px);overflow:auto;scrollbar-width:none;overscroll-behavior:contain;padding:1px 0 4px}
-.rin section:has(form) form{margin:clamp(13px,3.2dvh,32px) 0 8px;flex:none}
+/* Keep dialogue over the character's forearms, independent of the keyboard. */
+.rin section:has(form){display:flex;flex-direction:column;overflow:hidden;top:44%;bottom:max(6.5%,calc(env(safe-area-inset-bottom) + 23px));max-height:none}
+.rin .thread{display:flex;flex-direction:column;flex:0 1 22.5dvh;min-height:0;overflow:auto;scrollbar-width:none;overscroll-behavior:contain;padding:3px 0 4px}
+.rin .thread>*{flex:none}
+.rin .thread>:first-child{margin-top:auto}
+.rin .thread>:last-child{margin-bottom:auto}
+.rin section:has(form) form{margin:auto 0 8px;flex:none}
 .rin .keys{flex:none}
-@media(max-height:790px){.rin .thread:has(.me)>:nth-child(-n+2){display:none}}
+.rin .thread{margin-bottom:12px}
+@media(max-height:1000px),(max-width:480px){
+ .rin .thread:has(.me)>:nth-child(-n+2){display:none}
+ .rin .thread:has(.me)>:nth-child(3){margin-top:auto}
+ .rin .thread .meta{margin-block:1px;font-size:.68em}
+ .rin section:has(form) .line{margin-top:3px;padding:6px 11px;line-height:1.35}
+}
+@media(max-height:720px){
+ .rin section:has(form){top: min(44%,calc(93.5% - 337px))}
+ .rin .thread:has(.me) .meta{display:none}
+ .rin .thread .me{margin-top:auto}
+}
+@media(max-height:550px){.rin section:has(form){top:max(51px,calc(97% - 288px))}}
 .rin .waiting .keys{pointer-events:none;opacity:.7}
 .rin #art video{width:100%;height:100%;object-fit:cover;object-position:center 35%}
 @media(max-height:550px){.rin section:has(form){bottom:3%;max-height:calc(97% - 51px)}.rin section:has(form) form{margin:5px 0}.rin .keys{gap:3px;padding:4px}.rin .keys button{height:clamp(21px,6vh,28px)}}
