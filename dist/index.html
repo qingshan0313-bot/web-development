@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="choice.css?v=2be024591fa31c46" />
     <link rel="stylesheet" href="mix.css?v=a14db871c86d999a" />
     <link rel="stylesheet" href="smart.css?v=4cd636520aca9f97" />
-    <script src="spark.js?v=7b4a58c8cb734c17" defer></script>
+    <script type="module" src="spark.js?v=fee14319ddf18f46"></script>
     <script src="app.bundle.js?v=6bc65ebe2f29f5bd" defer></script>
   </head>
   <body>
@@ -270,7 +270,7 @@
     <dialog id="spark" class="help-dialog" aria-labelledby="spark-title">
       <button class="button secondary mini" id="spark-close" aria-label="关闭" style="float:right">关闭</button>
       <h2 id="spark-title">Ad Spark 创意助手</h2>
-      <p>Token 经 Frame 服务端转发至 Ad Spark。默认仅在本页使用。</p>
+      <p id="spark-route">Token 经 Frame 服务端转发至 Ad Spark。默认仅在本页使用。</p>
       <label>访问 Token<input type="password" autocomplete="off" id="spark-token" placeholder="spark_mcp_…" /></label>
       <label class="spark-remember"><input type="checkbox" id="spark-remember">记住此浏览器</label>
       <p id="spark-storage" role="status"></p>

@@ -1,3 +1,4 @@
+import { sparkRequest } from "./spark-request.js";
 (() => {
   const byId = name => document.getElementById("spark-" + name);
   const dialog = document.getElementById("spark");
@@ -209,7 +210,32 @@
     results.append(button);
   }
 
+  const direct = location.origin === "https://qsstudio-269306316441.us-central1.run.app";
+  if (direct) byId("route").textContent = "浏览器直连 Spark · 请连接公司内网或 VPN，并允许本地网络访问。Token 不经 Frame 云服务器。";
+
+  async function callDirect(body) {
+    const readOnly = body.action === "test" || body.action === "status";
+    for (let attempt = 0; ; attempt++) {
+      const signal = AbortSignal.timeout(readOnly ? 15000 : 90000);
+      let response;
+      try {
+        response = await sparkRequest(body, signal, fetch);
+      } catch (error) {
+        if (readOnly && !attempt) continue;
+        const reason = signal.aborted ? "直连 Spark 超时" :
+          error instanceof SyntaxError ? "Spark 响应格式异常" : "无法直连 Spark";
+        throw new Error(reason + "，请检查内网、VPN 和浏览器的本地网络访问权限。" +
+          (readOnly ? "" : "提交状态未知，请先核实 Spark 记录。"));
+      }
+      if (readOnly && !attempt && [502,503,504].includes(response.status)) continue;
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error?.message || "Spark 请求失败。");
+      return data;
+    }
+  }
+
   async function call(action, params) {
+    if (direct) return callDirect({ action, token: token.value.trim(), ...params });
     const response = await fetch("/api/spark", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-QS-Smart": "1" },

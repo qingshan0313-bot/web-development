@@ -16,6 +16,7 @@ const browserFiles = [
   "mix.css",
   "smart.css",
   "spark.js",
+  "spark-request.js",
   "icon.svg",
   "chatgpt-icon.svg",
 ];
@@ -159,8 +160,9 @@ if (sitesBuild) {
   await cp(new URL("drizzle/", root), new URL("drizzle/", hostingOutput), { recursive: true });
   const workerEntry = await readFile(new URL("worker/index.js", root), "utf8");
   await writeFile(new URL("index.js", serverOutput), workerEntry.replaceAll("../src/", "./"));
-  await copyFile(new URL("worker/smart-relay-core.mjs", root), new URL("smart-relay-core.mjs", serverOutput));
-  for (const file of ["smart-model.js", "smart-preset-api.js", "account-preset-api.js", "account-preset-model.js", "chat-model.js", "choice-model.js", "mix-model.js"])
+  const relay = await readFile(new URL("worker/smart-relay-core.mjs", root), "utf8");
+  await writeFile(new URL("smart-relay-core.mjs", serverOutput), relay.replaceAll("../src/", "./"));
+  for (const file of ["spark-request.js", "smart-model.js", "smart-preset-api.js", "account-preset-api.js", "account-preset-model.js", "chat-model.js", "choice-model.js", "mix-model.js"])
     await copyFile(new URL(`src/${file}`, root), new URL(file, serverOutput));
   await writeFile(new URL("wrangler.json", serverOutput), JSON.stringify({
     main: "index.js",
