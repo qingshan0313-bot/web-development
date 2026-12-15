@@ -199,9 +199,27 @@ export async function handleSmartRelay(
       try {
         const body = await readJson(request, signal, 3 * 1024 * 1024,
           failure(413, "请求过大"), failure(400, "请求无效"));
-        return await sparkRequest(body, signal);
+        const readOnly = body?.action === "test" || body?.action === "status";
+        const operation = body?.action === "test" ? "连接测试" : readOnly ? "进度查询" : "生成请求";
+        for (let attempt = 0; ; attempt++) {
+          try {
+            const result = await sparkRequest(body, signal);
+            if (!readOnly || attempt || ![502, 503, 504].includes(result.status)) return result;
+          } catch (error) {
+            if (!readOnly || attempt || signal.aborted) {
+              const code = error.cause?.code;
+              const timeout = signal.aborted || /TIMEOUT|TIMEDOUT/.test(code);
+              const reason = timeout ? "连接超时" :
+                ["ENOTFOUND", "EAI_AGAIN"].includes(code) ? "无法解析 Spark 域名" :
+                error instanceof SyntaxError ? "Spark 返回的数据格式异常" : "无法连接 Spark 服务";
+              const advice = readOnly ? "请稍后重试。" : "提交状态未知，请先核实 Spark 记录，避免重复扣费。";
+              return errorResponse(operation + "失败，" + reason + "。" + advice, timeout ? 504 : 502);
+            }
+          }
+          await new Promise(resolve => setTimeout(resolve, 500));
+        }
       } catch (error) {
-        return errorResponse(error.status ? error.message : "Spark 连接中断，请核对任务状态后再试。", error.status || 502);
+        return errorResponse(error.status ? error.message : "Frame 未能读取请求，请重试。", error.status || 502);
       }
     }
     const body = await readJson(
@@ -354,8 +372,19 @@ async function sparkRequest(body, signal) {
     return errorResponse([401, 403].includes(response.status) ? "Token 无效或没有权限。" :
       "Spark 暂不可用（" + response.status + "）。", response.status);
   const raw = await response.text();
-  const rpc = JSON.parse(raw.trimStart().startsWith("{") ? raw :
-    raw.split(/\r?\n/).find(line => line.startsWith("data:")).slice(5));
+  const packets = raw.trimStart().startsWith("{") ? [raw] :
+    raw.split(/\r?\n\r?\n/).map(event => event.split(/\r?\n/)
+      .filter(line => line.startsWith("data:")).map(line => line.slice(5)).join("\n").trim());
+  let rpc;
+  for (const packet of packets) {
+    if (!packet || packet === "[DONE]") continue;
+    const message = JSON.parse(packet);
+    if (message?.id === 1) {
+      rpc = message;
+      break;
+    }
+  }
+  if (!rpc) throw new SyntaxError("Missing Spark response");
   const result = rpc.result;
   const text = result?.content?.[0]?.text;
   const safe = value => String(value || "Spark 未返回有效结果。").replaceAll(token, "***").slice(0, 400);
