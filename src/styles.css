@@ -3046,3 +3046,7 @@ html[data-chat-boot] #home { display: none; }
 #portrait .button { margin:0; }
 #spark-reference img { vertical-align:middle; margin:10px 14px 10px 0; border-radius:6px; }
 #spark [hidden], #portrait [hidden] { display:none; }
+
+#spark .spark-remember { display:flex; gap:8px; align-items:center; cursor:pointer; }
+#spark #spark-remember { display:inline-block; width:16px; height:16px; padding:0; margin:0; accent-color:#161719; }
+#spark-storage { margin:6px 0 12px; }

@@ -10,12 +10,12 @@
     />
     <title>Frame — 素材工具台</title>
     <link rel="icon" href="icon.svg?v=9e25cfb944f09665" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css?v=c4da768794eaf935" />
+    <link rel="stylesheet" href="styles.css?v=8a34cee0090b072a" />
     <link rel="stylesheet" href="chat.css?v=3f1b8054387577ce" />
     <link rel="stylesheet" href="choice.css?v=2be024591fa31c46" />
     <link rel="stylesheet" href="mix.css?v=a14db871c86d999a" />
     <link rel="stylesheet" href="smart.css?v=4cd636520aca9f97" />
-    <script src="spark.js?v=97a3d5ead35dfa17" defer></script>
+    <script src="spark.js?v=7b4a58c8cb734c17" defer></script>
     <script src="app.bundle.js?v=6bc65ebe2f29f5bd" defer></script>
   </head>
   <body>
@@ -270,9 +270,12 @@
     <dialog id="spark" class="help-dialog" aria-labelledby="spark-title">
       <button class="button secondary mini" id="spark-close" aria-label="关闭" style="float:right">关闭</button>
       <h2 id="spark-title">Ad Spark 创意助手</h2>
-      <p>Token 仅在当前页面使用，经 Frame 服务端转发至 Ad Spark。</p>
+      <p>Token 经 Frame 服务端转发至 Ad Spark。默认仅在本页使用。</p>
       <label>访问 Token<input type="password" autocomplete="off" id="spark-token" placeholder="spark_mcp_…" /></label>
+      <label class="spark-remember"><input type="checkbox" id="spark-remember">记住此浏览器</label>
+      <p id="spark-storage" role="status"></p>
       <button class="button secondary mini" id="spark-test">测试连接</button>
+      <button class="button secondary mini" id="spark-forget" hidden>清除已保存的 Token</button>
       <div id="spark-reference" hidden>
         <img alt="参考画面" width="72" />
         <strong id="spark-operation"></strong>

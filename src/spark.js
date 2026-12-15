@@ -9,6 +9,57 @@
   byId("close").onclick = () => dialog.close();
   for (const field of [token, prompt, type, byId("model"), byId("duration"), byId("style")]) field.oninput = () => { retryKey = null; };
 
+  const storageKey = "frame:ad-spark:token";
+  const remember = byId("remember"), forget = byId("forget"), storageNote = byId("storage");
+  let saved = "";
+  function storageState() {
+    const unchanged = saved && saved === token.value.trim();
+    forget.hidden = !saved;
+    byId("test").textContent = remember.checked && !unchanged ? "测试并保存" : "测试连接";
+    storageNote.textContent = unchanged ? "已保存在此浏览器，下次打开同一网址自动填入。退出 Frame 时清除。" :
+      saved ? "测试成功后替换已保存的 Token。" :
+      "勾选后点击「测试并保存」。仅在此浏览器明文保存，请勿在共享设备使用。";
+  }
+  function removeSaved(clearInput) {
+    try {
+      localStorage.removeItem(storageKey);
+      if (clearInput) token.value = "";
+      saved = "";
+      remember.checked = false;
+      retryKey = null;
+      storageState();
+      status.textContent = clearInput ? "已清除 Token。" : "已取消保存，当前页面仍可使用。";
+    } catch {
+      remember.checked = !!saved;
+      storageNote.textContent = "无法清除，请在浏览器设置中清除此站点的数据。";
+    }
+  }
+  try {
+    saved = localStorage.getItem(storageKey) || "";
+    token.value = saved;
+    remember.checked = !!saved;
+    storageState();
+  } catch {
+    storageNote.textContent = "浏览器禁用了本地存储，Token 仅在本页使用。";
+    remember.disabled = true;
+  }
+  remember.onchange = () => {
+    if (!remember.checked && saved) removeSaved(false);
+    else storageState();
+  };
+  token.addEventListener("input", storageState);
+  forget.onclick = () => removeSaved(true);
+  document.getElementById("global-logout-btn")?.addEventListener("click", () => removeSaved(true));
+  window.addEventListener("storage", event => {
+    if ((event.key === storageKey || event.key === null) && saved && event.newValue !== saved) {
+      if (token.value.trim() === saved) token.value = "";
+      saved = "";
+      remember.checked = false;
+      retryKey = null;
+      storageState();
+      status.textContent = "其他页面已更新保存设置，请刷新后查看。";
+    }
+  });
   const get = key => document.getElementById("portrait-" + key);
   const editor = document.getElementById("portrait"), canvas = get("preview");
   const ctx = canvas.getContext("2d"), position = get("position"), fit = get("fit"), time = get("time");
@@ -179,8 +230,19 @@
     status.textContent = action === "test" ? "正在测试连接…" : "正在请求 Spark…";
     try {
       if (action === "test") {
+        const tested = token.value.trim();
         await call(action);
         status.textContent = "连接成功";
+        if (remember.checked && tested === token.value.trim() && tested !== saved) {
+          try {
+            localStorage.setItem(storageKey, tested);
+            saved = tested;
+            storageState();
+            status.textContent = "连接成功，Token 已保存。";
+          } catch {
+            status.textContent = "连接成功，但浏览器不允许保存 Token。";
+          }
+        }
         return;
       }
       results.replaceChildren();

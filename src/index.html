@@ -270,9 +270,12 @@
     <dialog id="spark" class="help-dialog" aria-labelledby="spark-title">
       <button class="button secondary mini" id="spark-close" aria-label="关闭" style="float:right">关闭</button>
       <h2 id="spark-title">Ad Spark 创意助手</h2>
-      <p>Token 仅在当前页面使用，经 Frame 服务端转发至 Ad Spark。</p>
+      <p>Token 经 Frame 服务端转发至 Ad Spark。默认仅在本页使用。</p>
       <label>访问 Token<input type="password" autocomplete="off" id="spark-token" placeholder="spark_mcp_…" /></label>
+      <label class="spark-remember"><input type="checkbox" id="spark-remember">记住此浏览器</label>
+      <p id="spark-storage" role="status"></p>
       <button class="button secondary mini" id="spark-test">测试连接</button>
+      <button class="button secondary mini" id="spark-forget" hidden>清除已保存的 Token</button>
       <div id="spark-reference" hidden>
         <img alt="参考画面" width="72" />
         <strong id="spark-operation"></strong>
