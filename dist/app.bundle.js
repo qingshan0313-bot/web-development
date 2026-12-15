@@ -4812,7 +4812,146 @@ function setupChoiceEditor(api) {
 
 return { setupChoiceEditor };
 })();
+const playable_runtimeModule = (() => {
+// Serialized into each ad. The host supplies the MRAID bridge, never fetch it.
+function runPlayable(mount) {
+  let ready = false,
+    mounted = false,
+    active = false,
+    hidden = false,
+    visible = true,
+    away = false;
+  const sdk = window.mraid,
+    timers = new Set(),
+    media = new Set(),
+    resume = new Set();
+  let interacted = false;
+  function schedule(job) {
+    job.since = performance.now();
+    job.id = window.setTimeout(() => {
+      if (active && timers.delete(job)) job.fn();
+    }, job.ms);
+  }
+  function sync() {
+    const show = ready && !hidden && visible && !document.hidden && !away;
+    if (show === active) return;
+    active = show;
+    if (!active) {
+      for (const job of timers) {
+        window.clearTimeout(job.id);
+        job.ms = Math.max(0, job.ms - (performance.now() - job.since));
+      }
+      for (const el of media) {
+        if (!el.paused && !el.ended) resume.add(el);
+        el.pause();
+      }
+      return;
+    }
+    if (!mounted) {
+      mounted = true;
+      const template = document.getElementById("creative");
+      template.replaceWith(template.content);
+      mount(api);
+      return;
+    }
+    for (const el of resume) if (el.src && !el.ended) el.play().catch(() => {});
+    resume.clear();
+    for (const job of timers) schedule(job);
+  }
+  const api = {
+    track(...elements) {
+      for (const el of elements) if (el) media.add(el);
+    },
+    get interacted() {
+      return interacted && active;
+    },
+    setTimeout(fn, ms) {
+      const job = { fn, ms };
+      timers.add(job);
+      if (active) schedule(job);
+      return job;
+    },
+    clearTimeout(job) {
+      if (timers.delete(job)) window.clearTimeout(job.id);
+    },
+    open(url) {
+      if (!active || !interacted) return;
+      const bridge = window.mraid;
+      if (bridge) {
+        if (
+          bridge.getState?.() === "loading" ||
+          typeof bridge.open !== "function"
+        )
+          return;
+        bridge.open(url);
+      } else if (
+        location.protocol === "file:" ||
+        ["localhost", "127.0.0.1"].includes(location.hostname)
+      )
+        location.href = url;
+    },
+  };
+  function init() {
+    if (ready) return;
+    if (sdk?.addEventListener) {
+      hidden = sdk.getState?.() === "hidden";
+      visible = sdk.isViewable?.() !== false;
+      sdk.addEventListener("viewableChange", (v) => {
+        visible = v;
+        sync();
+      });
+      sdk.addEventListener("stateChange", (state) => {
+        hidden = state === "hidden";
+        sync();
+      });
+    }
+    ready = true;
+    sync();
+  }
+  for (const name of ["pointerdown", "touchstart", "keydown", "click"])
+    document.addEventListener(
+      name,
+      (e) => {
+        if (!active) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
+        if (e.isTrusted) interacted = true;
+      },
+      { capture: true, passive: false },
+    );
+  document.addEventListener("visibilitychange", sync);
+  window.addEventListener("pagehide", () => {
+    away = true;
+    sync();
+  });
+  window.addEventListener("pageshow", () => {
+    away = false;
+    sync();
+  });
+  if (sdk?.getState?.() === "loading") sdk.addEventListener("ready", init);
+  else init();
+}
+function playableDocument(html, code) {
+  const start = html.indexOf("<style>");
+  if (start < 0) throw new Error("Missing playable layout");
+  return (
+    html.slice(0, start) +
+    '<body><template id="creative">' +
+    html.slice(start) +
+    "</template><script>(" +
+    runPlayable.toString() +
+    ")(function(api){const {setTimeout,clearTimeout}=api;" +
+    code +
+    "\n});</script></body></html>"
+  );
+}
+
+return { runPlayable, playableDocument };
+})();
 const playable_sceneModule = (() => {
+const { playableDocument } = playable_runtimeModule;
 const keyboardCss = `.keys{display:grid;gap:5px;background:#201a23ed;border-radius:15px;padding:8px 5px}
 .keys div{display:flex;gap:4px;justify-content:center}
 .keys button{background:#fffaf8;color:#28212a;flex:0 1 9%;min-width:0;padding:0;height:clamp(32px,5vh,44px);border-radius:6px;font-size:16px;font-weight:500;box-shadow:0 2px #0005}
@@ -5057,6 +5196,7 @@ function scene(c, keyboard) {
     $("#art").append(video);
   } else if (c.art)
     $("#art").style.setProperty("--image", 'url("' + c.art + '")');
+  api.track(video, music, voice);
   if (c.music) music.src = c.music;
   if (!c.music && !samples.some(Boolean)) $("#sound").hidden = true;
   let muted = false,
@@ -5074,6 +5214,7 @@ function scene(c, keyboard) {
     $("#sound").setAttribute("aria-pressed", String(!off));
   }
   function start() {
+    if (!api.interacted) return;
     if (video?.paused) video.play().catch(() => {});
     begun = true;
     icons();
@@ -5084,18 +5225,6 @@ function scene(c, keyboard) {
     music.muted = voice.muted = muted;
     start();
   };
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      video?.pause();
-      music.pause();
-      voice.pause();
-    } else {
-      video?.play().catch(() => {});
-      if (!begun) return;
-      start();
-      if (voice.src && !voice.ended) voice.play().catch(() => {});
-    }
-  });
   function wait(t, fn) {
     clearTimeout(timer);
     timer = setTimeout(fn, t);
@@ -5139,8 +5268,7 @@ function scene(c, keyboard) {
       return;
     }
     const url = /android/i.test(navigator.userAgent) ? c.android : c.ios;
-    if (window.mraid?.open) window.mraid.open(url);
-    else location.href = url;
+    api.open(url);
   }
   function finish() {
     box.replaceChildren();
@@ -5304,16 +5432,15 @@ function scene(c, keyboard) {
 }
 
 function buildScene(c) {
-  return (
-    shell +
-    (c.preview ? "" : '<script src="mraid.js" async></script>') +
-    "<script>(" +
-    scene.toString() +
-    ")(" +
-    JSON.stringify(c).replaceAll("<", "\\u003c") +
-    "," +
-    (c.mode === "rin" ? keyboard.toString() : "null") +
-    ")</script></html>"
+  return playableDocument(
+    shell,
+    "(" +
+      scene.toString() +
+      ")(" +
+      JSON.stringify(c).replaceAll("<", "\\u003c") +
+      "," +
+      (c.mode === "rin" ? keyboard.toString() : "null") +
+      ")",
   );
 }
 const sceneLabels = {
@@ -5354,6 +5481,7 @@ const sceneLabels = {
 return { keyboardCss, keyboard, buildScene, sceneLabels };
 })();
 const playableModule = (() => {
+const { playableDocument } = playable_runtimeModule;
 const {
   buildScene,
   sceneLabels,
@@ -5391,11 +5519,11 @@ function play(c, keyboard) {
         (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
           ? c.ios
           : c.android;
-      if (window.mraid?.open) window.mraid.open(url);
-      else location.href = url;
+      api.open(url);
     });
   }
   if (!c.a) return;
+  api.track(v);
   empty.hidden = true;
   sound.hidden = false;
   sound.onclick = () => {
@@ -5420,10 +5548,6 @@ function play(c, keyboard) {
     v.src = src;
     start();
   }
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) v.pause();
-    else if (!v.ended) start();
-  });
   if (c.chat) {
     v.loop = true;
     function msg(s, me) {
@@ -5470,25 +5594,32 @@ function play(c, keyboard) {
   load(c.a);
 }
 function build(c) {
-  return (
+  const html =
     '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    (c.preview ? "" : '<script src="mraid.js"><\/script>') +
     markup +
     (c.chat && c.kana
       ? "<style>" +
         keyboardCss +
         "#panel{bottom:4%;max-height:84%;overflow:auto}#messages{overflow:auto;max-height:35vh}</style>"
-      : "") +
-    "<script>(" +
-    play.toString() +
-    ")(" +
-    JSON.stringify(c).replaceAll("<", "\\u003c") +
-    "," +
-    (c.chat && c.kana ? keyboard.toString() : "null") +
-    ")<\/script>"
+      : "");
+  return playableDocument(
+    html,
+    "(" +
+      play.toString() +
+      ")(" +
+      JSON.stringify(c).replaceAll("<", "\\u003c") +
+      "," +
+      (c.chat && c.kana ? keyboard.toString() : "null") +
+      ")",
   );
 }
-const mb = (n) => (n / 1048576).toFixed(2) + " MB";
+const maxSize = 5000000;
+function tooLarge(blob, status) {
+  if (blob.size <= maxSize) return false;
+  status.textContent = "文件超过 AppLovin 5 MB 上限，请压缩素材后重试";
+  return true;
+}
+const mb = (n) => (n / 1000000).toFixed(2) + " MB";
 function setupPlayable({
   mountTool,
   field,
@@ -5743,7 +5874,7 @@ function setupPlayable({
     bytes += new Blob([html]).size;
     $("size").textContent = pending.has(m)
       ? "正在加载本机素材…"
-      : "预计导出 " + mb(bytes) + (bytes > 5242880 ? " · 建议先压缩素材" : "");
+      : "预计导出 " + mb(bytes) + (bytes > maxSize ? " · 建议先压缩素材" : "");
     $("status").textContent = "";
   }
   async function exportScene(m) {
@@ -5778,6 +5909,7 @@ function setupPlayable({
         if (file) assign(c, k, await encode(file));
       if (!save.isConnected || mode() !== m) return;
       const blob = new Blob([buildScene(c)], { type: "text/html" });
+      if (tooLarge(blob, status)) return;
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
       link.download = (m === "branch" ? "2a250" : "ef01") + "_JP.html";
@@ -5853,9 +5985,7 @@ function setupPlayable({
       new Blob([build(c)]).size,
     );
     $("size").textContent = a
-      ? "预计导出 " +
-        mb(bytes) +
-        (bytes > 5 * 1048576 ? " · 建议先压缩视频" : "")
+      ? "预计导出 " + mb(bytes) + (bytes > maxSize ? " · 建议先压缩视频" : "")
       : "视频仅在本机处理";
     $("status").textContent = "";
   }
@@ -5932,6 +6062,7 @@ function setupPlayable({
       if (!save.isConnected) return;
       const blob = new Blob([build(c)], { type: "text/html" }),
         link = document.createElement("a");
+      if (tooLarge(blob, status)) return;
       link.href = URL.createObjectURL(blob);
       link.download = (c.chat ? "chat" : "story") + ".html";
       link.click();

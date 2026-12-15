@@ -24,3 +24,93 @@ for (const mode of ["branch", "rin"]) {
     );
   });
 }
+
+import { runPlayable } from "../src/playable-runtime.js";
+import { runInNewContext } from "node:vm";
+
+test("MRAID waits for ready and visibility, pauses audio and timers, gates CTA", () => {
+  const listeners = {},
+    calls = [],
+    jobs = new Map();
+  let now = 0,
+    state = "loading",
+    ui,
+    mounts = 0;
+  const media = {
+    src: "track",
+    paused: false,
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    },
+    pause() {
+      this.paused = true;
+    },
+  };
+  const host = {
+    addEventListener: (k, fn) => {
+      listeners[k] = fn;
+    },
+    mraid: {
+      getState: () => state,
+      isViewable: () => false,
+      addEventListener: (k, fn) => {
+        listeners[k] = fn;
+      },
+      open: (url) => calls.push(url),
+    },
+    setTimeout(fn, ms) {
+      jobs.set(fn, ms);
+      return fn;
+    },
+    clearTimeout: (fn) => jobs.delete(fn),
+  };
+  const doc = {
+    hidden: false,
+    addEventListener: host.addEventListener,
+    getElementById: () => ({ replaceWith() {} }),
+  };
+  runInNewContext("(" + runPlayable.toString() + ")(mount)", {
+    window: host,
+    document: doc,
+    performance: { now: () => now },
+    mount(api) {
+      mounts++;
+      ui = api;
+      api.track(media);
+    },
+  });
+  assert.equal(mounts, 0);
+  state = "default";
+  listeners.ready();
+  listeners.ready();
+  assert.equal(mounts, 0);
+  listeners.viewableChange(true);
+  assert.equal(mounts, 1);
+  ui.open("unwanted");
+  assert.deepEqual(calls, []);
+  listeners.click({ isTrusted: true });
+  ui.setTimeout(() => {}, 900);
+  now = 200;
+  listeners.viewableChange(false);
+  assert(media.paused);
+  assert.equal(jobs.size, 0);
+  ui.open("hidden");
+  listeners.stateChange("hidden");
+  listeners.viewableChange(true);
+  assert(media.paused);
+  now = 3000;
+  listeners.stateChange("default");
+  assert(!media.paused);
+  assert.deepEqual([...jobs.values()], [700]);
+  listeners.pagehide();
+  assert(media.paused);
+  doc.hidden = true;
+  listeners.pageshow();
+  assert(media.paused);
+  doc.hidden = false;
+  listeners.visibilitychange();
+  assert(!media.paused);
+  ui.open("https://example.org/");
+  assert.deepEqual(calls, ["https://example.org/"]);
+});

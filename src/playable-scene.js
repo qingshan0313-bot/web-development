@@ -1,3 +1,4 @@
+import { playableDocument } from "./playable-runtime.js";
 export const keyboardCss = `.keys{display:grid;gap:5px;background:#201a23ed;border-radius:15px;padding:8px 5px}
 .keys div{display:flex;gap:4px;justify-content:center}
 .keys button{background:#fffaf8;color:#28212a;flex:0 1 9%;min-width:0;padding:0;height:clamp(32px,5vh,44px);border-radius:6px;font-size:16px;font-weight:500;box-shadow:0 2px #0005}
@@ -242,6 +243,7 @@ function scene(c, keyboard) {
     $("#art").append(video);
   } else if (c.art)
     $("#art").style.setProperty("--image", 'url("' + c.art + '")');
+  api.track(video, music, voice);
   if (c.music) music.src = c.music;
   if (!c.music && !samples.some(Boolean)) $("#sound").hidden = true;
   let muted = false,
@@ -259,6 +261,7 @@ function scene(c, keyboard) {
     $("#sound").setAttribute("aria-pressed", String(!off));
   }
   function start() {
+    if (!api.interacted) return;
     if (video?.paused) video.play().catch(() => {});
     begun = true;
     icons();
@@ -269,18 +272,6 @@ function scene(c, keyboard) {
     music.muted = voice.muted = muted;
     start();
   };
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      video?.pause();
-      music.pause();
-      voice.pause();
-    } else {
-      video?.play().catch(() => {});
-      if (!begun) return;
-      start();
-      if (voice.src && !voice.ended) voice.play().catch(() => {});
-    }
-  });
   function wait(t, fn) {
     clearTimeout(timer);
     timer = setTimeout(fn, t);
@@ -324,8 +315,7 @@ function scene(c, keyboard) {
       return;
     }
     const url = /android/i.test(navigator.userAgent) ? c.android : c.ios;
-    if (window.mraid?.open) window.mraid.open(url);
-    else location.href = url;
+    api.open(url);
   }
   function finish() {
     box.replaceChildren();
@@ -489,16 +479,15 @@ function scene(c, keyboard) {
 }
 
 export function buildScene(c) {
-  return (
-    shell +
-    (c.preview ? "" : '<script src="mraid.js" async></script>') +
-    "<script>(" +
-    scene.toString() +
-    ")(" +
-    JSON.stringify(c).replaceAll("<", "\\u003c") +
-    "," +
-    (c.mode === "rin" ? keyboard.toString() : "null") +
-    ")</script></html>"
+  return playableDocument(
+    shell,
+    "(" +
+      scene.toString() +
+      ")(" +
+      JSON.stringify(c).replaceAll("<", "\\u003c") +
+      "," +
+      (c.mode === "rin" ? keyboard.toString() : "null") +
+      ")",
   );
 }
 export const sceneLabels = {

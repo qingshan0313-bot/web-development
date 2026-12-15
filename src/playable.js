@@ -1,3 +1,4 @@
+import { playableDocument } from "./playable-runtime.js";
 import {
   buildScene,
   sceneLabels,
@@ -35,11 +36,11 @@ function play(c, keyboard) {
         (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
           ? c.ios
           : c.android;
-      if (window.mraid?.open) window.mraid.open(url);
-      else location.href = url;
+      api.open(url);
     });
   }
   if (!c.a) return;
+  api.track(v);
   empty.hidden = true;
   sound.hidden = false;
   sound.onclick = () => {
@@ -64,10 +65,6 @@ function play(c, keyboard) {
     v.src = src;
     start();
   }
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) v.pause();
-    else if (!v.ended) start();
-  });
   if (c.chat) {
     v.loop = true;
     function msg(s, me) {
@@ -114,25 +111,32 @@ function play(c, keyboard) {
   load(c.a);
 }
 function build(c) {
-  return (
+  const html =
     '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    (c.preview ? "" : '<script src="mraid.js"><\/script>') +
     markup +
     (c.chat && c.kana
       ? "<style>" +
         keyboardCss +
         "#panel{bottom:4%;max-height:84%;overflow:auto}#messages{overflow:auto;max-height:35vh}</style>"
-      : "") +
-    "<script>(" +
-    play.toString() +
-    ")(" +
-    JSON.stringify(c).replaceAll("<", "\\u003c") +
-    "," +
-    (c.chat && c.kana ? keyboard.toString() : "null") +
-    ")<\/script>"
+      : "");
+  return playableDocument(
+    html,
+    "(" +
+      play.toString() +
+      ")(" +
+      JSON.stringify(c).replaceAll("<", "\\u003c") +
+      "," +
+      (c.chat && c.kana ? keyboard.toString() : "null") +
+      ")",
   );
 }
-const mb = (n) => (n / 1048576).toFixed(2) + " MB";
+const maxSize = 5000000;
+function tooLarge(blob, status) {
+  if (blob.size <= maxSize) return false;
+  status.textContent = "文件超过 AppLovin 5 MB 上限，请压缩素材后重试";
+  return true;
+}
+const mb = (n) => (n / 1000000).toFixed(2) + " MB";
 export function setupPlayable({
   mountTool,
   field,
@@ -387,7 +391,7 @@ export function setupPlayable({
     bytes += new Blob([html]).size;
     $("size").textContent = pending.has(m)
       ? "正在加载本机素材…"
-      : "预计导出 " + mb(bytes) + (bytes > 5242880 ? " · 建议先压缩素材" : "");
+      : "预计导出 " + mb(bytes) + (bytes > maxSize ? " · 建议先压缩素材" : "");
     $("status").textContent = "";
   }
   async function exportScene(m) {
@@ -422,6 +426,7 @@ export function setupPlayable({
         if (file) assign(c, k, await encode(file));
       if (!save.isConnected || mode() !== m) return;
       const blob = new Blob([buildScene(c)], { type: "text/html" });
+      if (tooLarge(blob, status)) return;
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
       link.download = (m === "branch" ? "2a250" : "ef01") + "_JP.html";
@@ -497,9 +502,7 @@ export function setupPlayable({
       new Blob([build(c)]).size,
     );
     $("size").textContent = a
-      ? "预计导出 " +
-        mb(bytes) +
-        (bytes > 5 * 1048576 ? " · 建议先压缩视频" : "")
+      ? "预计导出 " + mb(bytes) + (bytes > maxSize ? " · 建议先压缩视频" : "")
       : "视频仅在本机处理";
     $("status").textContent = "";
   }
@@ -576,6 +579,7 @@ export function setupPlayable({
       if (!save.isConnected) return;
       const blob = new Blob([build(c)], { type: "text/html" }),
         link = document.createElement("a");
+      if (tooLarge(blob, status)) return;
       link.href = URL.createObjectURL(blob);
       link.download = (c.chat ? "chat" : "story") + ".html";
       link.click();
