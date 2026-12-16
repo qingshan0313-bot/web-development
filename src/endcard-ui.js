@@ -504,7 +504,7 @@ export function setupEndcard({
         },
         el,
       );
-      b.prepend(card.img.cloneNode());
+      b.prepend(card.img);
       button(
         "↑",
         () => {
