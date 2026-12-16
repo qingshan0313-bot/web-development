@@ -210,6 +210,30 @@ import { sparkRequest } from "./spark-request.js";
     results.append(button);
   }
 
+  function addSharedUse(url, mediaType) {
+    const button=document.createElement("button");
+    button.className="button secondary mini";button.textContent="加入 Frame 共用素材";
+    button.onclick=async()=>{
+      button.disabled=true;
+      try{
+        const source=new URL(url);
+        if(source.protocol!=="https:")throw Error("结果链接不支持 HTTPS");
+        const res=await fetch(source,{credentials:"omit",referrerPolicy:"no-referrer"});
+        if(!res.ok)throw Error("无法打开结果");
+        const blob=await res.blob();
+        if(blob.size>500*1024*1024)throw Error("单个结果不能超过 500 MB");
+        const mime=blob.type;
+        let ext=mime.split("/")[1]?.split(";")[0];
+        if(!/^(image|audio|video)\//.test(mime)||!/^[a-z0-9]+$/.test(ext||""))
+          throw Error("结果类型无法识别，请保存到本地再导入");
+        const file=new File([blob], "spark-"+mediaType+"."+ext,{type:mime});
+        if(document.dispatchEvent(new CustomEvent("frame:save-shared-material",{cancelable:true,detail:{file}})))throw Error("Frame 未接收文件");
+        status.textContent="已添加到共用素材；不会修改已有素材。";
+      }catch(e){status.textContent="无法直接加入："+e.message+"。可打开生成结果并下载，再从 Frame 导入。";}
+      finally{button.disabled=false}
+    };
+    results.append(button);
+  }
   const direct = location.origin === "https://qsstudio-269306316441.us-central1.run.app";
   if (direct) byId("route").textContent = "浏览器直连 Spark · 请连接公司内网或 VPN，并允许本地网络访问。Token 不经 Frame 云服务器。";
 
@@ -290,6 +314,7 @@ import { sparkRequest } from "./spark-request.js";
         link.rel = "noopener noreferrer";
         link.textContent = "打开生成结果 " + (i + 1) + " ↗";
         results.append(link);
+        addSharedUse(url,generate?action:"result");
         if (generate && reference) addApply(url, reference.target, action === "video");
       });
     } catch (error) {

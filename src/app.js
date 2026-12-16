@@ -1,3 +1,4 @@
+import { endcardScenes, addFrameMaterial, sharedFrameMaterials } from "./endcard-scenes.js";
 import { setupEndcard } from "./endcard-ui.js";
 import { setupPlayable } from "./playable.js";
 import { accountPresetControlIds, normalizeAccountPreset } from "./account-preset-model.js";
@@ -2127,6 +2128,11 @@ function setupPalette() {
   });
 }
 
+document.addEventListener("frame:save-shared-material", event => {
+ try{addFrameMaterial(event.detail?.file);event.preventDefault();toast("已加入本页共用素材");}
+ catch(error){errorToast(error);}
+});
+window.frameSharedMaterials=()=>sharedFrameMaterials().map(({id,file})=>({id,file}));
 function setupChatSimulator() {
   const workspace = $("#workspace");
   workspace.classList.remove("chat-workspace", "choice-workspace", "smart-workspace", "mix-workspace");
@@ -2170,6 +2176,15 @@ function setupChatSimulator() {
     }, 12000);
   }
   window.addEventListener("message", (event) => {
+    if (event.origin===location.origin && event.source===frame?.contentWindow && event.data?.type==="frame:add-endcard-shot"){
+      const shot=event.data.shot;
+      if(shot?.project && ["chat","home"].includes(shot.project.module) && Number.isFinite(shot.start) && Number.isFinite(shot.end) && shot.end>shot.start){
+        const list=endcardScenes();
+        if(list.length>=20)return toast("尾版最多 20 段，请先删除不用的片段。");
+        list.push({...shot,id:crypto.randomUUID()});toast("已加入尾版制作。");
+      }
+      return;
+    }
     if (event.origin !== location.origin || event.source !== frame?.contentWindow ||
         event.data?.type !== "frame:chat-editor-ready" || loading.hidden) return;
     clearClocks();

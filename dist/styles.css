@@ -3082,3 +3082,10 @@ dialog.ec::backdrop{background:#13182080}
 #ec-results button{overflow-wrap:anywhere}
 @media(min-width:1000px){.editor-layout:has(.ec-stage){grid-template-columns:minmax(345px,38%) minmax(0,1fr)}.preview-panel:has(.ec-stage){position:sticky;top:66px}}
 @media(max-width:600px){.ec-stage{padding:10px}.ec button,.ec select{font-size:11px;padding:8px 3px}.ec-row{gap:4px}.ec-stage canvas{height:auto;width:min(100%,212px)}#ec-results{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.ec details{border:1px solid #e6e7eb;border-radius:10px;padding:8px 10px}
+.ec details>summary{font-weight:600;cursor:pointer}
+.ec details>*+*{margin-top:8px}
+.ec-shot{border:1px solid #e6e7eb;border-radius:8px;padding:7px;margin-top:6px;display:grid;gap:5px}
+.ec-shot strong{overflow-wrap:anywhere}
+.ec #ec-materials{display:grid;gap:5px}
+.ec #ec-materials button{overflow-wrap:anywhere}

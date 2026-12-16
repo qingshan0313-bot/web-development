@@ -1,0 +1,64 @@
+const pending = [];
+const materials = [];
+export function endcardScenes() {
+  return pending;
+}
+export function sharedFrameMaterials() {
+  return materials;
+}
+export function addFrameMaterial(file) {
+  if (!(file instanceof File) || !/^(image|video|audio)\//.test(file.type))
+    throw Error("请选择图片、视频或音频");
+  const item = { id: crypto.randomUUID(), file };
+  materials.push(item);
+  return item;
+}
+export async function useSimulatorShot(saved, { signal } = {}) {
+  signal?.throwIfAborted();
+  const iframe = document.createElement("iframe");
+  iframe.title = "尾版场景渲染器";
+  iframe.setAttribute("aria-hidden", "true");
+  iframe.tabIndex = -1;
+  Object.assign(iframe.style, {
+    position: "fixed",
+    left: "-4000px",
+    top: "0",
+    width: "1000px",
+    height: "700px",
+    pointerEvents: "none",
+  });
+  iframe.src = "./polybuzz-chat/index.html?preset-preview";
+  const close = () => iframe.remove();
+  try {
+    await new Promise((resolve, reject) => {
+      const done = (err) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+        err ? reject(err) : resolve();
+      };
+      const abort = () => done(signal.reason);
+      const timer = setTimeout(
+        () => done(Error("模拟画面播放器加载超时")),
+        15000,
+      );
+      signal?.addEventListener("abort", abort, { once: true });
+      iframe.onload = () => done();
+      iframe.onerror = () => done(Error("无法加载模拟画面播放器"));
+      document.body.append(iframe);
+    });
+    const win = iframe.contentWindow;
+    if (!win?.loadPresetPreview || !win.frameShotRender)
+      throw Error("模拟画面播放器不可用");
+    await win.loadPresetPreview(saved, { start: saved.start, end: saved.end });
+    signal?.throwIfAborted();
+    return {
+      close,
+      paint: (t) => win.frameShotRender.paint(t, saved.options),
+      movie: (a, b, s, onProgress) =>
+        win.frameShotRender.movie(a, b, saved.options, s, onProgress),
+    };
+  } catch (e) {
+    close();
+    throw e;
+  }
+}

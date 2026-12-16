@@ -642,5 +642,5 @@
     await storage('readwrite',store=>store.delete(conversationBackupKey));
   }
   const hasConversationBackup=()=>storage('readonly',store=>store.getKey(conversationBackupKey));
-  window.PresetLibrary={refresh,backupConversation,restoreConversation,hasConversationBackup};
+  window.PresetLibrary={snapshotForEndcard:async()=>{const project=sharedProject(state);return {project,files:await collectMedia(project,undefined,true)}},refresh,backupConversation,restoreConversation,hasConversationBackup};
 })();

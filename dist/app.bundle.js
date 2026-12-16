@@ -7076,8 +7076,8 @@ async function joinVideos(
   } = {},
 ) {
   check(signal);
-  if (!Array.isArray(clips) || clips.length !== 2)
-    throw new Error("请选择一个片头和一个成片，共两个视频。");
+  if (!Array.isArray(clips) || clips.length < 1 || clips.length > 22 || (clips.length !== 2 && (format === "mov" || transition !== "none")))
+    throw new Error("只能处理 1–22 段视频；转场与 ProRes 仅支持两段。");
   if (
     !["mp4", "mov", "webm"].includes(format) ||
     !["contain", "cover"].includes(fit)
@@ -7685,7 +7685,81 @@ function paintEnd(canvas, project, time) {
 
 return { paintEnd };
 })();
+const endcard_scenesModule = (() => {
+const pending = [];
+const materials = [];
+function endcardScenes() {
+  return pending;
+}
+function sharedFrameMaterials() {
+  return materials;
+}
+function addFrameMaterial(file) {
+  if (!(file instanceof File) || !/^(image|video|audio)\//.test(file.type))
+    throw Error("请选择图片、视频或音频");
+  const item = { id: crypto.randomUUID(), file };
+  materials.push(item);
+  return item;
+}
+async function useSimulatorShot(saved, { signal } = {}) {
+  signal?.throwIfAborted();
+  const iframe = document.createElement("iframe");
+  iframe.title = "尾版场景渲染器";
+  iframe.setAttribute("aria-hidden", "true");
+  iframe.tabIndex = -1;
+  Object.assign(iframe.style, {
+    position: "fixed",
+    left: "-4000px",
+    top: "0",
+    width: "1000px",
+    height: "700px",
+    pointerEvents: "none",
+  });
+  iframe.src = "./polybuzz-chat/index.html?preset-preview";
+  const close = () => iframe.remove();
+  try {
+    await new Promise((resolve, reject) => {
+      const done = (err) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+        err ? reject(err) : resolve();
+      };
+      const abort = () => done(signal.reason);
+      const timer = setTimeout(
+        () => done(Error("模拟画面播放器加载超时")),
+        15000,
+      );
+      signal?.addEventListener("abort", abort, { once: true });
+      iframe.onload = () => done();
+      iframe.onerror = () => done(Error("无法加载模拟画面播放器"));
+      document.body.append(iframe);
+    });
+    const win = iframe.contentWindow;
+    if (!win?.loadPresetPreview || !win.frameShotRender)
+      throw Error("模拟画面播放器不可用");
+    await win.loadPresetPreview(saved, { start: saved.start, end: saved.end });
+    signal?.throwIfAborted();
+    return {
+      close,
+      paint: (t) => win.frameShotRender.paint(t, saved.options),
+      movie: (a, b, s, onProgress) =>
+        win.frameShotRender.movie(a, b, saved.options, s, onProgress),
+    };
+  } catch (e) {
+    close();
+    throw e;
+  }
+}
+
+return { endcardScenes, sharedFrameMaterials, addFrameMaterial, useSimulatorShot };
+})();
 const endcard_uiModule = (() => {
+const {
+  endcardScenes,
+  useSimulatorShot,
+  sharedFrameMaterials,
+  addFrameMaterial,
+} = endcard_scenesModule;
 const {
   endScene,
   endTemplates,
@@ -7848,6 +7922,11 @@ function setupEndcard({
     "endcard",
     `<div class="ec" id="ec-editor">
  <div id="ec-templates" class="ec-grid"></div>
+ <details open id="ec-arrangement"><summary>自由编排 · 复用模拟场景</summary><label><input type="checkbox" id="ec-use-shots"> 导出时使用自由编排</label>
+ <div class="ec-row"><a class="button secondary" href="#chat-simulator">打开应用模拟对话 ↗</a><div><button type="button" id="ec-cta-add">＋ CTA</button><button type="button" id="ec-preset-add">加入上方模板的镜头</button></div></div>
+ <p>在聊天模拟或主页双列流，点「加入尾版」选时间范围。快照在当前标签页保留，可重排和缩短，原项目不变。</p><div id="ec-shots"></div>
+ </details>
+ <details><summary>共用素材</summary><button type="button" id="ec-open-spark">打开 Ad Spark</button>${up("ec-material-files", "加入共用素材", "image/*,video/*,audio/*", true)}<div id="ec-materials"></div></details>
  <div class="ec-row">${select("ec-job", [["0", "单片 · 无正片"]], "0")}${select(
    "ec-version",
    [
@@ -7886,14 +7965,14 @@ function setupEndcard({
     `<div class="ec ec-stage"><canvas width="720" height="1280" id="ec-canvas"></canvas>
  <div class="ec-row" id="ec-segments"></div>
  <div class="ec-row">${btn("ec-play", "播放尾版")}<input type="range" aria-label="尾版进度" step=".01" min="0" id="ec-seek"><output id="ec-clock"></output></div>
- <div class="ec-row">${select(
+ <div class="ec-row">${btn("ec-still", "当前帧 PNG")}<button class="button primary" id="export">导出 MP4</button></div><button type="button" id="ec-retry" hidden>重新下载上次文件</button><details><summary>导出与批量设置</summary><div class="ec-row">${select(
    "ec-output",
    [
      [0, "仅尾版"],
      [1, "正片 + 尾版"],
    ],
    0,
- )}${btn("ec-still", "当前帧 PNG")}<button class="button primary" id="export">导出 MP4</button></div>
+ )}</div>
  <div class="ec-row">${select(
    "ec-scope",
    [
@@ -7902,7 +7981,7 @@ function setupEndcard({
      [1, "所有 B"],
    ],
    2,
- )}${btn("ec-batch", "批量导出 ZIP")}</div>
+ )}${btn("ec-batch", "批量模板 ZIP")}</div></details>
  </div><dialog class="ec" id="ec-modal"><div class="ec-row"><strong>角色图鉴</strong>${btn("ec-close", "关闭")}</div>
  ${input("ec-query", "", "search", 'placeholder="搜索中文名、英文名、ID"')}<div class="ec-row"><select id="ec-region"></select><select id="ec-gender"></select><select id="ec-tag"></select></div>
  <a href="https://marketspark.yukework.com/characters/team" target="_blank" rel="noopener noreferrer">打开 Ad Spark 团队角色 ↗ · 返回选角粘贴图片</a><div id="ec-results"></div><div class="ec-row">${btn("ec-prev", "上一页")}<span id="ec-total"></span>${btn("ec-next", "下一页")}${btn("ec-add", "加入双列")}</div>
@@ -7921,6 +8000,13 @@ function setupEndcard({
     voiceURL = "",
     video = null,
     epoch = 0;
+  const scenes = endcardScenes();
+  let previewTask, completed;
+  const remember = (blob, name) => {
+    completed = { blob, name };
+    $("ec-retry").hidden = false;
+    download(blob, name);
+  };
   const version = () => job.versions[side],
     template = () => endTemplates[version().template];
   const audio = $("ec-player"),
@@ -7952,6 +8038,7 @@ function setupEndcard({
   }
   addCleanup(() => {
     stop();
+    previewTask?.abort();
     release();
     URL.revokeObjectURL(voiceURL);
   });
@@ -7969,6 +8056,7 @@ function setupEndcard({
     };
   }
   function draw(t = position) {
+    previewTask?.abort();
     const tpl = template();
     position = Math.min(t, tpl.duration);
     $("ec-seek").max = tpl.duration;
@@ -8362,6 +8450,211 @@ function setupEndcard({
       showScene("双列选角");
     }
   });
+  function sceneName(s) {
+    if (s.kind === "cta") return "行动号召 · CTA";
+    if (s.kind === "preset") return s.name;
+    if (s.kind === "media") return s.file.name;
+    return (
+      (s.project.module === "home" ? "主页双列流" : "聊天模拟") +
+      " · " +
+      s.project.name
+    );
+  }
+  function showScenes() {
+    $("ec-use-shots").disabled = !scenes.length;
+    const root = $("ec-shots");
+    root.replaceChildren();
+    if (!scenes.length) {
+      root.textContent = "未加入片段；导出使用上方模板。";
+      return;
+    }
+    for (const [i, s] of scenes.entries()) {
+      const row = document.createElement("div");
+      row.className = "ec-shot";
+      root.append(row);
+      const name = document.createElement("strong");
+      name.textContent = i + 1 + ". " + sceneName(s);
+      row.append(name);
+      const bar = document.createElement("div");
+      bar.className = "ec-row";
+      row.append(bar);
+      const command = (t, fn) =>
+        button(
+          t,
+          () =>
+            Promise.resolve()
+              .then(fn)
+              .catch((e) => {
+                if (e.name !== "AbortError") errorToast(e);
+              }),
+          bar,
+        );
+      command("查看首帧", () => previewScene(s));
+      const up = command("↑", () => move(i, i - 1)),
+        down = command("↓", () => move(i, i + 1));
+      up.disabled = i === 0;
+      down.disabled = i === scenes.length - 1;
+      command("删除", () => {
+        scenes.splice(i, 1);
+        showScenes();
+        draw();
+      });
+      const edits = document.createElement("div");
+      edits.className = "ec-row";
+      row.append(edits);
+      const keys = ["cta", "preset"].includes(s.kind)
+        ? ["end"]
+        : ["start", "end"];
+      for (const key of keys) {
+        const label = document.createElement("label");
+        label.textContent =
+          key === "start"
+            ? "起点（秒）"
+            : ["cta", "preset"].includes(s.kind)
+              ? "时长（秒）"
+              : "终点（秒）";
+        const p = document.createElement("input");
+        p.type = "number";
+        p.step = ".01";
+        p.setAttribute("aria-label", label.textContent);
+        p.value = s[key];
+        label.append(p);
+        edits.append(label);
+        p.onchange = () => {
+          const n = Number(p.value),
+            limit = ["cta", "preset"].includes(s.kind)
+              ? 12
+              : (s.originalEnd ?? s.end);
+          const lower = ["cta", "preset"].includes(s.kind)
+            ? 0.1
+            : (s.originalStart ?? s.start);
+          if (
+            !Number.isFinite(n) ||
+            n < lower ||
+            n > limit ||
+            (key === "start" ? s.end - n : n - s.start) < 0.0999
+          ) {
+            toast("请在原片段内保留至少 0.1 秒。");
+            p.value = s[key];
+            return;
+          }
+          s.originalEnd ??= s.end;
+          s.originalStart ??= s.start;
+          s[key] = n;
+        };
+      }
+    }
+  }
+  function move(i, n) {
+    if (n >= 0 && n < scenes.length) {
+      [scenes[i], scenes[n]] = [scenes[n], scenes[i]];
+      showScenes();
+    }
+  }
+  async function previewScene(s) {
+    stop();
+    previewTask?.abort();
+    if (["cta", "preset"].includes(s.kind)) {
+      const data = project(job, version());
+      data.template = {
+        scenes: [{ start: 0, length: s.end, name: s.name || "收尾" }],
+      };
+      return paintEnd(canvas, data, s.end * 0.6);
+    }
+    if (s.kind === "media") {
+      const v = await loadVideo(s.file, { signal });
+      try {
+        const bmp = await frame(v, s.start);
+        canvas.getContext("2d").drawImage(bmp, 0, 0);
+      } finally {
+        disposeVideo(v);
+      }
+      return;
+    }
+    const controller = new AbortController();
+    previewTask = controller;
+    const shot = await useSimulatorShot(s, { signal: controller.signal });
+    try {
+      const result = await shot.paint(s.start);
+      controller.signal.throwIfAborted();
+      canvas.getContext("2d").drawImage(result, 0, 0, 720, 1280);
+      $("ec-clock").textContent =
+        sceneName(s) + " · " + (s.end - s.start).toFixed(2) + " 秒";
+    } finally {
+      shot.close();
+    }
+  }
+  click("ec-preset-add", () => {
+    if (scenes.length + template().scenes.length > 20)
+      throw Error("尾版最多 20 片段");
+    $("ec-use-shots").checked = true;
+    scenes.push(
+      ...template().scenes.map((s) => ({
+        kind: "preset",
+        id: crypto.randomUUID(),
+        name: s.name,
+        start: 0,
+        end: s.length,
+      })),
+    );
+    showScenes();
+  });
+  click("ec-cta-add", () => {
+    if (scenes.length >= 20) throw Error("尾版最多 20 片段");
+    $("ec-use-shots").checked = true;
+    scenes.push({ kind: "cta", id: crypto.randomUUID(), start: 0, end: 2 });
+    showScenes();
+  });
+  click("ec-open-spark", () => document.querySelector("#spark-open")?.click());
+  async function useMaterial(file) {
+    if (file.type.startsWith("image/")) {
+      job.hero = await loadImage(file);
+      showScene("自由聊天");
+    } else if (file.type.startsWith("audio/")) {
+      version().voice = file;
+      sync();
+    } else {
+      if (scenes.length >= 20) throw Error("尾版最多 20 片段");
+      const v = await loadVideo(file, { signal });
+      try {
+        $("ec-use-shots").checked = true;
+        scenes.push({
+          kind: "media",
+          id: crypto.randomUUID(),
+          file,
+          start: 0,
+          end: v.duration,
+        });
+        showScenes();
+      } finally {
+        disposeVideo(v);
+      }
+    }
+  }
+  function showMaterials() {
+    $("ec-materials").replaceChildren();
+    for (const { file } of sharedFrameMaterials())
+      button(
+        "使用 " + file.name,
+        () => useMaterial(file).catch(errorToast),
+        $("ec-materials"),
+      );
+  }
+  document.addEventListener(
+    "frame:save-shared-material",
+    () =>
+      queueMicrotask(() => {
+        if (!signal.aborted) showMaterials();
+      }),
+    { signal },
+  );
+  files("ec-material-files", (list) => {
+    for (const file of list) addFrameMaterial(file);
+    showMaterials();
+  });
+  click("ec-retry", () => {
+    if (completed) download(completed.blob, completed.name);
+  });
   click("ec-still", async () =>
     download(await canvasBlob(canvas), "Frame_尾版.png"),
   );
@@ -8369,6 +8662,9 @@ function setupEndcard({
     stop();
     video?.pause();
     if (!cast.length) throw Error("请先添加角色");
+    if (scenes.length && !batch && $("ec-use-shots").checked)
+      return renderScenes();
+
     const joined = +$("ec-output").value,
       scope = +$("ec-scope").value;
     const tasks = batch
@@ -8438,13 +8734,85 @@ function setupEndcard({
       }
       cancel.throwIfAborted();
       if (batch)
-        download(await zipFiles(results, { signal: cancel }), "Frame_尾版.zip");
-      else download(results[0].blob, results[0].name);
+        remember(await zipFiles(results, { signal: cancel }), "Frame_尾版.zip");
+      else remember(results[0].blob, results[0].name);
+    });
+  }
+  function renderScenes() {
+    const addSource = +$("ec-output").value;
+    if (addSource && !job.file) throw Error("请先导入正片");
+    return runOperation("导出尾版组合", async (cancel, update) => {
+      const clips = [],
+        prepared = [...scenes];
+      const out = document.createElement("canvas");
+      out.width = 720;
+      out.height = 1280;
+      if (addSource) {
+        if (!(job.cut > 0) || job.cut > job.duration)
+          throw Error("请等待正片加载完成并设置有效切入点");
+        clips.push({ file: job.file, start: 0, end: job.cut });
+      }
+      for (const [i, s] of prepared.entries()) {
+        cancel.throwIfAborted();
+        const report = (p, l) =>
+          update(
+            ((i + p) / prepared.length) * 0.48,
+            i + 1 + "/" + prepared.length + " · " + (l || "正在准备画面"),
+          );
+        report(0, sceneName(s));
+        if (s.kind === "media") {
+          clips.push({ file: s.file, start: s.start, end: s.end });
+          continue;
+        }
+        let blob;
+        if (["cta", "preset"].includes(s.kind)) {
+          const data = project(job, version()),
+            duration = s.end - s.start;
+          data.template = {
+            scenes: [{ start: 0, length: duration, name: s.name || "收尾" }],
+          };
+          blob = await exportCanvasVideo(out, (t) => paintEnd(out, data, t), {
+            duration,
+            signal: cancel,
+            onProgress: report,
+          });
+        } else {
+          const shot = await useSimulatorShot(s, { signal: cancel });
+          try {
+            const result = await shot.movie(s.start, s.end, cancel, (p) =>
+              report(p, "正在渲染 Frame 模拟场景"),
+            );
+            blob = new Blob([result], { type: result.type });
+          } finally {
+            shot.close();
+          }
+        }
+        const v = await loadVideo(blob, { signal: cancel });
+        try {
+          const end = Math.min(s.end - s.start, v.duration);
+          if (end < 0.05) throw Error("场景未生成足够帧，请调长片段");
+          clips.push({ file: blob, start: 0, end });
+        } finally {
+          disposeVideo(v);
+        }
+      }
+      const outBlob = await joinVideos(clips, {
+        width: 720,
+        height: 1280,
+        fit: "cover",
+        signal: cancel,
+        onProgress: (p, l) => update(0.48 + 0.52 * p, l),
+      });
+      cancel.throwIfAborted();
+      remember(outBlob, "Frame_组合尾版.mp4");
     });
   }
   click("export", () => render(false));
   click("ec-batch", () => render(true));
   sync();
+  $("ec-use-shots").checked = !!scenes.length;
+  showScenes();
+  showMaterials();
   add(catalog)
     .then(() => {
       defaults = [...cast];
@@ -13568,6 +13936,7 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
 return { setupAccountPresetUI };
 })();
 (() => {
+const { endcardScenes, addFrameMaterial, sharedFrameMaterials } = endcard_scenesModule;
 const { setupEndcard } = endcard_uiModule;
 const { setupPlayable } = playableModule;
 const { accountPresetControlIds, normalizeAccountPreset } = account_preset_modelModule;
@@ -15697,6 +16066,11 @@ function setupPalette() {
   });
 }
 
+document.addEventListener("frame:save-shared-material", event => {
+ try{addFrameMaterial(event.detail?.file);event.preventDefault();toast("已加入本页共用素材");}
+ catch(error){errorToast(error);}
+});
+window.frameSharedMaterials=()=>sharedFrameMaterials().map(({id,file})=>({id,file}));
 function setupChatSimulator() {
   const workspace = $("#workspace");
   workspace.classList.remove("chat-workspace", "choice-workspace", "smart-workspace", "mix-workspace");
@@ -15740,6 +16114,15 @@ function setupChatSimulator() {
     }, 12000);
   }
   window.addEventListener("message", (event) => {
+    if (event.origin===location.origin && event.source===frame?.contentWindow && event.data?.type==="frame:add-endcard-shot"){
+      const shot=event.data.shot;
+      if(shot?.project && ["chat","home"].includes(shot.project.module) && Number.isFinite(shot.start) && Number.isFinite(shot.end) && shot.end>shot.start){
+        const list=endcardScenes();
+        if(list.length>=20)return toast("尾版最多 20 段，请先删除不用的片段。");
+        list.push({...shot,id:crypto.randomUUID()});toast("已加入尾版制作。");
+      }
+      return;
+    }
     if (event.origin !== location.origin || event.source !== frame?.contentWindow ||
         event.data?.type !== "frame:chat-editor-ready" || loading.hidden) return;
     clearClocks();

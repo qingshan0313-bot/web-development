@@ -42,6 +42,7 @@ const modules = [
   "video-join",
   "endcard-model",
   "endcard-paint",
+  "endcard-scenes",
   "endcard-ui",
   "mix-preview",
   "mix-ui",

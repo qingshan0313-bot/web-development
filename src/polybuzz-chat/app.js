@@ -1037,7 +1037,7 @@ async function readyAssets(){
  }));
 }
 let cancelVideoExport = null;
-async function video(start,end,o,fps){
+async function video(start,end,o,fps, internal){
  if(o.transparent)return exportAlphaMOV(start,end,o,fps);
  if(!window.MediaRecorder)throw Error('此浏览器不支持视频导出，请使用 PNG 序列');
  const isCall=state.module==='call';
@@ -1125,6 +1125,7 @@ async function video(start,end,o,fps){
        if(isCall)CallStudio.syncMedia(t,true,true);
        paintFrame(Math.min(t,end-.000001));
        const progress=(t-start)/(end-start);
+       internal?.(progress);
        $('#progress').value=progress;
        $('#exportStatus').textContent=`正在实时生成 ${mime.includes('mp4')?'MP4':'WebM'} · ${Math.round(progress*100)}%`;
        if(t>=end){
@@ -1149,6 +1150,7 @@ async function video(start,end,o,fps){
  let result=isCall?await CallStudio.exportMovie(picture,start,end,mime.includes('avc1')):
    isChat?await StoryPlayback.exportAudio(picture,start,end):picture;
  if(isChat&&o.interaction!==false&&!cancelled)result=await InteractionDesign.mix(result,start,end);
+ if(internal)return result;
  if(!cancelled&&result)await download(result,safeName()+(result.type==='video/mp4'?'.mp4':'.webm'));
 }
 $('#cancelExport').onclick=()=>{cancelled=true;cancelVideoExport?.();if(activeEncoder){BackgroundMedia.cancel();activeEncoder=null}};$('#exportBtn').onclick=async()=>{if(exporting||bubbleDrag)return;if(BackgroundMedia.busy){toast('请等待音频识别完成后导出');return}stop();const format=$('#format').value,o=opts(),fps=Number($('#fps').value),{start,end}=exportInterval();if(format!=='png'&&(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||start<0)){toast('请设置有效的起止时间');return}resetExportResult();exporting=true;cancelled=false;document.querySelectorAll('#screenLanguageControls select,#screenLanguageControls button,header input,header button,nav button,#presetPanel button,#editor input,#editor textarea,#editor select,#editor button,#storyTimeline input,#storyTimeline button,#storyTimeline textarea,#storyTimeline select,#exportPlay,#exportScrub,.export input,.export select,.presets button').forEach(el=>el.disabled=true);$('#exportBtn').disabled=true;$('#cancelExport').hidden=false;$('#progress').hidden=false;$('#progress').value=0;$('#exportStatus').textContent='正在准备素材…';try{if(state.module==='call')CallStudio.ready(format==='png'?time:start,format==='png'?time:end,true);else if(!o.transparent)StoryPlayback.checkAssets(format==='png'?time:start,format==='png'?time:end);await readyAssets();if(format==='png'){if(state.module==='call')await CallStudio.seek(time);else if(!o.transparent)await StoryPlayback.seek(time);await download(await blobCanvas(outputCanvas(time,o,$('#crop').checked)),safeName()+'-'+time.toFixed(2)+'s.png')}else if(format==='mov'){await exportAlphaMOV(start,end,o,fps)}else if(format==='video'){await video(start,end,o,fps)}else{const count=Math.ceil((end-start)*fps);if(count>1800)throw Error('单次序列请控制在 1800 帧以内，使用时间范围分段导出');let files=[],bytes=0;for(let i=0;i<count&&!cancelled;i++){if(!o.transparent)await StoryPlayback.seek(start+i/fps);const blob=await blobCanvas(outputCanvas(start+i/fps,o,false));bytes+=blob.size;if(bytes>400*1024*1024)throw Error('序列超过 400 MB，请缩短片段或降低分辨率');files.push({name:`frame_${String(i).padStart(5,'0')}.png`,data:new Uint8Array(await blob.arrayBuffer())});$('#progress').value=(i+1)/count;$('#exportStatus').textContent=`正在生成 ${i+1} / ${count} 帧`;if(i%3===0)await new Promise(r=>setTimeout(r,0))}if(!cancelled){files.push({name:'sequence.json',data:new TextEncoder().encode(JSON.stringify({fps,start,end,frames:count,transparent:o.transparent},null,2))});await download(zip(files),safeName()+'-png-sequence.zip')}}$('#progress').value=1;$('#exportStatus').textContent=cancelled?'已取消导出':'文件已生成，可预览或保存。';}catch(err){$('#exportStatus').textContent=cancelled?'已取消导出':err.message;if(!cancelled)toast(err.message)}finally{exporting=false;document.querySelectorAll('#screenLanguageControls select,#screenLanguageControls button,header input,header button,nav button,#presetPanel button,#editor input,#editor textarea,#editor select,#editor button,#storyTimeline input,#storyTimeline button,#storyTimeline textarea,#storyTimeline select,#exportPlay,#exportScrub,.export input,.export select,.presets button').forEach(el=>el.disabled=false);$('#exportBtn').disabled=false;$('#cancelExport').hidden=true;Workspace.updateExportControls();sync()}};
@@ -1177,7 +1179,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 
 if(presetPreviewPage){
- window.loadPresetPreview=async saved=>{
+ window.loadPresetPreview=async (saved, interval)=>{
   const files=new Map((saved.files||[]).map(({key,file})=>[key,file]));
   state=HomeLocale.refresh(validate(structuredClone(saved.project)));
   ProjectMedia.normalize();
@@ -1191,9 +1193,51 @@ if(presetPreviewPage){
    CallStudio.ready(0,total());
    await CallStudio.seek(0);
   }else if(state.module==='chat'){
-   StoryPlayback.checkAssets(0,total());
-   await StoryPlayback.seek(0);
+   const {start=0,end=total()}=interval||{};StoryPlayback.checkAssets(start,end);
+   await StoryPlayback.seek(start);
   }
   sync();
+ };
+}
+
+if(window.parent!==window&&new URLSearchParams(location.search).has('frame')){
+ const supported=()=>['chat','home'].includes(state.module);
+ const top=$('#topEndcardShot'), add=$('#addEndcardShot'), assets=$('#addEndcardMaterial');
+ top.hidden=false;assets.hidden=false;
+ // Use the existing range controls so preview and capture cannot silently differ.
+ top.addEventListener('click',()=>{if(!supported())return toast('第一版仅支持聊天模拟和主页双列流');$('#topExport').click();add.focus()});
+ add.addEventListener('click',async()=>{
+  if(!supported()||exporting)return;
+  add.disabled=true;
+  try{
+   const {start,end}=exportInterval();
+   if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end-start<.1)throw Error('请选择至少 0.1 秒的有效时间范围');
+   const options=compositionOpts(),shot=await window.PresetLibrary.snapshotForEndcard();
+   window.parent.postMessage({type:'frame:add-endcard-shot',shot:{...shot,options:{...options,scope:'full',transparent:false},start,end}},location.origin);
+   toast('已发送场景快照至尾版工作台');
+  }catch(error){toast(error.message)}finally{add.disabled=false}
+ });
+ $('#topExport').addEventListener('click',()=>{add.hidden=!supported()});
+ assets.addEventListener('click',()=>{
+  const list=window.parent.frameSharedMaterials?.()||[];
+  if(!list.length)return toast('还没有共用素材，请在尾版制作或 Ad Spark 添加。');
+  const d=document.createElement('dialog');const h=document.createElement('h2');h.textContent='本页共用素材';d.append(h);
+  for(const {file} of list){
+   const b=document.createElement('button');b.type='button';b.textContent='导入 '+file.name;d.append(b);
+   b.onclick=async()=>{b.disabled=true;try{const owner=state;const result=await ProjectMedia.importFile(file,owner,{relink:false});if(result){queueDraftSave();Workspace.refreshAssets();toast('素材已加入当前模拟项目');d.close();}}catch(e){toast(e.message)}finally{b.disabled=false}};
+  }
+  const close=document.createElement('button');close.textContent='关闭';close.onclick=()=>d.close();d.append(close);d.onclose=()=>d.remove();document.body.append(d);d.showModal();
+ });
+}
+if(presetPreviewPage){
+ window.frameShotRender={
+  async paint(t,o){if(state.module==='chat')await StoryPlayback.seek(t);exporting=true;try{return outputCanvas(t,o)}finally{exporting=false}},
+  async movie(start,end,o,signal,progress){
+   signal?.throwIfAborted();
+   const abort=()=>{cancelled=true;cancelVideoExport?.()};
+   signal?.addEventListener('abort',abort,{once:true});cancelled=false;exporting=true;
+   try{$('#resolution').value='720';const blob=await video(start,end,o,30,progress||(()=>{}));signal?.throwIfAborted();return blob}
+   finally{exporting=false;signal?.removeEventListener('abort',abort)}
+  }
  };
 }
