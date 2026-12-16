@@ -1,0 +1,736 @@
+import {
+  endScene,
+  endTemplates,
+  castRows,
+  filterCast,
+} from "./endcard-model.js";
+import { paintEnd } from "./endcard-paint.js";
+import { loadImage, download, zipFiles, canvasBlob } from "./media.js";
+import { loadVideo, disposeVideo } from "./video.js";
+import { joinVideos } from "./video-join.js";
+import { exportCanvasVideo } from "./video-export.js";
+
+const voices = [
+  [
+    "Are you still at the station?",
+    "How did you know?",
+    "Turn around. I kept my promise.",
+    "You came back!",
+  ],
+  [
+    "I found the note you left.",
+    "You read it?",
+    "Only the first line. Tell me the rest?",
+    "Call me tonight.",
+  ],
+  [
+    "There’s one photo I never showed you.",
+    "Which one?",
+    "The day we met, before the rain.",
+    "Let me see it.",
+  ],
+  [
+    "If we could start over…",
+    "Where would we go?",
+    "That tiny café, at midnight.",
+    "Save me a seat.",
+  ],
+];
+function starter(index) {
+  return {
+    template: index,
+    lines: [...voices[index]],
+    voice: null,
+    copy: "",
+    previous: null,
+  };
+}
+function newJob(file = null) {
+  return {
+    file,
+    name: "Adrian",
+    hero: null,
+    photo: null,
+    cut: 0,
+    point: 0,
+    versions: [starter(0), starter(1)],
+  };
+}
+function roster() {
+  return [
+    "Adrian",
+    "Cole",
+    "Dextter",
+    "Luna",
+    "Mia",
+    "Ruby",
+    "Chloe",
+    "Vivian",
+    "Raven",
+    "Selene",
+    "Zoe",
+  ].map((title, i) => ({
+    id: String(i + 1),
+    title,
+    cn: "阿德里安 科尔 德克斯特 露娜 米娅 鲁比 克洛伊 薇薇安 瑞文 塞琳 佐伊".split(
+      " ",
+    )[i],
+    gender: i < 3 ? "男" : "女",
+    region: "非日本",
+    tags: [["都市", "校园", "奇幻"][i % 3]],
+    url:
+      "polybuzz-chat/assets/" +
+      (i < 3
+        ? title.toLowerCase() + "-background"
+        : "female-anime-" + title.toLowerCase()) +
+      ".webp",
+  }));
+}
+async function frame(video, point) {
+  video.pause();
+  const t = Math.min(video.duration - 0.001, Math.max(0, point));
+  if (
+    video.readyState < 2 ||
+    Math.abs(video.currentTime - t) > 0.001 ||
+    video.seeking
+  ) {
+    await new Promise((resolve, reject) => {
+      const done = () => {
+        clearTimeout(timer);
+        video.removeEventListener("seeked", done);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        video.removeEventListener("seeked", done);
+        reject(Error("取帧超时，请更换时间点"));
+      }, 8000);
+      video.addEventListener("seeked", done);
+      video.currentTime = t;
+    });
+  }
+  const c = document.createElement("canvas");
+  c.width = 720;
+  c.height = 1280;
+  const k = Math.max(720 / video.videoWidth, 1280 / video.videoHeight),
+    w = k * video.videoWidth,
+    h = k * video.videoHeight;
+  c.getContext("2d").drawImage(video, (720 - w) / 2, (1280 - h) / 2, w, h);
+  return c;
+}
+async function soundtrack(file, duration) {
+  if (!file) return;
+  const ctx = new OfflineAudioContext(2, Math.round(48000 * duration), 48000);
+  const source = ctx.createBufferSource();
+  source.buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+  source.connect(ctx.destination);
+  source.start();
+  return ctx.startRendering();
+}
+export function setupEndcard({
+  mountTool,
+  field,
+  input,
+  select,
+  upload,
+  toast,
+  errorToast,
+  runOperation,
+  addCleanup,
+  signal,
+}) {
+  const $ = (id) => document.getElementById(id);
+  const btn = (id, title) =>
+    '<button type="button" class="button secondary" id="' +
+    id +
+    '">' +
+    title +
+    "</button>";
+  const up = (id, title, accept, multi = false) =>
+    upload(id, title, "点击或拖入 · 本地处理", accept, multi, true);
+  const txt = (id, title, rows = 2) =>
+    field(
+      title,
+      '<textarea rows="' +
+        rows +
+        '" id="' +
+        id +
+        '" maxlength="120"></textarea>',
+    );
+  mountTool(
+    "endcard",
+    `<div class="ec" id="ec-editor">
+ <div id="ec-templates" class="ec-grid"></div>
+ <div class="ec-row">${select("ec-job", [["0", "单片 · 无正片"]], "0")}${select(
+   "ec-version",
+   [
+     [0, "版本 A"],
+     [1, "版本 B"],
+   ],
+   0,
+ )}</div>
+ <button type="button" class="button secondary" hidden id="ec-apply">同步当前版本到全部正片</button>
+ <div id="ec-tabs" class="ec-row"></div>
+ <section>${up("ec-files", "选择正片 · 支持批量追加", "video/*", true)}
+ <div id="ec-source"></div>
+ <div class="ec-row">${field("人物取帧 / 秒", input("ec-point", 0, "number", 'min="0" step=".1"'))}${field("合片切入 / 秒", input("ec-cut", 0, "number", 'min="0" step=".1"'))}</div>
+ <div class="ec-row">${btn("ec-snap", "使用当前画面")}${btn("ec-remove", "移除正片")}</div>
+ ${field("主角名称", input("ec-name", "Adrian"))}
+ ${up("ec-hero", "替换主角", "image/*")}${up("ec-photo", "上传合照 · 定制恋人", "image/*")}
+ </section>
+ <section hidden><div class="ec-row">${btn("ec-browse", "角色图鉴")}${btn("ec-reset", "恢复默认")}</div>
+ ${up("ec-portraits", "加入自选角色", "image/*", true)}
+ <p>所有版本共用。点击头像设为主角，↑ 前移。</p><div id="ec-cast"></div></section>
+ <section hidden>${field(
+   "剧情主题",
+   select(
+     "ec-theme",
+     ["重逢", "暗恋", "秘密", "约会"].map((v, i) => [i, v]),
+     0,
+   ),
+ )}
+ ${txt("ec-cue", "剧情线索 · 用作开场白")}
+ <div class="ec-row">${btn("ec-write", "套用两轮对话")}${btn("ec-undo", "撤回改写")}</div>
+ ${[0, 1, 2, 3].map((i) => txt("ec-l" + i, (i % 2 ? "用户回复" : "角色消息") + " · " + (1 + (i >> 1)))).join("")}</section>
+ <section hidden>${txt("ec-copy", "旁白文案 · 备忘", 4)}
+ ${up("ec-audio", "导入当前版本配音", "audio/*")}<audio id="ec-player" controls hidden></audio>
+ <p id="ec-sound"></p>${btn("ec-mute", "清空配音")}<p>旁白从尾版起点播放，超出部分自动裁切。</p></section>
+ <div class="ec-row">${field("品牌", input("ec-brand", "Frame"))}${field("行动按钮", input("ec-cta", "Chat now →"))}</div></div>`,
+    `<div class="ec ec-stage"><canvas width="720" height="1280" id="ec-canvas"></canvas>
+ <div class="ec-row" id="ec-segments"></div>
+ <div class="ec-row">${btn("ec-play", "播放尾版")}<input type="range" aria-label="尾版进度" step=".01" min="0" id="ec-seek"><output id="ec-clock"></output></div>
+ <div class="ec-row">${select(
+   "ec-output",
+   [
+     [0, "仅尾版"],
+     [1, "正片 + 尾版"],
+   ],
+   0,
+ )}${btn("ec-still", "当前帧 PNG")}<button class="button primary" id="export">导出 MP4</button></div>
+ <div class="ec-row">${select(
+   "ec-scope",
+   [
+     [2, "全部 A/B"],
+     [0, "所有 A"],
+     [1, "所有 B"],
+   ],
+   2,
+ )}${btn("ec-batch", "批量导出 ZIP")}</div>
+ </div><dialog class="ec" id="ec-modal"><div class="ec-row"><strong>角色图鉴</strong>${btn("ec-close", "关闭")}</div>
+ ${input("ec-query", "", "search", 'placeholder="搜索中文名、英文名、ID"')}<div class="ec-row"><select id="ec-region"></select><select id="ec-gender"></select><select id="ec-tag"></select></div>
+ <div id="ec-results"></div><div class="ec-row">${btn("ec-prev", "上一页")}<span id="ec-total"></span>${btn("ec-next", "下一页")}${btn("ec-add", "加入双列")}</div>
+ ${up("ec-import", "导入授权图鉴 JSON", "application/json")}<p>可选缩略图（ID → 图片）：</p>${up("ec-thumbs", "导入缩略图 JSON", "application/json")}<p>图鉴数组字段：id、title、cn、region、gender、tags、url。图片需内嵌或支持跨域的 HTTPS 地址；翻页时会向图片源加载图片。</p></dialog>`,
+  );
+  let jobs = [newJob()],
+    job = jobs[0],
+    side = 0,
+    cast = [],
+    defaults = [],
+    catalog = roster(),
+    page = 0,
+    selected = new Set(),
+    position = 0,
+    raf = 0,
+    voiceURL = "",
+    video = null,
+    epoch = 0;
+  const version = () => job.versions[side],
+    template = () => endTemplates[version().template];
+  const audio = $("ec-player"),
+    canvas = $("ec-canvas");
+  const click = (id, fn) =>
+    ($(id).onclick = () => Promise.resolve().then(fn).catch(errorToast));
+  function files(id, fn) {
+    $(id).onchange = async (e) => {
+      const list = [...e.target.files];
+      e.target.value = "";
+      if (list.length)
+        try {
+          await fn(list);
+        } catch (err) {
+          errorToast(err);
+        }
+    };
+  }
+  function stop() {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    audio.pause();
+    $("ec-play").textContent = "播放尾版";
+  }
+  function release() {
+    if (video) disposeVideo(video);
+    video = null;
+    epoch++;
+  }
+  addCleanup(() => {
+    stop();
+    release();
+    URL.revokeObjectURL(voiceURL);
+  });
+  function project(item, v) {
+    const hero = item.hero || cast[0].img;
+    return {
+      hero,
+      name: item.name,
+      photo: item.photo,
+      cast: item.hero ? [{ img: hero, title: item.name }, ...cast] : cast,
+      template: endTemplates[v.template],
+      lines: v.lines,
+      brand: $("ec-brand").value,
+      cta: $("ec-cta").value,
+    };
+  }
+  function draw(t = position) {
+    const tpl = template();
+    position = Math.min(t, tpl.duration);
+    $("ec-seek").max = tpl.duration;
+    $("ec-seek").value = position;
+    $("ec-clock").textContent =
+      position.toFixed(1) + " / " + tpl.duration + " s";
+    [...$("ec-segments").children].forEach((el, i) =>
+      el.classList.toggle("active", tpl.scenes[i] === endScene(tpl, position)),
+    );
+    if (cast.length) paintEnd(canvas, project(job, version()), position);
+  }
+  function button(title, fn, parent) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = title;
+    b.onclick = fn;
+    parent.append(b);
+    return b;
+  }
+  function showScene(name) {
+    stop();
+    const s = template().scenes.find((a) => a.name === name);
+    if (s) draw(s.start + s.length * 0.92);
+    else draw();
+  }
+  function sync() {
+    stop();
+    const v = version();
+    $("ec-job").replaceChildren(
+      ...jobs.map((j, i) => new Option(j.file?.name || "无正片", i)),
+    );
+    $("ec-apply").hidden = jobs.length < 2;
+    $("ec-job").value = jobs.indexOf(job);
+    $("ec-version").value = side;
+    for (const k of ["name", "cut", "point"]) $("ec-" + k).value = job[k];
+    v.lines.forEach((s, i) => ($("ec-l" + i).value = s));
+    $("ec-copy").value = v.copy;
+    URL.revokeObjectURL(voiceURL);
+    audio.removeAttribute("src");
+    audio.hidden = !v.voice;
+    if (v.voice) audio.src = voiceURL = URL.createObjectURL(v.voice);
+    $("ec-sound").textContent = v.voice?.name || "未导入配音";
+    $("ec-segments").replaceChildren();
+    template().scenes.forEach((s) =>
+      button(s.name, () => showScene(s.name), $("ec-segments")),
+    );
+    [...$("ec-templates").children].forEach((b, i) =>
+      b.classList.toggle("active", i === v.template),
+    );
+    draw(0);
+  }
+  endTemplates.forEach((tpl, i) =>
+    button(
+      tpl.title + " · " + tpl.duration + "s",
+      () => {
+        version().template = i;
+        sync();
+      },
+      $("ec-templates"),
+    ),
+  );
+  ["正片", "选角", "编剧", "配音"].forEach((s, i) =>
+    button(
+      s,
+      (e) => {
+        [...$("ec-tabs").children].forEach((b) =>
+          b.classList.toggle("active", b === e.currentTarget),
+        );
+        document
+          .querySelectorAll("#ec-editor section")
+          .forEach((el, n) => (el.hidden = i !== n));
+        showScene(["", "双列选角", "自由聊天", ""][i]);
+      },
+      $("ec-tabs"),
+    ).classList.toggle("active", i === 0),
+  );
+  $("ec-seek").oninput = (e) => {
+    stop();
+    draw(+e.target.value);
+  };
+  click("ec-play", () => {
+    if (raf) return stop();
+    video?.pause();
+    if (position >= template().duration - 0.01) draw(0);
+    const start = performance.now() - position * 1000;
+    if (version().voice) {
+      audio.currentTime = position;
+      audio.play().catch(errorToast);
+    }
+    function tick() {
+      draw((performance.now() - start) / 1000);
+      if (position >= template().duration) stop();
+      else raf = requestAnimationFrame(tick);
+    }
+    tick();
+  });
+  async function open(item) {
+    release();
+    job = item;
+    sync();
+    $("ec-source").replaceChildren();
+    if (!job.file) return;
+    const key = epoch,
+      el = await loadVideo(item.file, { signal });
+    if (epoch !== key) return disposeVideo(el);
+    video = el;
+    el.controls = true;
+    $("ec-source").append(el);
+    item.duration = el.duration;
+    if (!item.cut) item.cut = el.duration;
+    $("ec-cut").value = item.cut;
+    if (!item.hero) {
+      item.hero = await frame(el, item.point);
+      draw();
+    }
+  }
+  $("ec-job").onchange = (e) => open(jobs[+e.target.value]).catch(errorToast);
+  $("ec-version").onchange = (e) => {
+    side = +e.target.value;
+    sync();
+  };
+  files("ec-files", async (list) => {
+    const first = !jobs[0].file;
+    if (first) {
+      jobs[0].file = list.shift();
+    }
+    const next = first ? 0 : jobs.length;
+    jobs.push(...list.map((f) => newJob(f)));
+    await open(jobs[next]);
+  });
+  click("ec-apply", () => {
+    if (
+      !confirm(
+        "用当前版本的模板、台词、旁白和配音覆盖其他正片的同一版本？取帧和主角不变。",
+      )
+    )
+      return;
+    const v = version();
+    for (const item of jobs)
+      if (item !== job)
+        item.versions[side] = { ...v, lines: [...v.lines], previous: null };
+    toast("已同步到 " + jobs.length + " 条正片");
+  });
+  click("ec-remove", () => {
+    jobs.splice(jobs.indexOf(job), 1);
+    if (!jobs.length) jobs.push(newJob());
+    return open(jobs[0]);
+  });
+  click("ec-snap", async () => {
+    if (!video) throw Error("请先导入正片");
+    $("ec-point").value = job.point = video.currentTime;
+    job.hero = await frame(video, job.point);
+    showScene("自由聊天");
+  });
+  $("ec-point").onchange = async (e) => {
+    if (video)
+      try {
+        job.point = +e.target.value;
+        job.hero = await frame(video, job.point);
+        showScene("自由聊天");
+      } catch (err) {
+        errorToast(err);
+      }
+  };
+  $("ec-cut").oninput = (e) => (job.cut = +e.target.value);
+  $("ec-name").oninput = (e) => {
+    job.name = e.target.value;
+    draw();
+  };
+  for (const key of ["hero", "photo"])
+    files("ec-" + key, async ([file]) => {
+      job[key] = await loadImage(file);
+      showScene(key === "hero" ? "自由聊天" : "AI 合照");
+    });
+  for (const id of ["ec-brand", "ec-cta"])
+    $(id).oninput = () => showScene("收尾");
+  for (let i = 0; i < 4; i++)
+    $("ec-l" + i).oninput = (e) => {
+      version().lines[i] = e.target.value;
+      showScene("自由聊天");
+    };
+  click("ec-write", () => {
+    const v = version();
+    v.previous = v.lines;
+    v.lines = [...voices[+$("ec-theme").value]];
+    if ($("ec-cue").value.trim()) v.lines[0] = $("ec-cue").value.trim();
+    sync();
+    showScene("自由聊天");
+  });
+  click("ec-undo", () => {
+    const v = version();
+    if (v.previous) {
+      [v.lines, v.previous] = [v.previous, v.lines];
+      sync();
+      showScene("自由聊天");
+    }
+  });
+  $("ec-copy").oninput = (e) => (version().copy = e.target.value);
+  files("ec-audio", ([f]) => {
+    version().voice = f;
+    sync();
+  });
+  click("ec-mute", () => {
+    version().voice = null;
+    sync();
+  });
+  function showCast() {
+    const root = $("ec-cast");
+    root.replaceChildren();
+    cast.forEach((card, i) => {
+      const el = document.createElement("div");
+      el.className = "ec-row";
+      root.append(el);
+      const b = button(
+        card.title,
+        () => {
+          job.hero = card.img;
+          job.name = card.title;
+          sync();
+          showScene("自由聊天");
+        },
+        el,
+      );
+      b.prepend(card.img.cloneNode());
+      button(
+        "↑",
+        () => {
+          if (i) {
+            cast.splice(i, 1);
+            cast.splice(i - 1, 0, card);
+            showCast();
+          }
+        },
+        el,
+      );
+      button(
+        "×",
+        () => {
+          if (cast.length > 1) {
+            cast.splice(i, 1);
+            showCast();
+          }
+        },
+        el,
+      );
+    });
+    draw();
+  }
+  async function add(rows) {
+    const loaded = await Promise.allSettled(
+      rows.map(async (r) => ({
+        ...r,
+        img: await loadImage(r.url).catch((err) => {
+          if (!r.thumb) throw err;
+          return loadImage(r.thumb);
+        }),
+      })),
+    );
+    const good = loaded
+      .filter((r) => r.status === "fulfilled")
+      .map((r) => r.value);
+    if (!good.length) throw Error("角色图片无法加载，请确认图片源允许跨域读取");
+    if (good.length < rows.length) toast("部分图片加载失败，已跳过");
+    cast.unshift(...good);
+    showCast();
+  }
+  files("ec-portraits", (list) =>
+    add(list.map((f) => ({ title: f.name.split(".")[0], url: f }))),
+  );
+  click("ec-reset", () => {
+    if (!defaults.length) return;
+    cast = [...defaults];
+    showCast();
+  });
+  function grid(n = 0) {
+    const rows = filterCast(
+      catalog,
+      ...["query", "region", "gender", "tag"].map((k) => $("ec-" + k).value),
+    );
+    page = Math.max(0, Math.min(n, Math.ceil(rows.length / 12) - 1));
+    $("ec-total").textContent = rows.length + " 条 · 第 " + (page + 1) + " 页";
+    $("ec-results").replaceChildren();
+    $("ec-prev").disabled = !page;
+    $("ec-next").disabled = (page + 1) * 12 >= rows.length;
+    $("ec-add").textContent = "加入双列 · " + selected.size;
+    for (const card of rows.slice(page * 12, page * 12 + 12)) {
+      const b = button(
+        card.title + " " + card.cn,
+        () => {
+          if (selected.has(card)) selected.delete(card);
+          else selected.add(card);
+          grid(page);
+        },
+        $("ec-results"),
+      );
+      b.classList.toggle("active", selected.has(card));
+      const img = new Image();
+      img.referrerPolicy = "no-referrer";
+      img.crossOrigin = "anonymous";
+      if (card.thumb)
+        img.onerror = () => {
+          img.onerror = null;
+          img.src = card.url;
+        };
+      img.src = card.thumb || card.url;
+      b.prepend(img);
+    }
+  }
+  function filters() {
+    selected.clear();
+    $("ec-query").value = "";
+    for (const [key, label] of [
+      ["region", "地区"],
+      ["gender", "性别"],
+      ["tag", "题材"],
+    ]) {
+      const choices = new Set(
+        catalog
+          .flatMap((c) => (key === "tag" ? c.tags : c[key]))
+          .filter(Boolean),
+      );
+      $("ec-" + key).replaceChildren(
+        new Option("全部" + label, ""),
+        ...[...choices].map((s) => new Option(s, s)),
+      );
+    }
+    grid();
+  }
+  files("ec-import", async ([file]) => {
+    catalog = castRows(JSON.parse(await file.text()));
+    filters();
+  });
+  files("ec-thumbs", async ([file]) => {
+    const data = JSON.parse(await file.text());
+    let count = 0;
+    for (const r of catalog) {
+      const s = data?.[r.id];
+      if (
+        typeof s === "string" &&
+        /^data:image\/(png|jpeg|webp);base64,/i.test(s)
+      ) {
+        r.thumb = s;
+        count++;
+      }
+    }
+    if (!count) throw Error("没有匹配的内嵌缩略图，请先导入图鉴");
+    grid(page);
+  });
+  click("ec-browse", () => {
+    filters();
+    $("ec-modal").showModal();
+  });
+  click("ec-close", () => $("ec-modal").close());
+  for (const key of ["region", "gender", "tag", "query"])
+    $("ec-" + key).oninput = () => grid();
+  click("ec-prev", () => grid(page - 1));
+  click("ec-next", () => grid(page + 1));
+  click("ec-add", async () => {
+    if (selected.size) {
+      await add([...selected]);
+      $("ec-modal").close();
+      showScene("双列选角");
+    }
+  });
+  click("ec-still", async () =>
+    download(await canvasBlob(canvas), "Frame_尾版.png"),
+  );
+  function render(batch) {
+    stop();
+    video?.pause();
+    if (!cast.length) throw Error("请先添加角色");
+    const joined = +$("ec-output").value,
+      scope = +$("ec-scope").value;
+    const tasks = batch
+      ? jobs.flatMap((j) => (scope === 2 ? [0, 1] : [scope]).map((i) => [j, i]))
+      : [[job, side]];
+    if (joined && tasks.some(([j]) => !j.file)) throw Error("请先导入正片");
+    return runOperation("导出尾版", async (cancel, update) => {
+      const results = [],
+        out = document.createElement("canvas");
+      out.width = 720;
+      out.height = 1280;
+      for (const [index, [item, i]] of tasks.entries()) {
+        cancel.throwIfAborted();
+        const v = item.versions[i],
+          name =
+            jobs.indexOf(item) +
+            1 +
+            "_" +
+            (item.file?.name.replace(/\.[^.]*$/, "") || "Frame").replace(
+              /[\\/:*?"<>|]/g,
+              "_",
+            ) +
+            "_" +
+            (i ? "B" : "A") +
+            ".mp4";
+        const report = (p, label) =>
+          update(
+            (index + p) / tasks.length,
+            index + 1 + "/" + tasks.length + " · " + label,
+          );
+        if (item.file && (!item.duration || !item.hero)) {
+          const src = await loadVideo(item.file, { signal: cancel });
+          try {
+            item.duration = src.duration;
+            if (!item.cut) item.cut = src.duration;
+            if (!item.hero) item.hero = await frame(src, item.point);
+          } finally {
+            disposeVideo(src);
+          }
+        }
+        if (joined && (!(item.cut > 0) || item.cut > item.duration + 0.001))
+          throw Error(name + " 的切入点不在正片内");
+        const data = project(item, v),
+          duration = data.template.duration;
+        const audioBuffer = await soundtrack(v.voice, duration);
+        let blob = await exportCanvasVideo(out, (t) => paintEnd(out, data, t), {
+          duration,
+          audioBuffer,
+          signal: cancel,
+          onProgress: (p, l) => report(joined ? p * 0.4 : p, l),
+        });
+        if (joined)
+          blob = await joinVideos(
+            [
+              { file: item.file, start: 0, end: item.cut },
+              { file: blob, start: 0, end: duration },
+            ],
+            {
+              width: 720,
+              height: 1280,
+              fit: "cover",
+              signal: cancel,
+              onProgress: (p, l) => report(0.4 + 0.6 * p, l),
+            },
+          );
+        results.push({ name, blob });
+      }
+      cancel.throwIfAborted();
+      if (batch)
+        download(await zipFiles(results, { signal: cancel }), "Frame_尾版.zip");
+      else download(results[0].blob, results[0].name);
+    });
+  }
+  click("export", () => render(false));
+  click("ec-batch", () => render(true));
+  sync();
+  add(catalog)
+    .then(() => {
+      defaults = [...cast];
+    })
+    .catch(errorToast);
+}

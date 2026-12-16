@@ -3050,3 +3050,35 @@ html[data-chat-boot] #home { display: none; }
 #spark .spark-remember { display:flex; gap:8px; align-items:center; cursor:pointer; }
 #spark #spark-remember { display:inline-block; width:16px; height:16px; padding:0; margin:0; accent-color:#161719; }
 #spark-storage { margin:6px 0 12px; }
+
+/* End card studio */
+.ec{display:grid;gap:12px;min-width:0;font-size:12px}
+.ec [hidden],dialog.ec:not([open]){display:none}
+.ec section{display:grid;gap:12px}
+.ec .field,.ec .upload-box,.ec p{margin:0}
+.ec p{color:#666;line-height:1.55}
+.ec .upload-box{min-height:78px;padding:12px}
+.ec-row,.ec-grid{display:flex;align-items:center;gap:7px;min-width:0}
+.ec-row>*{flex:1;min-width:0}
+.ec-grid{display:grid;grid-template-columns:1fr 1fr}
+.ec button,.ec select,.ec textarea,.ec input:not([type=file],[type=range]){border:1px solid #dedfe3;border-radius:9px;color:#333;background:#fff;padding:9px 6px;font:inherit;min-width:0}
+.ec button{cursor:pointer}
+.ec button.active,.ec button.primary{background:#202123;color:white}
+.ec button:hover:not(.active,.primary){background:#f1f2f4}
+.ec button:disabled{opacity:.45}
+.ec textarea,.ec input,.ec audio,.ec video{width:100%;max-width:100%}
+.ec video{max-height:180px;background:#141414;border-radius:10px}
+.ec-stage{padding:14px;max-width:650px;margin:auto}
+.ec-stage canvas{height:min(54vh,620px);width:auto;max-width:100%;object-fit:contain;justify-self:center;border-radius:15px;background:#15141a}
+#ec-clock{flex:none;font-variant-numeric:tabular-nums}
+#ec-seek{accent-color:#222;flex:3}
+#ec-cast .ec-row{margin-bottom:6px}
+#ec-cast button:first-child{flex:5;display:flex;align-items:center;gap:10px;overflow:hidden}
+#ec-cast img{width:38px;height:44px;object-fit:cover;border-radius:6px}
+dialog.ec{border:0;border-radius:16px;padding:20px;margin:auto;width:min(720px,94vw);max-height:92vh;overflow:auto}
+dialog.ec::backdrop{background:#13182080}
+#ec-results{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#ec-results img{display:block;width:100%;height:110px;object-fit:cover;border-radius:6px;margin-bottom:5px}
+#ec-results button{overflow-wrap:anywhere}
+@media(min-width:1000px){.editor-layout:has(.ec-stage){grid-template-columns:minmax(345px,38%) minmax(0,1fr)}.preview-panel:has(.ec-stage){position:sticky;top:66px}}
+@media(max-width:600px){.ec-stage{padding:10px}.ec button,.ec select{font-size:11px;padding:8px 3px}.ec-row{gap:4px}.ec-stage canvas{height:auto;width:min(100%,212px)}#ec-results{grid-template-columns:repeat(3,minmax(0,1fr))}}
