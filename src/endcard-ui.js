@@ -177,7 +177,7 @@ export function setupEndcard({
  ${field("主角名称", input("ec-name", "Adrian"))}
  ${up("ec-hero", "替换主角", "image/*")}${up("ec-photo", "上传合照 · 定制恋人", "image/*")}
  </section>
- <section hidden><div class="ec-row">${btn("ec-browse", "角色图鉴")}${btn("ec-reset", "恢复默认")}</div>
+ <section hidden><a class="button secondary" href="https://marketspark.yukework.com/characters/team" target="_blank" rel="noopener noreferrer">打开 Ad Spark 团队角色 ↗</a><p>在团队页复制获授权的角色图片，回到选角粘贴（⌘V / Ctrl+V），或拖入本地图片。不会自动同步团队库。</p><div class="ec-row">${btn("ec-browse", "角色图鉴")}${btn("ec-reset", "恢复默认")}</div>
  ${up("ec-portraits", "加入自选角色", "image/*", true)}
  <p>所有版本共用。点击头像设为主角，↑ 前移。</p><div id="ec-cast"></div></section>
  <section hidden>${field(
@@ -217,7 +217,7 @@ export function setupEndcard({
  )}${btn("ec-batch", "批量导出 ZIP")}</div>
  </div><dialog class="ec" id="ec-modal"><div class="ec-row"><strong>角色图鉴</strong>${btn("ec-close", "关闭")}</div>
  ${input("ec-query", "", "search", 'placeholder="搜索中文名、英文名、ID"')}<div class="ec-row"><select id="ec-region"></select><select id="ec-gender"></select><select id="ec-tag"></select></div>
- <div id="ec-results"></div><div class="ec-row">${btn("ec-prev", "上一页")}<span id="ec-total"></span>${btn("ec-next", "下一页")}${btn("ec-add", "加入双列")}</div>
+ <a href="https://marketspark.yukework.com/characters/team" target="_blank" rel="noopener noreferrer">打开 Ad Spark 团队角色 ↗ · 返回选角粘贴图片</a><div id="ec-results"></div><div class="ec-row">${btn("ec-prev", "上一页")}<span id="ec-total"></span>${btn("ec-next", "下一页")}${btn("ec-add", "加入双列")}</div>
  ${up("ec-import", "导入授权图鉴 JSON", "application/json")}<p>可选缩略图（ID → 图片）：</p>${up("ec-thumbs", "导入缩略图 JSON", "application/json")}<p>图鉴数组字段：id、title、cn、region、gender、tags、url。图片需内嵌或支持跨域的 HTTPS 地址；翻页时会向图片源加载图片。</p></dialog>`,
   );
   let jobs = [newJob()],
@@ -547,6 +547,35 @@ export function setupEndcard({
     cast.unshift(...good);
     showCast();
   }
+  document.addEventListener(
+    "paste",
+    async (event) => {
+      if (
+        $("ec-cast").closest("section").hidden ||
+        $("ec-modal").open ||
+        event.target.closest("input,textarea,[contenteditable]")
+      )
+        return;
+      const list = [...(event.clipboardData?.files || [])].filter((f) =>
+        /^image\/(png|webp|jpeg)$/.test(f.type),
+      );
+      if (!list.length) return;
+      event.preventDefault();
+      try {
+        await add(
+          list.map((f, i) => ({
+            title: "角色 " + (cast.length + i + 1),
+            url: f,
+          })),
+        );
+        showScene("双列选角");
+        toast("已添加 " + list.length + " 张角色图片");
+      } catch (err) {
+        errorToast(err);
+      }
+    },
+    { signal },
+  );
   files("ec-portraits", (list) =>
     add(list.map((f) => ({ title: f.name.split(".")[0], url: f }))),
   );
