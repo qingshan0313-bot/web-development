@@ -54,8 +54,8 @@ export async function useSimulatorShot(saved, { signal } = {}) {
     return {
       close,
       paint: (t) => win.frameShotRender.paint(t, saved.options),
-      movie: (a, b, s, onProgress) =>
-        win.frameShotRender.movie(a, b, saved.options, s, onProgress),
+      movie: (a, b, width, s, onProgress) =>
+        win.frameShotRender.movie(a, b, saved.options, width, s, onProgress),
     };
   } catch (e) {
     close();

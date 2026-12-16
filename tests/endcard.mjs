@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   endTemplates,
+  endcardSize,
   endScene,
   filterCast,
   castRows,
@@ -34,4 +35,17 @@ test("Catalog intersects localized searches and filters; ignores non-image schem
     assert.deepEqual(filterCast(r, q, "非日本", "女", "都市"), r);
   assert.equal(filterCast(r, "", "日本").length, 0);
   assert.throws(() => castRows({}));
+});
+
+test("Endcard defaults to native full HD; quick mode is 720p", () => {
+  assert.deepEqual(endcardSize(), {
+    width: 1080,
+    height: 1920,
+    bitrate: 10000000,
+  });
+  assert.deepEqual(endcardSize("720"), {
+    width: 720,
+    height: 1280,
+    bitrate: 6000000,
+  });
 });

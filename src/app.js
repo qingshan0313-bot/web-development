@@ -164,7 +164,7 @@ const tools = [
     description: "把故事留在最后几秒",
     meta: "单片 / 批量 A/B · MP4",
     subtitle: "取帧选角，编辑两轮对话，将尾版接到正片或单独导出。",
-    format: "720 × 1280 · MP4",
+    format: "1080 × 1920 · MP4",
   },
   {
     id: "playable",

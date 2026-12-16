@@ -1232,11 +1232,11 @@ if(window.parent!==window&&new URLSearchParams(location.search).has('frame')){
 if(presetPreviewPage){
  window.frameShotRender={
   async paint(t,o){if(state.module==='chat')await StoryPlayback.seek(t);exporting=true;try{return outputCanvas(t,o)}finally{exporting=false}},
-  async movie(start,end,o,signal,progress){
+  async movie(start,end,o,width,signal,progress){
    signal?.throwIfAborted();
    const abort=()=>{cancelled=true;cancelVideoExport?.()};
    signal?.addEventListener('abort',abort,{once:true});cancelled=false;exporting=true;
-   try{$('#resolution').value='720';const blob=await video(start,end,o,30,progress||(()=>{}));signal?.throwIfAborted();return blob}
+   try{$('#resolution').value=width===720?'720':'1080';const blob=await video(start,end,o,30,progress||(()=>{}));signal?.throwIfAborted();return blob}
    finally{exporting=false;signal?.removeEventListener('abort',abort)}
   }
  };

@@ -92,3 +92,9 @@ export function castRows(rows) {
     throw Error("没有可用角色，需含 title、url（HTTPS 或内嵌图片）");
   return clean;
 }
+
+export function endcardSize(value) {
+  return Number(value) === 720
+    ? { width: 720, height: 1280, bitrate: 6000000 }
+    : { width: 1080, height: 1920, bitrate: 10000000 };
+}

@@ -7506,7 +7506,13 @@ function castRows(rows) {
   return clean;
 }
 
-return { endTemplates, endScene, filterCast, castRows };
+function endcardSize(value) {
+  return Number(value) === 720
+    ? { width: 720, height: 1280, bitrate: 6000000 }
+    : { width: 1080, height: 1920, bitrate: 10000000 };
+}
+
+return { endTemplates, endScene, filterCast, castRows, endcardSize };
 })();
 const endcard_paintModule = (() => {
 const { endScene } = endcard_modelModule;
@@ -7519,6 +7525,8 @@ function paintEnd(canvas, project, time) {
   const c = canvas.getContext("2d"),
     ink = "#17151e",
     accent = "#bbff74";
+  // Paint all paths, glyphs and source assets at the selected output pixel grid.
+  c.setTransform(canvas.width / 720, 0, 0, canvas.height / 1280, 0, 0);
   function box(x, y, w, h, r, color) {
     c.fillStyle = color;
     c.beginPath();
@@ -7681,6 +7689,7 @@ function paintEnd(canvas, project, time) {
       box(65, 1145, 590 * p, 7, 3, accent);
     }
   }
+  c.resetTransform();
 }
 
 return { paintEnd };
@@ -7742,8 +7751,8 @@ async function useSimulatorShot(saved, { signal } = {}) {
     return {
       close,
       paint: (t) => win.frameShotRender.paint(t, saved.options),
-      movie: (a, b, s, onProgress) =>
-        win.frameShotRender.movie(a, b, saved.options, s, onProgress),
+      movie: (a, b, width, s, onProgress) =>
+        win.frameShotRender.movie(a, b, saved.options, width, s, onProgress),
     };
   } catch (e) {
     close();
@@ -7763,6 +7772,7 @@ const {
 const {
   endScene,
   endTemplates,
+  endcardSize,
   castRows,
   filterCast,
 } = endcard_modelModule;
@@ -7871,12 +7881,18 @@ async function frame(video, point) {
     });
   }
   const c = document.createElement("canvas");
-  c.width = 720;
-  c.height = 1280;
-  const k = Math.max(720 / video.videoWidth, 1280 / video.videoHeight),
+  c.width = 1080;
+  c.height = 1920;
+  const k = Math.max(c.width / video.videoWidth, c.height / video.videoHeight),
     w = k * video.videoWidth,
     h = k * video.videoHeight;
-  c.getContext("2d").drawImage(video, (720 - w) / 2, (1280 - h) / 2, w, h);
+  c.getContext("2d").drawImage(
+    video,
+    (c.width - w) / 2,
+    (c.height - h) / 2,
+    w,
+    h,
+  );
   return c;
 }
 async function soundtrack(file, duration) {
@@ -7962,10 +7978,20 @@ function setupEndcard({
  ${up("ec-audio", "导入当前版本配音", "audio/*")}<audio id="ec-player" controls hidden></audio>
  <p id="ec-sound"></p>${btn("ec-mute", "清空配音")}<p>旁白从尾版起点播放，超出部分自动裁切。</p></section>
  <div class="ec-row">${field("品牌", input("ec-brand", "Frame"))}${field("行动按钮", input("ec-cta", "Chat now →"))}</div></div>`,
-    `<div class="ec ec-stage"><canvas width="720" height="1280" id="ec-canvas"></canvas>
+    `<div class="ec ec-stage"><canvas width="1080" height="1920" id="ec-canvas"></canvas>
  <div class="ec-row" id="ec-segments"></div>
  <div class="ec-row">${btn("ec-play", "播放尾版")}<input type="range" aria-label="尾版进度" step=".01" min="0" id="ec-seek"><output id="ec-clock"></output></div>
- <div class="ec-row">${btn("ec-still", "当前帧 PNG")}<button class="button primary" id="export">导出 MP4</button></div><button type="button" id="ec-retry" hidden>重新下载上次文件</button><details><summary>导出与批量设置</summary><div class="ec-row">${select(
+ <div class="ec-row">${btn("ec-still", "当前帧 PNG")}<button class="button primary" id="export">导出 MP4</button></div><button type="button" id="ec-retry" hidden>重新下载上次文件</button><details><summary>导出与批量设置</summary>${field(
+   "清晰度",
+   select(
+     "ec-quality",
+     [
+       [1080, "1080 × 1920 · 高清"],
+       [720, "720 × 1280 · 较快"],
+     ],
+     1080,
+   ),
+ )}<div class="ec-row">${select(
    "ec-output",
    [
      [0, "仅尾版"],
@@ -8011,6 +8037,13 @@ function setupEndcard({
     template = () => endTemplates[version().template];
   const audio = $("ec-player"),
     canvas = $("ec-canvas");
+  const size = () => endcardSize($("ec-quality").value);
+  $("ec-quality").onchange = () => {
+    const d = size();
+    canvas.width = d.width;
+    canvas.height = d.height;
+    draw();
+  };
   const click = (id, fn) =>
     ($(id).onclick = () => Promise.resolve().then(fn).catch(errorToast));
   function files(id, fn) {
@@ -8565,7 +8598,9 @@ function setupEndcard({
       const v = await loadVideo(s.file, { signal });
       try {
         const bmp = await frame(v, s.start);
-        canvas.getContext("2d").drawImage(bmp, 0, 0);
+        canvas
+          .getContext("2d")
+          .drawImage(bmp, 0, 0, canvas.width, canvas.height);
       } finally {
         disposeVideo(v);
       }
@@ -8577,7 +8612,9 @@ function setupEndcard({
     try {
       const result = await shot.paint(s.start);
       controller.signal.throwIfAborted();
-      canvas.getContext("2d").drawImage(result, 0, 0, 720, 1280);
+      canvas
+        .getContext("2d")
+        .drawImage(result, 0, 0, canvas.width, canvas.height);
       $("ec-clock").textContent =
         sceneName(s) + " · " + (s.end - s.start).toFixed(2) + " 秒";
     } finally {
@@ -8674,8 +8711,9 @@ function setupEndcard({
     return runOperation("导出尾版", async (cancel, update) => {
       const results = [],
         out = document.createElement("canvas");
-      out.width = 720;
-      out.height = 1280;
+      const { width, height, bitrate } = size();
+      out.width = width;
+      out.height = height;
       for (const [index, [item, i]] of tasks.entries()) {
         cancel.throwIfAborted();
         const v = item.versions[i],
@@ -8713,6 +8751,7 @@ function setupEndcard({
         let blob = await exportCanvasVideo(out, (t) => paintEnd(out, data, t), {
           duration,
           audioBuffer,
+          videoBitsPerSecond: bitrate,
           signal: cancel,
           onProgress: (p, l) => report(joined ? p * 0.4 : p, l),
         });
@@ -8723,8 +8762,9 @@ function setupEndcard({
               { file: blob, start: 0, end: duration },
             ],
             {
-              width: 720,
-              height: 1280,
+              width,
+              height,
+              videoBitsPerSecond: bitrate,
               fit: "cover",
               signal: cancel,
               onProgress: (p, l) => report(0.4 + 0.6 * p, l),
@@ -8745,8 +8785,9 @@ function setupEndcard({
       const clips = [],
         prepared = [...scenes];
       const out = document.createElement("canvas");
-      out.width = 720;
-      out.height = 1280;
+      const { width, height, bitrate } = size();
+      out.width = width;
+      out.height = height;
       if (addSource) {
         if (!(job.cut > 0) || job.cut > job.duration)
           throw Error("请等待正片加载完成并设置有效切入点");
@@ -8773,14 +8814,19 @@ function setupEndcard({
           };
           blob = await exportCanvasVideo(out, (t) => paintEnd(out, data, t), {
             duration,
+            videoBitsPerSecond: bitrate,
             signal: cancel,
             onProgress: report,
           });
         } else {
           const shot = await useSimulatorShot(s, { signal: cancel });
           try {
-            const result = await shot.movie(s.start, s.end, cancel, (p) =>
-              report(p, "正在渲染 Frame 模拟场景"),
+            const result = await shot.movie(
+              s.start,
+              s.end,
+              width,
+              cancel,
+              (p) => report(p, "正在渲染 Frame 模拟场景"),
             );
             blob = new Blob([result], { type: result.type });
           } finally {
@@ -8797,8 +8843,9 @@ function setupEndcard({
         }
       }
       const outBlob = await joinVideos(clips, {
-        width: 720,
-        height: 1280,
+        width,
+        height,
+        videoBitsPerSecond: bitrate,
         fit: "cover",
         signal: cancel,
         onProgress: (p, l) => update(0.48 + 0.52 * p, l),
@@ -14102,7 +14149,7 @@ const tools = [
     description: "把故事留在最后几秒",
     meta: "单片 / 批量 A/B · MP4",
     subtitle: "取帧选角，编辑两轮对话，将尾版接到正片或单独导出。",
-    format: "720 × 1280 · MP4",
+    format: "1080 × 1920 · MP4",
   },
   {
     id: "playable",

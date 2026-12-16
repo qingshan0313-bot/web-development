@@ -8,6 +8,8 @@ export function paintEnd(canvas, project, time) {
   const c = canvas.getContext("2d"),
     ink = "#17151e",
     accent = "#bbff74";
+  // Paint all paths, glyphs and source assets at the selected output pixel grid.
+  c.setTransform(canvas.width / 720, 0, 0, canvas.height / 1280, 0, 0);
   function box(x, y, w, h, r, color) {
     c.fillStyle = color;
     c.beginPath();
@@ -170,4 +172,5 @@ export function paintEnd(canvas, project, time) {
       box(65, 1145, 590 * p, 7, 3, accent);
     }
   }
+  c.resetTransform();
 }
