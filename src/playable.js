@@ -241,6 +241,25 @@ export function setupPlayable({
     android: "默认下载链接 · Google Play",
   });
   const prefix = (m, k) => m + "-" + k;
+
+  const motionFields = (m) => [
+    ["motion", "呼吸幅度", 0, 100, 0],
+    ...(m === "branch" ? [
+      ["mouth", "口型幅度", 0, 100, 0],
+      ["mouth-x", "嘴部横向位置 (%)", 4, 96, 50],
+      ["mouth-y", "嘴部纵向位置 (%)", 4, 96, 43],
+      ["mouth-width", "嘴部宽度 (%)", 4, 40, 18],
+    ] : []),
+  ];
+  function motionPanel(m) {
+    const controls = motionFields(m).map(([key, title, min, max, value]) =>
+      field(title, input("ad-" + prefix(m, key), value, "number", 'min="' + min + '" max="' + max + '" step="1"'))
+    ).join("");
+    return '<details><summary>角色微动态 · 静图</summary>' + controls +
+      '<p class="ad-help">0 为关闭。仅对静态角色图生效。' +
+      (m === "branch" ? ' 上传角色配音后可按原声音量近似驱动口型。调整位置后，预览会短暂标出嘴部区域。' : '') +
+      '</p></details>';
+  }
   function panel(m) {
     const text = Object.entries(sceneFields(m)).map(([k, title], i) =>
       field(
@@ -265,7 +284,7 @@ export function setupPlayable({
     const picker = (k) =>
       `<div class="ad-picker">${upload("ad-" + prefix(m, k), label(k), k === "art" ? "JPG / PNG / WebP / MP4" : k === "logo" ? "PNG / WebP / JPG" : "MP3 / M4A", accept(k), false, true)}<button type="button" hidden id="ad-${prefix(m, k)}-remove" aria-label="移除${label(k)}">×</button></div>` + (k === "art" ? frameTools(prefix(m, k)) : "");
     return `<div hidden id="ad-${m}"><p class="ad-help">${m === "rin" ? "两次自由输入 · 点按或滑动日文假名键" : "两轮 A/B 选择 · 四条路径汇合"}。</p>${names(m).slice(0, 3).map(picker).join("")}${m === "branch" ? "<details><summary>角色配音 · 6 段</summary>" + names(m).slice(3).map(picker).join("") + "</details>" : ""}
- <details open><summary>互动文案</summary>${text.slice(0, -8).join("")}</details>
+ ${motionPanel(m)}<details open><summary>互动文案</summary>${text.slice(0, -8).join("")}</details>
  <details><summary>品牌与结束页</summary>${text.slice(-8, -2).join("")}</details>${text.slice(-2).join("")}</div>`;
   }
   mountTool(
@@ -391,6 +410,15 @@ export function setupPlayable({
       video: files[prefix(m, "art")]?.type === "video/mp4",
       ...backgrounds.get(files[prefix(m, "art")]),
     };
+
+    const params = Object.fromEntries(motionFields(m).map(([key, , min, max, fallback]) => {
+      const raw = $(prefix(m, key))?.valueAsNumber;
+      return [key, Number.isFinite(raw) ? Math.min(max, Math.max(min, raw)) : fallback];
+    }));
+    if (params.motion || params.mouth) {
+      c.motion = { strength: params.motion / 100, mouth: params.mouth / 100 || 0,
+        x: params["mouth-x"], y: params["mouth-y"], width: params["mouth-width"] };
+    }
     for (const k of Object.keys(sceneFields(m)))
       c[k] = $(prefix(m, k)).value.trim();
     return c;
@@ -499,6 +527,17 @@ export function setupPlayable({
           files[id] = null;
           preview();
         });
+    }
+
+    for (const [key] of motionFields(m)) {
+      const id = prefix(m, key);
+      $(id).oninput = () => recordEdit(() => {}, id);
+      $(id).onchange = () => {
+        const el = $(id);
+        if (Number.isFinite(el.valueAsNumber))
+          el.value = String(Math.min(+el.max, Math.max(+el.min, el.valueAsNumber)));
+        preview();
+      };
     }
     for (const key of Object.keys(sceneFields(m))) {
       const id = prefix(m, key);

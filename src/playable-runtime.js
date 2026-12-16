@@ -24,6 +24,7 @@ export function runPlayable(mount) {
     const show = ready && !hidden && visible && !document.hidden && !away;
     if (show === active) return;
     active = show;
+    document.documentElement?.toggleAttribute("data-playable-inactive", !active);
     if (!active) {
       onHidden?.();
       for (const job of timers) {

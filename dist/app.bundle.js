@@ -4839,6 +4839,7 @@ function runPlayable(mount) {
     const show = ready && !hidden && visible && !document.hidden && !away;
     if (show === active) return;
     active = show;
+    document.documentElement?.toggleAttribute("data-playable-inactive", !active);
     if (!active) {
       onHidden?.();
       for (const job of timers) {
@@ -5224,6 +5225,13 @@ const shell = `<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="
 <style>
 *{box-sizing:border-box}body{margin:0;background:#110e15;color:#fff;font:16px/1.55 -apple-system,"Hiragino Sans","Yu Gothic",sans-serif;display:grid;place-items:center;height:100vh;height:100dvh}main{position:relative;isolation:isolate;width:min(100%,56.25vh);height:100%;overflow:hidden;background:#17141a;--color:#754bfa;--light:#d1beff;--grad:linear-gradient(115deg,#8557ff,#5031df);container-type:inline-size}
 main.rin{--light:#ffd9aa;--color:#c56549;--grad:linear-gradient(110deg,#d97451,#ab493e)}
+
+#art.portrait-motion{animation:portrait-breath 4.8s ease-in-out infinite;transform-origin:center 52%}
+@keyframes portrait-breath{0%,100%{scale:1.005}50%{translate:var(--drift) calc(var(--drift) * -.75);scale:var(--breath)}}
+html[data-playable-inactive] #art.portrait-motion{animation-play-state:paused}
+.mouth-patch,.mouth-guide{position:absolute;pointer-events:none}
+.mouth-patch{mask-image:radial-gradient(ellipse at center,#000 46%,transparent 74%)}
+.mouth-guide{border:1px dashed #fff;border-radius:45%;box-shadow:0 0 0 1px #0009}
 #art{position:absolute;inset:0;z-index:-2;background:center 25%/cover no-repeat var(--image);transition:transform .9s}
 main:before{content:"";position:absolute;inset:0;background:linear-gradient(#0d061655,transparent 20%,transparent 38%,#100c1c66 57%,#100b19ef 98%);z-index:-1}
 header{display:flex;align-items:center;gap:8px;padding:max(16px,env(safe-area-inset-top)) 5% 0;text-shadow:0 1px 8px #1007}header strong{margin-left:auto;letter-spacing:-1px;font:900 26px/1 Arial;letter-spacing:-1px}.rin strong{font-size:21px}
@@ -5291,7 +5299,143 @@ ${keyboardCss}
 <main class=""><div id="art"></div><header><button id="sound" aria-label="音声を切り替える"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z"/><path id="waves" d="M16 9l6 6m0-6-6 6"/></svg></button><button id="restart" aria-label="最初から"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg></button><strong><img hidden alt=""><span></span></strong></header>
 <section aria-live="polite"></section><footer></footer></main>
 `;
-function scene(c, keyboard) {
+function portraitMotion(c, art, voice) {
+  const m = c.motion;
+  if (!(m?.strength || m?.mouth) || !c.art || c.video || c.animation) return;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  if (m.strength) art.classList.add("portrait-motion");
+  art.style.setProperty("--drift", (m.strength * .5) + "%");
+  art.style.setProperty("--breath", 1 + m.strength * .016);
+  if (!m.mouth || !c.voices.some(Boolean)) return;
+
+  const img = new Image();
+  const patch = document.createElement("canvas");
+  patch.className = "mouth-patch";
+  patch.hidden = true;
+  patch.setAttribute("aria-hidden", "true");
+  art.append(patch);
+  const ctx = patch.getContext("2d");
+  let sx, sy, sw, sh, frame, guide, renderingSrc;
+  const envelopes = new Map();
+
+  function layout() {
+    if (!img.naturalWidth) return;
+    const x = img.naturalWidth * m.x / 100, y = img.naturalHeight * m.y / 100;
+    const halfW = Math.min(img.naturalWidth * m.width / 200, x, img.naturalWidth - x);
+    const halfH = Math.min(halfW * .43, y, img.naturalHeight - y);
+    sx = x - halfW;
+    sy = y - halfH;
+    sw = halfW * 2;
+    sh = halfH * 2;
+    if (sw < 1 || sh < 1) return;
+    const width = art.clientWidth, height = art.clientHeight;
+    const scale = Math.max(width / img.naturalWidth, height / img.naturalHeight);
+    const [ax, ay] = getComputedStyle(art).backgroundPosition.split(" ").map(parseFloat);
+    const left = (width - img.naturalWidth * scale) * ax / 100 + sx * scale;
+    const top = (height - img.naturalHeight * scale) * ay / 100 + sy * scale;
+    for (const node of [patch, guide]) {
+      if (!node) continue;
+      Object.assign(node.style, { left: left + "px", top: top + "px", width: sw * scale + "px", height: sh * scale + "px" });
+    }
+    patch.width = Math.min(192, Math.max(32, Math.round(sw)));
+    patch.height = Math.max(16, Math.round(sh * patch.width / sw));
+  }
+  img.onload = () => {
+    if (c.preview) {
+      guide = document.createElement("div");
+      guide.className = "mouth-guide";
+      guide.setAttribute("aria-hidden", "true");
+      art.append(guide);
+      api.setTimeout(() => { guide?.remove(); guide = null; }, 3000);
+    }
+    layout();
+    if (window.ResizeObserver) new ResizeObserver(layout).observe(art);
+    else addEventListener("resize", layout);
+  };
+  img.src = c.art;
+
+  // Decode only the current voice clip, locally. Capture envelope once; do not
+  // route live playback through a Web Audio output (which can be blocked on mobile).
+  function loadEnvelope(src) {
+    if (!envelopes.has(src)) {
+      const promise = (async () => {
+        if (!/^(blob:|data:audio\/)/i.test(src)) return null;
+        const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        if (!Offline) return null;
+        const buf = await new Offline(1, 1, 8000).decodeAudioData(await (await fetch(src)).arrayBuffer());
+        const stride = Math.max(1, Math.round(buf.sampleRate / 40));
+        const channels = Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i));
+        const powers = new Float32Array(Math.ceil(channels[0].length / stride));
+        let peak = 0;
+        for (let block = 0; block < powers.length; block++) {
+          const start = block * stride, end = Math.min(start + stride, channels[0].length);
+          let sum = 0;
+          for (let i = start; i < end; i++) {
+            for (const channel of channels) sum += channel[i] * channel[i];
+          }
+          powers[block] = Math.sqrt(sum / ((end - start) * channels.length));
+          peak = Math.max(peak, powers[block]);
+        }
+        const gate = Math.max(.006, peak * .13);
+        return Float32Array.from(powers, (rms) => Math.max(0, Math.min(1, (rms - gate) / Math.max(.016, peak * .66))));
+      })().catch(() => null);
+      envelopes.set(src, promise);
+    }
+    return envelopes.get(src);
+  }
+  function reset() {
+    renderingSrc = "";
+    cancelAnimationFrame(frame);
+    patch.hidden = true;
+  }
+  function paint(level) {
+    if (!level || !sw || !sh) { patch.hidden = true; return; }
+    const w = patch.width, h = patch.height;
+    const jaw = level * h * .11 * m.mouth;
+    const seam = h * .5;
+    // Feather the deformation toward both corners, preserving the face outside
+    // the manually placed mouth patch even on illustrated portraits.
+    ctx.clearRect(0, 0, w, h);
+    for (let col = 0; col < w; col++) {
+      const gap = jaw * Math.pow(Math.sin(Math.PI * col / w), 1.8);
+      const sourceX = sx + sw * col / w;
+      ctx.drawImage(img, sourceX, sy, sw / w, sh / 2, col, 0, 1, seam);
+      ctx.drawImage(img, sourceX, sy + sh / 2, sw / w, sh / 2, col, seam + gap, 1, h - seam - gap);
+      if (gap > .12) {
+        ctx.fillStyle = "#301920";
+        ctx.fillRect(col, seam, 1, gap);
+      }
+    }
+    patch.hidden = false;
+  }
+  async function follow() {
+    const src = voice.currentSrc || voice.src;
+    if (!src || renderingSrc === src || reduced.matches) return;
+    reset();
+    renderingSrc = src;
+    const envelope = await loadEnvelope(src);
+    if (!envelope || renderingSrc !== src) return;
+    let last = -1, mark = -1;
+    function draw() {
+      if (voice.paused || voice.ended || reduced.matches || document.hidden) { reset(); return; }
+      const i = voice.currentTime * 40, low = Math.floor(i), blend = i - low;
+      const level = envelope[low] * (1 - blend) + (envelope[low + 1] || 0) * blend;
+      const step = Math.round((level || 0) * 10) / 10;
+      const now = Math.floor(i);
+      if (now !== mark) {
+        mark = now;
+        if (step !== last || (patch.hidden && step)) { last = step; paint(step); }
+      }
+      frame = requestAnimationFrame(draw);
+    }
+    draw();
+  }
+  for (const event of ["playing", "seeked"]) voice.addEventListener(event, follow);
+  for (const event of ["pause", "ended", "emptied", "error"]) voice.addEventListener(event, reset);
+  reduced.addEventListener?.("change", () => reduced.matches ? reset() : !voice.paused && follow());
+}
+
+function scene(c, keyboard, portraitMotion) {
   const ghost = c.mode === "branch",
     music = new Audio(),
     samples = c.voices,
@@ -5314,6 +5458,7 @@ function scene(c, keyboard) {
   } else if (c.art)
     $("#art").style.setProperty("--image", 'url("' + c.art + '")');
   api.track(video, music, voice);
+  portraitMotion?.(c, $("#art"), voice);
   if (c.music) music.src = c.music;
   if (!c.music && !samples.some(Boolean)) $("#sound").hidden = true;
   let muted = false,
@@ -5561,7 +5706,8 @@ function buildScene(c) {
       ")(" +
       JSON.stringify(c).replaceAll("<", "\\u003c") +
       "," +
-      (c.mode === "rin" ? keyboard.toString() : "null") +
+      (c.mode === "rin" ? keyboard.toString() : "null") + "," +
+      (c.motion?.strength || c.motion?.mouth ? portraitMotion.toString() : "null") +
       ")",
   );
 }
@@ -5846,6 +5992,25 @@ function setupPlayable({
     android: "默认下载链接 · Google Play",
   });
   const prefix = (m, k) => m + "-" + k;
+
+  const motionFields = (m) => [
+    ["motion", "呼吸幅度", 0, 100, 0],
+    ...(m === "branch" ? [
+      ["mouth", "口型幅度", 0, 100, 0],
+      ["mouth-x", "嘴部横向位置 (%)", 4, 96, 50],
+      ["mouth-y", "嘴部纵向位置 (%)", 4, 96, 43],
+      ["mouth-width", "嘴部宽度 (%)", 4, 40, 18],
+    ] : []),
+  ];
+  function motionPanel(m) {
+    const controls = motionFields(m).map(([key, title, min, max, value]) =>
+      field(title, input("ad-" + prefix(m, key), value, "number", 'min="' + min + '" max="' + max + '" step="1"'))
+    ).join("");
+    return '<details><summary>角色微动态 · 静图</summary>' + controls +
+      '<p class="ad-help">0 为关闭。仅对静态角色图生效。' +
+      (m === "branch" ? ' 上传角色配音后可按原声音量近似驱动口型。调整位置后，预览会短暂标出嘴部区域。' : '') +
+      '</p></details>';
+  }
   function panel(m) {
     const text = Object.entries(sceneFields(m)).map(([k, title], i) =>
       field(
@@ -5870,7 +6035,7 @@ function setupPlayable({
     const picker = (k) =>
       `<div class="ad-picker">${upload("ad-" + prefix(m, k), label(k), k === "art" ? "JPG / PNG / WebP / MP4" : k === "logo" ? "PNG / WebP / JPG" : "MP3 / M4A", accept(k), false, true)}<button type="button" hidden id="ad-${prefix(m, k)}-remove" aria-label="移除${label(k)}">×</button></div>` + (k === "art" ? frameTools(prefix(m, k)) : "");
     return `<div hidden id="ad-${m}"><p class="ad-help">${m === "rin" ? "两次自由输入 · 点按或滑动日文假名键" : "两轮 A/B 选择 · 四条路径汇合"}。</p>${names(m).slice(0, 3).map(picker).join("")}${m === "branch" ? "<details><summary>角色配音 · 6 段</summary>" + names(m).slice(3).map(picker).join("") + "</details>" : ""}
- <details open><summary>互动文案</summary>${text.slice(0, -8).join("")}</details>
+ ${motionPanel(m)}<details open><summary>互动文案</summary>${text.slice(0, -8).join("")}</details>
  <details><summary>品牌与结束页</summary>${text.slice(-8, -2).join("")}</details>${text.slice(-2).join("")}</div>`;
   }
   mountTool(
@@ -5996,6 +6161,15 @@ function setupPlayable({
       video: files[prefix(m, "art")]?.type === "video/mp4",
       ...backgrounds.get(files[prefix(m, "art")]),
     };
+
+    const params = Object.fromEntries(motionFields(m).map(([key, , min, max, fallback]) => {
+      const raw = $(prefix(m, key))?.valueAsNumber;
+      return [key, Number.isFinite(raw) ? Math.min(max, Math.max(min, raw)) : fallback];
+    }));
+    if (params.motion || params.mouth) {
+      c.motion = { strength: params.motion / 100, mouth: params.mouth / 100 || 0,
+        x: params["mouth-x"], y: params["mouth-y"], width: params["mouth-width"] };
+    }
     for (const k of Object.keys(sceneFields(m)))
       c[k] = $(prefix(m, k)).value.trim();
     return c;
@@ -6104,6 +6278,17 @@ function setupPlayable({
           files[id] = null;
           preview();
         });
+    }
+
+    for (const [key] of motionFields(m)) {
+      const id = prefix(m, key);
+      $(id).oninput = () => recordEdit(() => {}, id);
+      $(id).onchange = () => {
+        const el = $(id);
+        if (Number.isFinite(el.valueAsNumber))
+          el.value = String(Math.min(+el.max, Math.max(+el.min, el.valueAsNumber)));
+        preview();
+      };
     }
     for (const key of Object.keys(sceneFields(m))) {
       const id = prefix(m, key);

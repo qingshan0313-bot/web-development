@@ -114,3 +114,16 @@ test("MRAID waits for ready and visibility, pauses audio and timers, gates CTA",
   ui.open("https://example.org/");
   assert.deepEqual(calls, ["https://example.org/"]);
 });
+
+test("Opt-in portrait runtime is shared by preview and standalone export", () => {
+  const motion = { strength: .65, mouth: .75, x: 50, y: 43, width: 16 };
+  const config = { mode: "branch", voices: [], art: "data:image/png;base64,AA==" };
+  for (const preview of [true, false]) {
+    const html = buildScene({ ...config, motion, preview });
+    assert.ok(html.includes("function portraitMotion"));
+    assert.ok(html.includes(JSON.stringify(motion)));
+    assert.doesNotThrow(() => new Script(html.match(/<script>([\s\S]*?)<\/script>/)[1]));
+  }
+  assert.ok(!buildScene(config).includes("function portraitMotion"));
+  assert.ok(!buildScene({ ...config, motion: { strength: 0, mouth: 0 } }).includes("function portraitMotion"));
+});
