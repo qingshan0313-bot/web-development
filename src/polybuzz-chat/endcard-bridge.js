@@ -45,7 +45,8 @@ window.addEventListener('DOMContentLoaded', () => {
     render(c,elapsed,fullOpts);
    } else if (module === 'inbox') {
     state.inboxStyle=CHStyle.browseKind(ui.home);
-    state.inboxRows=[{...inbox[0],name,image:avatar,message:lines[0],crop:null,unread:true},...inbox.slice(1)];
+    const supportingRows=inbox.slice(1).filter(row=>row.name.toLowerCase()!==name.trim().toLowerCase());
+    state.inboxRows=[{...inbox[0],name,image:avatar,message:lines[0],crop:null,unread:true},...supportingRows];
     render(c,elapsed,{...fullOpts,previewScroll:0});
    } else if (module === 'chat') {
     const [,chrome,bubble]=ChatAppearancePanel.combinations.find(([,key])=>key===ui.chat)
