@@ -118,7 +118,9 @@ window.addEventListener('DOMContentLoaded', () => {
     c.fillStyle='#101011';
     c.fillRect(0,0,1080,1920);
     pic(c,avatar,0,0,1080,1920,0);
-    renderChat(c,elapsed,{...fullOpts,intro:false});
+    renderChat(c,elapsed,{...fullOpts,intro:false,
+     messageAvatars:{char:ui.characterAvatar,user:ui.userAvatar},
+    });
    } else if (module === 'call') {
     const config=CallModel.normalize({
      name,incomingLayout:ui.call,ring:duration,clips:['incoming'],hangup:false,

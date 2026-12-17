@@ -7413,19 +7413,19 @@ return { joinVideos };
 const endcard_modelModule = (() => {
 const endTemplates = [
   ["通知反转", [["双屏滑动", 2], ["会话列表", 2], ["自由聊天", 3.5], ["语音通话", 2.5], ["收尾", 3]], [
-    "Don’t open that message.", "Too late. I saw your name.", "Good. It was meant for you.", "Wait. Are you calling me?",
+    "Don’t open that message yet. I wanted to hear your voice when you figured it out.", "Too late. I saw your name.", "Good. It was meant for you. I just wasn’t brave enough to tell you to your face.", "Wait. Are you calling me?",
   ]],
   ["首页刷到他", [["双列选角", 3.5], ["自由聊天", 4.5], ["收尾", 3]], [
-    "You lingered on my profile.", "Was it that obvious?", "I was hoping you’d stop.", "Then say something worth staying for.",
+    "You stayed on my profile a little longer than everyone else. I was hoping you’d say hi.", "Was it that obvious?", "I was hoping you’d stop. I’ve been trying to think of a better excuse to talk to you.", "Then say something worth staying for.",
   ]],
   ["亲手造角色", [["角色创建", 4], ["自由聊天", 5], ["收尾", 3]], [
-    "You wrote that I never get nervous.", "And yet?", "You’re the one exception.", "I think I’ll keep that bug.",
+    "You wrote that I never get nervous. That must've been before you looked at me like that.", "And yet?", "You’re the one exception. I keep forgetting what I was about to say when you get close.", "I think I’ll keep that bug.",
   ]],
   ["挂断又心动", [["语音通话", 3], ["会话列表", 2.5], ["自由聊天", 5.5], ["收尾", 3]], [
-    "You let it go to voicemail.", "I wasn’t ready to hear your voice.", "I’ll text until you are.", "Give me a minute. Then call again.",
+    "You let it go to voicemail. I’d pretend I wasn’t waiting, but you know I’m not that good at pretending.", "I wasn’t ready to hear your voice.", "Take your time. I’ll text you until you’re ready, even if I’d rather hear your voice.", "Give me a minute. Then call again.",
   ]],
   ["滑到他就打给他", [["滑动双列", 3.5], ["会话列表", 3], ["主动发消息", 4], ["拨出电话", 5.5]], [
-    "I saw you stop on my card.", "I was about to text you.", "Why not call me instead?", "Okay. Pick up.",
+    "You paused on my card longer than I expected. I was hoping you’d be the one to say hi.", "I was about to text you.", "I could keep texting, but I’d rather hear you say my name. Call me?", "Okay. Pick up.",
   ]],
 ].map(([title, items, lines]) => {
   let duration = 0;
@@ -7850,6 +7850,14 @@ function setupEndcard({
  <div class="ec-skins">
    <div id="ec-skin-choices" role="group" aria-label="模拟界面套装"></div>
    <div id="ec-skin-settings" class="ec-grid"></div>
+   <fieldset class="ec-chat-avatars" id="ec-chat-avatars" aria-describedby="ec-avatar-note">
+     <legend>对话气泡头像</legend>
+     <div class="ec-row">
+       <label><input id="ec-character-avatar" type="checkbox" checked> 显示角色头像</label>
+       <label><input id="ec-user-avatar" type="checkbox" checked> 显示用户头像</label>
+     </div>
+     <p id="ec-avatar-note" hidden>CT 磨砂样式的气泡不显示头像。</p>
+   </fieldset>
    <p id="ec-skin-note" role="status">正在加载模拟界面…</p>
  </div>
  <details id="ec-arrangement"><summary>自由编排 · 复用模拟场景</summary><label><input type="checkbox" id="ec-use-shots"> 导出时使用自由编排</label>
@@ -7944,7 +7952,14 @@ function setupEndcard({
   let previewTask, completed, simulator;
   const outputActions = ["ec-still", "ec-play", "export", "ec-batch", "ec-preset-add"];
   outputActions.forEach(id => $(id).disabled = true);
-  const ui = {home:"polybuzz",chat:"polybuzz",call:"full",locale:"en"};
+  const ui = {home:"polybuzz",chat:"polybuzz",call:"full",locale:"en",characterAvatar:true,userAvatar:true};
+  for (const [id,key] of [["ec-character-avatar","characterAvatar"],["ec-user-avatar","userAvatar"]]) {
+    $(id).onchange = e => {
+      ui[key] = e.target.checked;
+      stop();
+      draw();
+    };
+  }
   function setupSkins() {
     const fields = {home:"双列／会话列表",chat:"自由聊天",call:"来电样式",locale:"界面语言"};
     const settings = $("ec-skin-settings");
@@ -7959,6 +7974,8 @@ function setupEndcard({
         b.classList.toggle("active", active);
         b.setAttribute("aria-pressed", String(active));
       }
+      $("ec-chat-avatars").disabled = ui.chat === "ct";
+      $("ec-avatar-note").hidden = ui.chat !== "ct";
       $("ec-skin-note").textContent = hasHome(ui.chat)
         ? "模板与应用模拟对话共用界面，已导入的快照不变。"
         : "CT 仅适用于聊天，双列和会话列表沿用所选样式。";

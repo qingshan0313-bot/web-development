@@ -151,6 +151,14 @@ export function setupEndcard({
  <div class="ec-skins">
    <div id="ec-skin-choices" role="group" aria-label="模拟界面套装"></div>
    <div id="ec-skin-settings" class="ec-grid"></div>
+   <fieldset class="ec-chat-avatars" id="ec-chat-avatars" aria-describedby="ec-avatar-note">
+     <legend>对话气泡头像</legend>
+     <div class="ec-row">
+       <label><input id="ec-character-avatar" type="checkbox" checked> 显示角色头像</label>
+       <label><input id="ec-user-avatar" type="checkbox" checked> 显示用户头像</label>
+     </div>
+     <p id="ec-avatar-note" hidden>CT 磨砂样式的气泡不显示头像。</p>
+   </fieldset>
    <p id="ec-skin-note" role="status">正在加载模拟界面…</p>
  </div>
  <details id="ec-arrangement"><summary>自由编排 · 复用模拟场景</summary><label><input type="checkbox" id="ec-use-shots"> 导出时使用自由编排</label>
@@ -245,7 +253,14 @@ export function setupEndcard({
   let previewTask, completed, simulator;
   const outputActions = ["ec-still", "ec-play", "export", "ec-batch", "ec-preset-add"];
   outputActions.forEach(id => $(id).disabled = true);
-  const ui = {home:"polybuzz",chat:"polybuzz",call:"full",locale:"en"};
+  const ui = {home:"polybuzz",chat:"polybuzz",call:"full",locale:"en",characterAvatar:true,userAvatar:true};
+  for (const [id,key] of [["ec-character-avatar","characterAvatar"],["ec-user-avatar","userAvatar"]]) {
+    $(id).onchange = e => {
+      ui[key] = e.target.checked;
+      stop();
+      draw();
+    };
+  }
   function setupSkins() {
     const fields = {home:"双列／会话列表",chat:"自由聊天",call:"来电样式",locale:"界面语言"};
     const settings = $("ec-skin-settings");
@@ -260,6 +275,8 @@ export function setupEndcard({
         b.classList.toggle("active", active);
         b.setAttribute("aria-pressed", String(active));
       }
+      $("ec-chat-avatars").disabled = ui.chat === "ct";
+      $("ec-avatar-note").hidden = ui.chat !== "ct";
       $("ec-skin-note").textContent = hasHome(ui.chat)
         ? "模板与应用模拟对话共用界面，已导入的快照不变。"
         : "CT 仅适用于聊天，双列和会话列表沿用所选样式。";

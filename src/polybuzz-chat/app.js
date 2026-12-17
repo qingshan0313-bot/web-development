@@ -699,7 +699,8 @@ c.save();c.beginPath();c.rect(0,top,1080,available);c.clip();
 for(const {m,rows,h,bodyHeight,badge,dimensions,speaker,name,actions,showAvatar,alpha:alphaIn,y} of items){
 if(alphaIn<=0||y+h+(actions?COStyle.actionSpace:0)+20<=top||y-70>=bottom)continue
 const isUser=m.role==='user';
-const avatarEnabled=!ct&&state[isUser?'userAvatarVisible':'characterAvatarVisible']!==false;
+const avatarEnabled=!ct&&state[isUser?'userAvatarVisible':'characterAvatarVisible']!==false
+ &&o.messageAvatars?.[isUser?'user':'char']!==false;
 const w=dimensions?.width??(m.type==='text'?Math.min(ct?872:ch?804:co?750:rounded?792:760,Math.max(ch?(badge?235:125):co?(badge?180:104):rounded?(badge?226:164):140,...rows.map(row=>row.width+(ct?72:ch?62:co?68:rounded?76:64)))):m.type==='image'?650:440);
 const x=ct?(isUser?1032-w:48):isUser?(avatarEnabled?(co?926:940):1048)-w:avatarEnabled?(co?169:154):32;
 c.save();c.globalAlpha=alphaIn;

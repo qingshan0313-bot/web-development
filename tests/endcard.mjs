@@ -85,3 +85,11 @@ test("The five storyboard sequences cover all five simulator modules", () => {
   assert.equal(new Set(endTemplates.map(p=>p.lines.join("\n"))).size,5);
   assert.ok(endTemplates.every(p=>p.lines.length===4 && p.duration>=9 && p.duration<=16));
 });
+
+test("Preset character dialogue leaves room for short replies", () => {
+  for (const {lines} of endTemplates)
+    for (const i of [0,2]) {
+      assert.ok(lines[i].length >= 60 && lines[i].length <= 115);
+      assert.ok(lines[i+1].length < lines[i].length);
+    }
+});
