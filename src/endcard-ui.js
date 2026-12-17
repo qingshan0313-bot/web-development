@@ -192,7 +192,7 @@ export function setupEndcard({
  <section hidden>${txt("ec-copy", "旁白文案 · 备忘", 4)}
  ${up("ec-audio", "导入当前版本配音", "audio/*")}<audio id="ec-player" controls hidden></audio>
  <p id="ec-sound"></p>${btn("ec-mute", "清空配音")}<p>旁白从尾版起点播放，超出部分自动裁切。</p></section>
- <div class="ec-row">${field("品牌", input("ec-brand", "Frame"))}${field("行动按钮", input("ec-cta", "Chat now →"))}</div></div>`,
+ <div class="ec-row">${field("自定义品牌", input("ec-brand", "", "text", 'placeholder="默认随界面样式" maxlength="60"'))}${field("行动按钮", input("ec-cta", "Chat now →"))}</div></div>`,
     `<div class="ec ec-stage"><canvas width="1080" height="1920" id="ec-canvas"></canvas>
  <div class="ec-row" id="ec-segments"></div>
  <div class="ec-row">${btn("ec-play", "播放尾版")}<input type="range" aria-label="尾版进度" step=".01" min="0" id="ec-seek"><output id="ec-clock"></output></div>
@@ -271,10 +271,12 @@ export function setupEndcard({
         if (hasHome(key)) ui.home = key;
         refresh();
         const scene = endScene(template(), position).name;
-        if (hasHome(key) && ["双列选角","会话列表","自由聊天"].includes(scene)) {
+        if (!hasHome(key) && ["双列选角","会话列表"].includes(scene)) {
+          showScene("自由聊天");
+        } else {
           stop();
           draw();
-        } else showScene("自由聊天");
+        }
       }, choices);
       choice.value = key;
       choice.title = label;
@@ -284,7 +286,7 @@ export function setupEndcard({
         ui[key] = e.target.value;
         refresh();
         if (key === "locale") { stop(); draw(); }
-        else if (key === "home" && !template().scenes.some(s => s.name === "双列选角"))
+        else if (key === "home" && !template().scenes.some(s => ["双列选角","滑动双列"].includes(s.name)))
           showScene("会话列表");
         else showScene(key === "call" ? "语音通话" : key === "home" ? "双列选角" : fields[key]);
       };
@@ -347,7 +349,8 @@ export function setupEndcard({
       cast: item.hero ? [{ img: hero, title: item.name }, ...cast] : cast,
       template: endTemplates[v.template],
       lines: v.lines,
-      brand: $("ec-brand").value,
+      brand: $("ec-brand").value.trim() || "Frame",
+      customBrand: $("ec-brand").value.trim(),
       cta: $("ec-cta").value,
     };
   }
@@ -374,7 +377,8 @@ export function setupEndcard({
   }
   function showScene(name) {
     stop();
-    const s = template().scenes.find((a) => a.name === name);
+    const aliases = {"双列选角":"滑动双列","自由聊天":"主动发消息","语音通话":"拨出电话"};
+    const s = template().scenes.find((a) => a.name === name || a.name === aliases[name]);
     if (s) draw(s.start + s.length * 0.92);
     else draw();
   }
@@ -533,8 +537,8 @@ export function setupEndcard({
       job[key] = await loadImage(file);
       showScene(key === "hero" ? "自由聊天" : "AI 合照");
     });
-  for (const id of ["ec-brand", "ec-cta"])
-    $(id).oninput = () => showScene("收尾");
+  $("ec-brand").oninput = () => { stop(); draw(); };
+  $("ec-cta").oninput = () => showScene("收尾");
   for (let i = 0; i < 4; i++)
     $("ec-l" + i).oninput = (e) => {
       version().lines[i] = e.target.value;

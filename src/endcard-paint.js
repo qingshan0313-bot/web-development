@@ -7,6 +7,10 @@ export function paintEnd(canvas, project, time) {
     kind = scene.name;
   const module = {
     双列选角: "home",
+    双屏滑动: "collage",
+    滑动双列: "home-follow",
+    主动发消息: "chat-send",
+    拨出电话: "call-out",
     会话列表: "inbox",
     自由聊天: "chat",
     语音通话: "call",

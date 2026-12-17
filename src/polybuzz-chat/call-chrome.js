@@ -6,6 +6,8 @@ const CallChrome = (() => {
   const green = '#30d158';
   const glass = '#22232aa8';
   const labels=()=>ScreenLocale.ui(state,'call');
+  const callingCopy={en:'Calling',de:'Anruf wird aufgebaut',fr:'Appel en cours',es:'Llamando',
+    'pt-BR':'Chamando',tr:'Aranıyor',it:'Chiamata in corso','zh-TW':'正在撥號',ja:'発信中',ko:'통화 연결 중'};
 
   function label(c, value, x, y, size, color = white, weight = 500, align = 'center', width = 900) {
     c.save();
@@ -99,7 +101,7 @@ const CallChrome = (() => {
       c.shadowColor = '#0009';
       c.shadowBlur = 8;
       icon(c, 'chevron', 77, 150, 60);
-      if (config.showBrand !== false) label(c, 'PolyBuzz', 540, 150, 34, '#f2f0f4', 500);
+      if (config.showBrand !== false) label(c, config.brandLabel || 'PolyBuzz', 540, 150, 34, '#f2f0f4', 500);
       c.restore();
 
       rr(c, 0, 1611, 1080, 309, [67, 67, 0, 0], '#303033eb');
@@ -156,7 +158,7 @@ const CallChrome = (() => {
     const name = config.name.trim() || labels().unknown;
     const isVideo = config.connectedMode === 'video';
     const action = isVideo ? 'video' : 'phone';
-    const kind = 'PolyBuzz';
+    const kind = config.brandLabel || 'PolyBuzz';
 
     if (config.incomingLayout === 'banner') {
       rr(c, 42, 118, 996, 190, 83, '#292831ee');
@@ -199,7 +201,15 @@ const CallChrome = (() => {
     }
 
     label(c, name, 540, 308, 90, white, 640);
-    label(c, elapsed(point.offset), 540, 410, 44, '#eeedf1');
+    const connectedLabel=point.calling
+      ? (callingCopy[ScreenLocale.locale(state,'call')]||callingCopy.en)+'.'.repeat(1+Math.floor(point.elapsed/.34)%3)
+      : elapsed(point.offset);
+    label(c, connectedLabel, 540, 410, 44, '#eeedf1');
+    if(point.calling){
+      if(config.showBrand!==false)label(c,config.brandLabel||'PolyBuzz',540,199,34,'#f2f0f4',500);
+      circle(c,'end',540,1725,91,red);
+      return;
+    }
     if (config.voiceLayout !== 'minimal') {
       const rows = [
         [['mic', labels().mute], ['keypad', labels().keypad], ['speaker', labels().audio]],
