@@ -420,9 +420,12 @@ export function setupEndcard({
     if (v.voice) audio.src = voiceURL = URL.createObjectURL(v.voice);
     $("ec-sound").textContent = v.voice?.name || "未导入配音";
     $("ec-segments").replaceChildren();
-    template().scenes.forEach((s) =>
-      button(s.name, () => showScene(s.name), $("ec-segments")),
-    );
+    template().scenes.forEach((s) => {
+      const segment = button(s.name, () => showScene(s.name), $("ec-segments"));
+      const timing = s.name + " · " + s.start + "–" + (s.start + s.length) + " 秒";
+      segment.setAttribute("aria-label", timing);
+      segment.title = timing;
+    });
     [...$("ec-templates").children].forEach((b, i) =>
       b.classList.toggle("active", i === v.template),
     );

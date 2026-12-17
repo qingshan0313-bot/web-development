@@ -7415,39 +7415,39 @@ const endTemplates = [
   [
     "心动选角",
     [
-      ["双列选角", 2],
-      ["自由聊天", 2.5],
-      ["语音通话", 1.5],
-      ["收尾", 2],
+      ["双列选角", 2.25],
+      ["自由聊天", 3.75],
+      ["语音通话", 2],
+      ["收尾", 3],
     ],
   ],
   [
     "来电反转",
     [
       ["回放", 1],
-      ["自由聊天", 2.5],
-      ["语音通话", 2.25],
-      ["收尾", 1.75],
+      ["自由聊天", 3],
+      ["语音通话", 3],
+      ["收尾", 3],
     ],
   ],
   [
     "解锁瞬间",
     [
-      ["自由聊天", 2.5],
-      ["视频解锁", 1.5],
-      ["回放", 1.75],
-      ["双列选角", 1.25],
-      ["收尾", 1.5],
+      ["自由聊天", 3.5],
+      ["视频解锁", 2],
+      ["回放", 1.5],
+      ["双列选角", 2],
+      ["收尾", 3],
     ],
   ],
   [
     "定制恋人",
     [
-      ["角色创建", 1.75],
-      ["自由聊天", 2.5],
-      ["AI 合照", 1.5],
-      ["双列选角", 1.5],
-      ["收尾", 1.75],
+      ["角色创建", 2.75],
+      ["自由聊天", 4.25],
+      ["AI 合照", 2.5],
+      ["双列选角", 2.5],
+      ["收尾", 3],
     ],
   ],
 ].map(([title, items]) => {
@@ -8137,9 +8137,12 @@ function setupEndcard({
     if (v.voice) audio.src = voiceURL = URL.createObjectURL(v.voice);
     $("ec-sound").textContent = v.voice?.name || "未导入配音";
     $("ec-segments").replaceChildren();
-    template().scenes.forEach((s) =>
-      button(s.name, () => showScene(s.name), $("ec-segments")),
-    );
+    template().scenes.forEach((s) => {
+      const segment = button(s.name, () => showScene(s.name), $("ec-segments"));
+      const timing = s.name + " · " + s.start + "–" + (s.start + s.length) + " 秒";
+      segment.setAttribute("aria-label", timing);
+      segment.title = timing;
+    });
     [...$("ec-templates").children].forEach((b, i) =>
       b.classList.toggle("active", i === v.template),
     );

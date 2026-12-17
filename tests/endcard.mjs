@@ -10,11 +10,14 @@ import {
 test("End card timing is contiguous and resolves scene cuts at exact boundaries", () => {
   assert.deepEqual(
     endTemplates.map((t) => t.duration),
-    [8, 7.5, 8.5, 9],
+    [11, 10, 12, 15],
   );
   for (const t of endTemplates) {
     for (const s of t.scenes) assert.equal(endScene(t, s.start), s);
     assert.equal(endScene(t, t.duration).name, "收尾");
+    assert.equal(t.scenes.at(-1).length, 3, "CTA needs three readable seconds");
+    assert.ok(t.scenes.find(s => s.name === "自由聊天").length >= 3);
+    assert.equal(t.scenes.reduce((sum, s) => sum + s.length, 0), t.duration);
   }
 });
 test("Catalog intersects localized searches and filters; ignores non-image schemes", () => {
