@@ -7412,52 +7412,26 @@ return { joinVideos };
 })();
 const endcard_modelModule = (() => {
 const endTemplates = [
-  [
-    "心动选角",
-    [
-      ["双列选角", 2.25],
-      ["自由聊天", 3.75],
-      ["语音通话", 2],
-      ["收尾", 3],
-    ],
-  ],
-  [
-    "来电反转",
-    [
-      ["回放", 1],
-      ["自由聊天", 3],
-      ["语音通话", 3],
-      ["收尾", 3],
-    ],
-  ],
-  [
-    "解锁瞬间",
-    [
-      ["自由聊天", 3.5],
-      ["视频解锁", 2],
-      ["回放", 1.5],
-      ["双列选角", 2],
-      ["收尾", 3],
-    ],
-  ],
-  [
-    "定制恋人",
-    [
-      ["角色创建", 2.75],
-      ["自由聊天", 4.25],
-      ["AI 合照", 2.5],
-      ["双列选角", 2.5],
-      ["收尾", 3],
-    ],
-  ],
-].map(([title, items]) => {
+  ["通知反转", [["会话列表", 2.5], ["自由聊天", 4.5], ["语音通话", 3], ["收尾", 3]], [
+    "Don’t open that message.", "Too late. I saw your name.", "Good. It was meant for you.", "Wait. Are you calling me?",
+  ]],
+  ["首页刷到他", [["双列选角", 3.5], ["自由聊天", 4.5], ["收尾", 3]], [
+    "You lingered on my profile.", "Was it that obvious?", "I was hoping you’d stop.", "Then say something worth staying for.",
+  ]],
+  ["亲手造角色", [["角色创建", 4], ["自由聊天", 5], ["收尾", 3]], [
+    "You wrote that I never get nervous.", "And yet?", "You’re the one exception.", "I think I’ll keep that bug.",
+  ]],
+  ["挂断又心动", [["语音通话", 3], ["会话列表", 2.5], ["自由聊天", 5.5], ["收尾", 3]], [
+    "You let it go to voicemail.", "I wasn’t ready to hear your voice.", "I’ll text until you are.", "Give me a minute. Then call again.",
+  ]],
+].map(([title, items, lines]) => {
   let duration = 0;
   const scenes = items.map(([name, length]) => {
     const start = duration;
     duration += length;
     return { start, length, name };
   });
-  return { title, scenes, duration };
+  return { title, scenes, duration, lines };
 });
 
 function endScene(template, t) {
@@ -7526,6 +7500,7 @@ function paintEnd(canvas, project, time) {
     kind = scene.name;
   const module = {
     双列选角: "home",
+    会话列表: "inbox",
     自由聊天: "chat",
     语音通话: "call",
     角色创建: "create",
@@ -7735,36 +7710,10 @@ const { loadVideo, disposeVideo } = videoModule;
 const { joinVideos } = video_joinModule;
 const { exportCanvasVideo } = video_exportModule;
 
-const voices = [
-  [
-    "Are you still at the station?",
-    "How did you know?",
-    "Turn around. I kept my promise.",
-    "You came back!",
-  ],
-  [
-    "I found the note you left.",
-    "You read it?",
-    "Only the first line. Tell me the rest?",
-    "Call me tonight.",
-  ],
-  [
-    "There’s one photo I never showed you.",
-    "Which one?",
-    "The day we met, before the rain.",
-    "Let me see it.",
-  ],
-  [
-    "If we could start over…",
-    "Where would we go?",
-    "That tiny café, at midnight.",
-    "Save me a seat.",
-  ],
-];
 function starter(index) {
   return {
     template: index,
-    lines: [...voices[index]],
+    lines: [...endTemplates[index].lines],
     voice: null,
     copy: "",
     previous: null,
@@ -7990,7 +7939,7 @@ function setupEndcard({
   outputActions.forEach(id => $(id).disabled = true);
   const ui = {home:"polybuzz",chat:"polybuzz",call:"full",locale:"en"};
   function setupSkins() {
-    const fields = {home:"双列选角",chat:"自由聊天",call:"来电样式",locale:"界面语言"};
+    const fields = {home:"双列／会话列表",chat:"自由聊天",call:"来电样式",locale:"界面语言"};
     const settings = $("ec-skin-settings");
     settings.innerHTML = Object.entries(fields).map(([key,label]) =>
       field(label,select("ec-skin-" + key,simulator[key],ui[key]))).join("");
@@ -8005,7 +7954,7 @@ function setupEndcard({
       }
       $("ec-skin-note").textContent = hasHome(ui.chat)
         ? "模板与应用模拟对话共用界面，已导入的快照不变。"
-        : "CT 仅适用于聊天，双列沿用上方所选样式。";
+        : "CT 仅适用于聊天，双列和会话列表沿用所选样式。";
     }
     const hasHome = key => simulator.home.some(([id]) => id === key);
     for (const [key,label] of simulator.chat) {
@@ -8014,7 +7963,7 @@ function setupEndcard({
         if (hasHome(key)) ui.home = key;
         refresh();
         const scene = endScene(template(), position).name;
-        if (hasHome(key) && ["双列选角","自由聊天"].includes(scene)) {
+        if (hasHome(key) && ["双列选角","会话列表","自由聊天"].includes(scene)) {
           stop();
           draw();
         } else showScene("自由聊天");
@@ -8027,7 +7976,9 @@ function setupEndcard({
         ui[key] = e.target.value;
         refresh();
         if (key === "locale") { stop(); draw(); }
-        else showScene(key === "call" ? "语音通话" : fields[key]);
+        else if (key === "home" && !template().scenes.some(s => s.name === "双列选角"))
+          showScene("会话列表");
+        else showScene(key === "call" ? "语音通话" : key === "home" ? "双列选角" : fields[key]);
       };
     }
     refresh();
@@ -8152,7 +8103,10 @@ function setupEndcard({
     button(
       tpl.title + " · " + tpl.duration + "s",
       () => {
-        version().template = i;
+        const v = version();
+        const replacesDefault = v.lines.every((line,j) => line === endTemplates[v.template].lines[j]);
+        if (replacesDefault) v.lines = [...tpl.lines];
+        v.template = i;
         sync();
       },
       $("ec-templates"),

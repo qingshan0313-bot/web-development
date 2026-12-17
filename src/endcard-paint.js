@@ -7,6 +7,7 @@ export function paintEnd(canvas, project, time) {
     kind = scene.name;
   const module = {
     双列选角: "home",
+    会话列表: "inbox",
     自由聊天: "chat",
     语音通话: "call",
     角色创建: "create",

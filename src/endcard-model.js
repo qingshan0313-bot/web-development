@@ -1,50 +1,24 @@
 export const endTemplates = [
-  [
-    "心动选角",
-    [
-      ["双列选角", 2.25],
-      ["自由聊天", 3.75],
-      ["语音通话", 2],
-      ["收尾", 3],
-    ],
-  ],
-  [
-    "来电反转",
-    [
-      ["回放", 1],
-      ["自由聊天", 3],
-      ["语音通话", 3],
-      ["收尾", 3],
-    ],
-  ],
-  [
-    "解锁瞬间",
-    [
-      ["自由聊天", 3.5],
-      ["视频解锁", 2],
-      ["回放", 1.5],
-      ["双列选角", 2],
-      ["收尾", 3],
-    ],
-  ],
-  [
-    "定制恋人",
-    [
-      ["角色创建", 2.75],
-      ["自由聊天", 4.25],
-      ["AI 合照", 2.5],
-      ["双列选角", 2.5],
-      ["收尾", 3],
-    ],
-  ],
-].map(([title, items]) => {
+  ["通知反转", [["会话列表", 2.5], ["自由聊天", 4.5], ["语音通话", 3], ["收尾", 3]], [
+    "Don’t open that message.", "Too late. I saw your name.", "Good. It was meant for you.", "Wait. Are you calling me?",
+  ]],
+  ["首页刷到他", [["双列选角", 3.5], ["自由聊天", 4.5], ["收尾", 3]], [
+    "You lingered on my profile.", "Was it that obvious?", "I was hoping you’d stop.", "Then say something worth staying for.",
+  ]],
+  ["亲手造角色", [["角色创建", 4], ["自由聊天", 5], ["收尾", 3]], [
+    "You wrote that I never get nervous.", "And yet?", "You’re the one exception.", "I think I’ll keep that bug.",
+  ]],
+  ["挂断又心动", [["语音通话", 3], ["会话列表", 2.5], ["自由聊天", 5.5], ["收尾", 3]], [
+    "You let it go to voicemail.", "I wasn’t ready to hear your voice.", "I’ll text until you are.", "Give me a minute. Then call again.",
+  ]],
+].map(([title, items, lines]) => {
   let duration = 0;
   const scenes = items.map(([name, length]) => {
     const start = duration;
     duration += length;
     return { start, length, name };
   });
-  return { title, scenes, duration };
+  return { title, scenes, duration, lines };
 });
 
 export function endScene(template, t) {

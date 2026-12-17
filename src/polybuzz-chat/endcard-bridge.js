@@ -10,6 +10,7 @@ window.addEventListener('DOMContentLoaded', () => {
  const c = surface.getContext('2d');
  const base = structuredClone(state);
  const defaults = HomeExplore.cards();
+ const inbox = InboxList.defaults();
  const choices = ChatAppearancePanel.combinations.map(([label,chrome]) =>
   [chrome, label.replace(/全套$/, '')]);
  const stock = defaults.map(({name,image,presetKey}) =>
@@ -31,7 +32,7 @@ window.addEventListener('DOMContentLoaded', () => {
    const avatar = register(hero);
    state = {...base,module,character:name,avatar,duration,
     intro:'',greeting:lines[0],homeStyle:CHStyle.browseKind(ui.home),
-    screenLocales:{chat:ui.locale,call:ui.locale,create:ui.locale}};
+    screenLocales:{chat:ui.locale,call:ui.locale,create:ui.locale,inbox:ui.locale}};
    if (module === 'home') {
     state.cards = cast.map(card=>{
      const source = card.presetKey && defaults.find(row=>row.presetKey === card.presetKey);
@@ -42,6 +43,10 @@ window.addEventListener('DOMContentLoaded', () => {
     });
     HomeLocale.switchTo(state,ui.locale);
     render(c,elapsed,fullOpts);
+   } else if (module === 'inbox') {
+    state.inboxStyle=CHStyle.browseKind(ui.home);
+    state.inboxRows=[{...inbox[0],name,image:avatar,message:lines[0],crop:null,unread:true},...inbox.slice(1)];
+    render(c,elapsed,{...fullOpts,previewScroll:0});
    } else if (module === 'chat') {
     const [,chrome,bubble]=ChatAppearancePanel.combinations.find(([,key])=>key===ui.chat)
       || ChatAppearancePanel.combinations[0];
@@ -57,8 +62,8 @@ window.addEventListener('DOMContentLoaded', () => {
     const config=CallModel.normalize({name,incomingLayout:ui.call,ring:duration,clips:['incoming'],hangup:false});
     CallChrome.render(c,config,CallModel.position(config,elapsed),avatar,()=>false);
    } else if (module === 'create') {
-    state.intro=lines[0];
-    state.greeting=lines[1];
+    state.intro='Never gets nervous. Always knows what to say.';
+    state.greeting='Hey… can I tell you something?';
     render(c,elapsed,fullOpts);
    } else throw Error('不支持的模拟场景');
    const out = destination.getContext('2d');
@@ -80,8 +85,9 @@ window.addEventListener('DOMContentLoaded', () => {
   call:CallStudio.incomingLayouts,
   locale:ScreenLocale.languages,
   ready:async()=>{
-   imageFor(base.userAvatar);
-   await Promise.all([cache.get(base.userAvatar).decode(),document.fonts.ready]);
+   const sources=[base.userAvatar,...inbox.map(row=>row.image)].filter(Boolean);
+   sources.forEach(imageFor);
+   await Promise.all([document.fonts.ready,...sources.map(src=>cache.get(src).decode().catch(()=>{}))]);
   }
  };
 });

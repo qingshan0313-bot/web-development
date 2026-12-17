@@ -10,7 +10,7 @@ import {
 test("End card timing is contiguous and resolves scene cuts at exact boundaries", () => {
   assert.deepEqual(
     endTemplates.map((t) => t.duration),
-    [11, 10, 12, 15],
+    [13, 11, 12, 14],
   );
   for (const t of endTemplates) {
     for (const s of t.scenes) assert.equal(endScene(t, s.start), s);
@@ -55,7 +55,7 @@ test("Endcard defaults to native full HD; quick mode is 720p", () => {
 
 import { paintEnd } from "../src/endcard-paint.js";
 test("All simulated template scenes delegate to the selected player in scene-local time", () => {
-  const names = new Map([["双列选角","home"],["自由聊天","chat"],["语音通话","call"],["角色创建","create"]]);
+  const names = new Map([["双列选角","home"],["会话列表","inbox"],["自由聊天","chat"],["语音通话","call"],["角色创建","create"]]);
   const canvas = {width:1080,height:1920};
   for (const template of endTemplates) {
     for (const {name,start,length} of template.scenes) {
@@ -70,4 +70,16 @@ test("All simulated template scenes delegate to the selected player in scene-loc
 test("Imported cards retain descriptions, tags and interaction counts for the simulator", () => {
   const [row] = castRows([{title:"A",description:"Intro",interactions:"1.5M",tags:["Drama"],url:"https://example.org/c.png"}]);
   assert.deepEqual([row.description,row.interactions,row.tags],["Intro","1.5M",["Drama"]]);
+});
+
+
+test("The four storyboard sequences cover all five simulator modules", () => {
+  assert.deepEqual(endTemplates.map(p=>p.scenes.map(s=>s.name)), [
+    ["会话列表","自由聊天","语音通话","收尾"],
+    ["双列选角","自由聊天","收尾"],
+    ["角色创建","自由聊天","收尾"],
+    ["语音通话","会话列表","自由聊天","收尾"],
+  ]);
+  assert.equal(new Set(endTemplates.map(p=>p.lines.join("\n"))).size,4);
+  assert.ok(endTemplates.every(p=>p.lines.length===4 && p.duration>=9 && p.duration<=15));
 });
