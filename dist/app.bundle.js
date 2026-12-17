@@ -16487,6 +16487,32 @@ window.addEventListener("hashchange", followToolLink);
     continueAsGuest();
   });
 
+  const chatGPTBtn = $("#auth-chatgpt-btn");
+  let siteAuth = location.hostname.endsWith(".chatgpt.site");
+  function siteAuthPath(action) {
+    const returnTo = currentTool ? "/#" + currentTool : "/";
+    return "/" + action + "-with-chatgpt?return_to=" + encodeURIComponent(returnTo);
+  }
+  function configureProvider() {
+    chatGPTBtn.hidden = !siteAuth;
+    googleBtnBox.hidden = siteAuth;
+    if (siteAuth) chatGPTBtn.href = siteAuthPath("signin");
+  }
+  configureProvider();
+  chatGPTBtn.addEventListener("click", () => {
+    chatGPTBtn.href = siteAuthPath("signin");
+  });
+  function installSiteLogout() {
+    const link = document.createElement("a");
+    link.id = logoutBtn.id;
+    link.className = logoutBtn.className;
+    link.textContent = logoutBtn.textContent;
+    link.target = "_top";
+    link.href = siteAuthPath("signout");
+    link.addEventListener("click", () => { link.href = siteAuthPath("signout"); });
+    logoutBtn.replaceWith(link);
+  }
+
   if (logoutBtn) {
     logoutBtn.addEventListener("click", async () => {
       try {
@@ -16497,9 +16523,16 @@ window.addEventListener("hashchange", followToolLink);
   }
 
   try {
-    const res = await fetch("/api/auth/config");
+    const res = await fetch("/api/auth/config", { cache: "no-store" });
     if (!res.ok) throw new Error("无法连接认证服务");
     const data = await res.json();
+    siteAuth = data.provider === "chatgpt";
+    configureProvider();
+    if (siteAuth) {
+      if (logoutBtn) installSiteLogout();
+      updateProfileUI(data.user);
+      return;
+    }
     if (data.user) {
       updateProfileUI(data.user);
       return;
