@@ -31,11 +31,11 @@ function fitChatLabel(c,value,max,size,weight='400'){
  c.restore();
  return letters.slice(0,end).join('').trimEnd()+'…';
 }
-function chatHeader(c,style=state.chatChromeStyle,avatars=true){
-if(style==='ch')return CHStyle.chatHeader(c);
-if(style==='co')return COStyle.chatHeader(c);
-if(style==='ct')return ctChatHeader(c,avatars);
-if(style==='translucent')return translucentChatHeader(c);
+function chatHeader(c,style=state.chatChromeStyle,avatars=true,shade=true){
+if(style==='ch')return CHStyle.chatHeader(c,shade);
+if(style==='co')return COStyle.chatHeader(c,shade);
+if(style==='ct')return ctChatHeader(c,avatars,shade);
+if(style==='translucent')return translucentChatHeader(c,shade);
 c.save();
 // Keep the scrim in the shared canvas renderer so transparent exports retain it.
 // Fade out well above the conversation; no hard navigation background edge.
@@ -43,7 +43,7 @@ const scrim=c.createLinearGradient(0,0,0,280);
 scrim.addColorStop(0,'rgba(0,0,0,0.40)');
 scrim.addColorStop(.40,'rgba(0,0,0,0.24)');
 scrim.addColorStop(1,'rgba(0,0,0,0)');
-c.fillStyle=scrim;c.fillRect(0,0,1080,280);
+if(shade){c.fillStyle=scrim;c.fillRect(0,0,1080,280);}
 // Shadows apply only to lettering and glyphs, not the translucent capsules.
 const shadowed=(draw)=>{c.save();c.shadowColor='rgba(0,0,0,0.36)';c.shadowBlur=3;c.shadowOffsetX=0;c.shadowOffsetY=1.5;draw();c.restore()};
 const icon=(...args)=>shadowed(()=>uiIcon(...args));
@@ -57,8 +57,8 @@ function chatFooter(c,style=state.chatChromeStyle,quickRepliesVisible=state.chat
   rr(c,343,1897,394,10,5,'#eee');
   return;
  }
- if(style==='ch')return CHStyle.chatFooter(c);
- if(style==='co')return COStyle.chatFooter(c);
+ if(style==='ch')return CHStyle.chatFooter(c,o.shade);
+ if(style==='co')return COStyle.chatFooter(c,o.shade);
  if(style==='translucent')return translucentChatFooter(c,quickRepliesVisible);
  rr(c,0,1755,1080,165,0,'rgba(58,46,76,0.62)');
  uiIcon(c,'poly',38,1791,65,'#ece9f0');
@@ -71,13 +71,13 @@ function chatFooter(c,style=state.chatChromeStyle,quickRepliesVisible=state.chat
 
 const ctComposer={top:1624,height:240,inset:46};
 const ctVoiceTabSize={width:82,height:50,overlap:18};
-function ctChatHeader(c,avatars){
+function ctChatHeader(c,avatars,shade=true){
  c.save();
  const scrim=c.createLinearGradient(0,0,0,262);
  scrim.addColorStop(0,'rgba(9,12,18,.64)');
  scrim.addColorStop(.5,'rgba(9,12,18,.32)');
  scrim.addColorStop(1,'rgba(9,12,18,0)');
- c.fillStyle=scrim;c.fillRect(0,0,1080,262);
+ if(shade){c.fillStyle=scrim;c.fillRect(0,0,1080,262);}
  status(c);
  c.shadowColor='rgba(0,0,0,.6)';c.shadowBlur=5;
  uiIcon(c,'back',48,113,54,'#fbfbfc');
@@ -209,14 +209,14 @@ function chatInputRestingBase(style=state.chatChromeStyle,quickRepliesVisible=st
  return chatQuickReplies(style,quickRepliesVisible).length?1575:1748;
 }
 
-function translucentChatHeader(c){
+function translucentChatHeader(c,shade=true){
  c.save();
  const scrim=c.createLinearGradient(0,0,0,198);
  scrim.addColorStop(0,'rgba(0,0,0,.68)');
  scrim.addColorStop(.52,'rgba(0,0,0,.59)');
  scrim.addColorStop(1,'rgba(0,0,0,0)');
  c.fillStyle=scrim;
- c.fillRect(0,0,1080,198);
+ if(shade)c.fillRect(0,0,1080,198);
  c.fillStyle='rgba(255,255,255,.06)';
  c.fillRect(28,140,1024,2);
  uiIcon(c,'back',49,43,51,'#faf9fb');

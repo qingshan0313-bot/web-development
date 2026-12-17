@@ -160,8 +160,8 @@ const CHStyle=(()=>{
   c.fillText(value,x+(type==='xp'?42:43),y+30);c.restore();
   return width;
  }
- function chatHeader(c){
-  c.fillStyle=gradient(c,0,0,234,[[0,'#08080aea'],[.55,'#08080ad6'],[1,'#08080a00']]);c.fillRect(0,0,W,234);
+ function chatHeader(c,scrim=true){
+  if(scrim){c.fillStyle=gradient(c,0,0,234,[[0,'#08080aea'],[.55,'#08080ad6'],[1,'#08080a00']]);c.fillRect(0,0,W,234);}
   status(c,'chat');uiIcon(c,'back',48,111,49,bright);
   const title=fit(c,'chat',chatTitle(),487,44,550);
   label(c,'chat',title,116,151,44,bright,550);
@@ -177,8 +177,8 @@ const CHStyle=(()=>{
   label(c,'chat',fit(c,'chat',message,818,38),79,y+h/2+13,38,draft?bright:'#a09fa4');
   glyph(c,draft?'send':'bulb',949,y+h/2-25,48,'#d7d6da');
  }
- function chatFooter(c){
-  c.fillStyle=gradient(c,0,1610,310,[[0,'#090c1100'],[.45,'#090c11d0'],[1,'#090c11fa']]);c.fillRect(0,1610,W,310);
+ function chatFooter(c,scrim=true){
+  if(scrim){c.fillStyle=gradient(c,0,1610,310,[[0,'#090c1100'],[.45,'#090c11d0'],[1,'#090c11fa']]);c.fillRect(0,1610,W,310);}
   for(const [i,key] of ['mask','tool'].entries()){
    const x=38+i*127;rr(c,x,1681,91,91,46,'rgba(60,65,68,.75)');stroked(c,x,1681,91,91,46,'#53575a');
    glyph(c,key,x+20,1701,51);

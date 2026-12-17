@@ -431,6 +431,7 @@ const Workspace = (() => {
     const chat=state.module==='chat';
     $('#exportScope').previousElementSibling.hidden=$('#exportScope').hidden=!chat;
     $('[data-preset=transparent]').hidden=!chat;
+    $('#exportUiPng').hidden=!chat;
     $('#crop').closest('label').hidden=!chat;
     const call=state.module==='call';
     $('#transparent').closest('label').hidden=call;

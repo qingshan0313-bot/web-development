@@ -1027,6 +1027,39 @@ function outputCanvas(t,o,crop=false){const c=document.createElement('canvas');c
  source.getContext('2d').drawImage(c,x,y,w,h,0,0,w,h);
 }
 const ratio=Number($('#resolution').value)/1080;if(ratio===1)return source;const scaled=document.createElement('canvas');scaled.width=Math.round(source.width*ratio);scaled.height=Math.round(source.height*ratio);scaled.getContext('2d').drawImage(source,0,0,scaled.width,scaled.height);return scaled}
+// Static overlay: never visit the timeline, media, typed text or interaction layers.
+// Keep the full canvas for pixel-aligned compositing, independent of crop/format.
+function chatUiCanvas(){
+ const canvas=document.createElement('canvas');
+ canvas.width=1080;
+ canvas.height=1920;
+ const context=canvas.getContext('2d');
+ const style=state.chatChromeStyle;
+ chatHeader(context,style,false,false);
+ chatFooter(context,style,false,{transparent:true,shade:false});
+ return canvas;
+}
+$('#exportUiPng').onclick=async()=>{
+ if(state.module!=='chat'||exporting||bubbleDrag)return;
+ stop();
+ resetExportResult();
+ exporting=true;
+ const button=$('#exportUiPng');
+ button.disabled=true;
+ $('#exportBtn').disabled=true;
+ try{
+  const name=safeName()+'-UI.png';
+  await window.exportFiles.present(await blobCanvas(chatUiCanvas()),name);
+ }catch(error){
+  $('#exportStatus').textContent=error.message;
+  toast(error.message);
+ }finally{
+  exporting=false;
+  button.disabled=false;
+  $('#exportBtn').disabled=false;
+  sync();
+ }
+};
 const blobCanvas=c=>new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('PNG 编码失败')),'image/png'));
 const crcTable=Array.from({length:256},(_,i)=>{let c=i;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});function crc32(a){let c=0xffffffff;for(const b of a)c=crcTable[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0}
 function zip(files){let chunks=[],central=[],offset=0,cdSize=0;for(const f of files){const name=new TextEncoder().encode(f.name),data=f.data,crc=crc32(data),local=new Uint8Array(30+name.length),v=new DataView(local.buffer);v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint32(14,crc,true);v.setUint32(18,data.length,true);v.setUint32(22,data.length,true);v.setUint16(26,name.length,true);local.set(name,30);chunks.push(local,data);const centralPart=new Uint8Array(46+name.length),d=new DataView(centralPart.buffer);d.setUint32(0,0x02014b50,true);d.setUint16(4,20,true);d.setUint16(6,20,true);d.setUint32(16,crc,true);d.setUint32(20,data.length,true);d.setUint32(24,data.length,true);d.setUint16(28,name.length,true);d.setUint32(42,offset,true);centralPart.set(name,46);central.push(centralPart);cdSize+=centralPart.length;offset+=local.length+data.length}const end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,files.length,true);v.setUint16(10,files.length,true);v.setUint32(12,cdSize,true);v.setUint32(16,offset,true);return new Blob([...chunks,...central,end],{type:'application/zip'})}
