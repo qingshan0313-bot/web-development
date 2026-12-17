@@ -84,22 +84,30 @@ function stop(){
  InteractionDesign.silence();playing=false;last=0;
  if(playFrame){cancelAnimationFrame(playFrame);playFrame=0;}
  CallStudio.stopMedia();StoryPlayback.resetPlayback();BackgroundMedia.pause();StoryMedia.pause();ProjectMedia.pause();
- setText(playControl,'播放');playControl.setAttribute('aria-label','播放');playControl.title='播放（空格）';
+ syncPlayButton();
 }
 const seekControl=$('#seek'), playControl=$('#play'), clock=$('#time');
 function setText(element,text){if(element.textContent!==text)element.textContent=text;}
+const elapsed=clock.firstElementChild, durationText=clock.lastElementChild;
+function syncPlayButton(){
+ if(playControl.classList.contains('is-playing')===playing)return;
+ const label=playing?'暂停':'播放';
+ playControl.classList.toggle('is-playing',playing);
+ playControl.setAttribute('aria-label',label);
+ playControl.title=label+'（空格）';
+}
 function sync(){
  const duration=total();
  if(state.module!=='chat')time=Math.min(time,duration);
  if(Number(seekControl.max)!==duration)seekControl.max=duration;
  seekControl.value=time;
- setText(clock,ftime(time)+' / '+ftime(duration));
- const label=playing?'暂停':'播放';
- if(playControl.textContent!==label){
-  setText(playControl,label);
-  playControl.setAttribute('aria-label',label);
-  playControl.title=label+'（空格）';
- }
+ const current=ftime(time), end=ftime(duration);
+ setText(elapsed,current);
+ setText(durationText,end);
+ seekControl.style.setProperty('--progress',duration>0?Math.min(100,100*time/duration)+'%':'0%');
+ const description=current+' / '+end;
+ if(seekControl.getAttribute('aria-valuetext')!==description)seekControl.setAttribute('aria-valuetext',description);
+ syncPlayButton();
  StoryEditor.playhead();CallStudio.playhead();draw();
 }
 function queueDraftSave(){

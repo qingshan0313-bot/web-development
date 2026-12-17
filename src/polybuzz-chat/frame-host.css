@@ -72,10 +72,51 @@ main > .timeline {grid-column:1 / 3; grid-row:3; min-width:0; background:var(--p
 .stagehead .dot {background:#31a875; box-shadow:none;}
 .canvaswrap {background:none; border:0; box-shadow:none; container-type:size;}
 .canvaswrap canvas {aspect-ratio:9/16; width:auto; height:100%; height:min(100cqh,177.7778cqw); max-width:100%; object-fit:contain; background:#101113; box-shadow:0 2px 12px #1011131c; border:0; border-radius:10px;}
-.playbar {color:var(--muted); gap:8px;}
-.playbar #time {font-size:10px; font-variant-numeric:tabular-nums; min-width:0;}
-.playbar button.play {width:auto; flex:none; padding-inline:9px; font-size:11px; height:auto;}
-.playbar select {min-width:50px; width:auto;}
+/* Preview transport, shared across the five production modes. */
+.playbar {
+  color:var(--muted); gap:9px; padding:4px 7px 4px 5px;
+  background:var(--panel); border:1px solid var(--border); border-radius:14px;
+  box-shadow:0 2px 5px #10111307; container-type:inline-size;
+}
+.playbar #play {
+  display:grid; place-items:center; flex:none; width:32px; height:32px; padding:0;
+  border:0; border-radius:50%; background:#202229; color:white;
+}
+#play:not(:disabled):hover {background:var(--purple);}
+#play .pause-glyph, #play.is-playing .play-glyph {display:none;}
+#play.is-playing .pause-glyph {display:block;}
+.playbar #time {flex:none; font:11px ui-monospace, Menlo, monospace; white-space:nowrap;}
+.playbar #time b {color:var(--ink); font-weight:600;}
+.playbar #time span {font:inherit;}
+.playbar #speed {
+  width:53px; min-width:53px; padding:4px; height:28px; font-weight:600;
+  border-color:transparent; background-color:var(--bg); cursor:pointer;
+}
+.playbar #seek {
+  appearance:none; -webkit-appearance:none; min-width:30px; flex:1; width:0;
+  height:30px; margin:0; padding:0; border:none; cursor:pointer; border-radius:6px;
+  background:linear-gradient(to right,var(--purple) var(--progress,0%),#dce1e9 var(--progress,0%)) center/100% 4px no-repeat;
+}
+#seek::-webkit-slider-thumb {
+  -webkit-appearance:none; width:12px; height:12px; border-radius:50%;
+  background:white; border:2px solid var(--purple); box-shadow:0 1px 3px #20345c38;
+}
+#seek::-moz-range-thumb {
+  width:8px; height:8px; border-radius:50%; background:white;
+  border:2px solid var(--purple); box-shadow:0 1px 3px #20345c38;
+}
+@container (max-width:290px) {
+  .playbar #time {font-size:0;}
+  .playbar #time b {font-size:11px;}
+  .playbar #time span {display:none;}
+}
+@media (prefers-reduced-motion:no-preference) {
+  #play {transition:background-color .15s,transform .15s;}
+  #play:not(:disabled):active {transform:scale(.94);}
+}
+@media (forced-colors:active) {
+  .playbar #seek {appearance:auto; background:none;}
+}
 .chat-property-tabs {gap:8px; overflow-x:auto;}
 .chat-property-tabs button {font-size:12px; padding-inline:5px; color:var(--muted);}
 .chat-property-tabs button[aria-selected=true] {color:var(--bright);}
@@ -158,8 +199,6 @@ body button.active {
 .chatstyle summary, .download-result summary, .chat-preset-summary p {color:var(--muted);}
 .file-drop.drag-active {background:var(--tint);border-color:var(--purple);color:var(--bright);}
 
-.playbar #time {flex:0 0 auto;white-space:nowrap;}
-#seek {flex:1;min-width:28px;width:0;}
 #projectName {border-color:var(--stroke);background:#f7f8fa;}
 
 /* The interaction inspector is editor chrome. Keep the theme samples and

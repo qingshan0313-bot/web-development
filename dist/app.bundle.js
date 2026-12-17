@@ -14201,14 +14201,66 @@ function artwork(id) {
     chat: '<div class="chat-art"><div class="chat-bubble">今天，也要去看风景吗？</div><div class="chat-bubble reply">当然，出发吧。</div><div class="chat-bubble"><span class="typing-dots"><i></i><i></i><i></i></span></div></div>',
     timer:
       '<div class="timer-art"><span class="timer-digit">0</span><span class="timer-digit">0</span><span class="timer-colon">:</span><span class="timer-digit">1</span><span class="timer-digit">0</span></div>',
-    endcard: `<div class="playable-art">${icon("video")}<span>尾版　✦</span></div>`,
-    playable: `<div class="playable-art">${icon("play")}<span>继续剧情　→</span></div>`,
+    "chat-simulator": `<svg class="tool-vignette" viewBox="0 0 240 120" fill="none">
+      <g transform="rotate(-8 86 60)">
+        <rect x="56" y="10" width="61" height="100" rx="13" fill="#24262c"/>
+        <rect x="59" y="13" width="55" height="94" rx="10" fill="white"/>
+        <path d="M81 18h11" stroke="#24262c" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="86" cy="39" r="12" fill="#dae8ff"/>
+        <path d="M78 46q8-11 16 0a11 11 0 0 1-16 0" fill="#669cff"/>
+        <circle cx="86" cy="36" r="4.5" fill="#669cff"/>
+        <path d="M70 60h32M70 68h20M70 92h32" stroke="#e0e3e9" stroke-width="4" stroke-linecap="round"/>
+      </g>
+      <g class="floating-detail">
+        <path fill="white" d="M105 28h53a12 12 0 0 1 0 24h-48l-13 5 1-7a12 12 0 0 1 7-22"/>
+        <path d="M107 40h29m6 0h12" stroke="#a3abbb" stroke-width="4" stroke-linecap="round"/>
+        <path fill="#1265ff" d="M128 60h50a12 12 0 0 1 8 21l1 8-14-5h-45a12 12 0 0 1 0-24"/>
+        <path d="M130 72h23" stroke="white" stroke-width="4" stroke-linecap="round"/>
+        <path d="m163 72 3 3 6-6m-1 6 6-6" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="91" y="84" width="33" height="17" rx="8.5" fill="white"/>
+        <path d="M101 92.5h.1m6 0h.1m6 0h.1" stroke="#929bac" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </svg>`,
+    endcard: `<svg class="tool-vignette" viewBox="0 0 240 120" fill="none">
+      <g transform="rotate(-6 100 55)">
+        <rect x="36" y="24" width="119" height="70" rx="8" fill="#292c33"/>
+        <path d="M44 29h102M44 89h102" stroke="#fff" stroke-width="3" stroke-dasharray="5 6"/>
+        <path fill="#d9e6fc" d="M41 34h109v50H41z"/>
+        <circle cx="66" cy="47" r="7" fill="white"/>
+        <path fill="#a2bdeb" d="m41 74 26-16 22 14 33-29 28 18v23H41z"/>
+        <path fill="#648dd6" d="m41 80 11-7 20 6 26-18 52 21v2H41z"/>
+      </g>
+      <g class="floating-detail" transform="rotate(6 158 62)">
+        <rect x="128" y="16" width="60" height="91" rx="10" fill="white"/>
+        <rect x="142" y="29" width="32" height="32" rx="9" fill="#1265ff"/>
+        <path fill="white" d="M158 56q-17-12-8-17 4-2 8 3 4-5 8-3 9 5-8 17"/>
+        <path d="M142 70h32" stroke="#434955" stroke-width="4" stroke-linecap="round"/>
+        <path d="M148 77h20" stroke="#c4c9d2" stroke-width="3" stroke-linecap="round"/>
+        <path d="M158 84v10m-4-4 4 4 4-4m-11 5v2h14v-2" stroke="#1265ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </svg>`,
+    playable: `<svg class="tool-vignette" viewBox="0 0 240 120" fill="none">
+      <path d="M92 60h12q8 0 8-8v-9q0-8 8-8h15" stroke="#aeb6c5" stroke-width="2"/>
+      <path d="M92 60h12q8 0 8 8v10q0 8 8 8h15" stroke="#1265ff" stroke-width="2"/>
+      <circle cx="111" cy="60" r="4" fill="#1265ff" stroke="white" stroke-width="1.5"/>
+      <rect x="37" y="22" width="57" height="76" rx="9" fill="white"/>
+      <path d="M46 30h.1m5 0h.1m5 0h.1" stroke="#9ea7b7" stroke-width="3" stroke-linecap="round"/>
+      <rect x="42" y="37" width="47" height="55" rx="5" fill="#262b36"/>
+      <path d="M60 54v21l16-10.5z" fill="white" stroke="white" stroke-width="3" stroke-linejoin="round"/>
+      <rect x="130" y="19" width="62" height="32" rx="9" fill="white"/>
+      <rect x="130" y="70" width="62" height="32" rx="9" fill="#1265ff"/>
+      <g stroke-linecap="round" stroke-linejoin="round">
+        <path d="m141 40 5-10 5 10m-8-3h6m11-2h20" stroke="#929bac" stroke-width="2.5"/>
+        <path d="M142 81v10h6a2.5 2.5 0 0 0 0-5h-6 5a2.5 2.5 0 0 0 0-5zm18 5h20" stroke="white" stroke-width="2.5"/>
+        <path class="floating-detail" d="m178 82 24 10-10 3 6 10-6 3-6-10-5 8z" fill="#20242d" stroke="white" stroke-width="2.5"/>
+      </g>
+    </svg>`,
     choices: `<div class="choice-art"><div class="choice-line"><b>A</b><i></i></div><div class="choice-line selected"><b>B</b><i></i>${icon("check")}</div><div class="choice-line"><b>C</b><i></i></div></div>`,
     polaroid:
       '<div class="polaroid-art"><div class="polaroid-photo"></div></div><div class="polaroid-art second"><div class="polaroid-photo"></div></div>',
     bubbles: '<div class="bubble-sample">灵感，正在发生。</div>',
     palette: `<div class="palette-art">${'<span class="palette-swatch"></span>'.repeat(5)}</div>`,
-  }[id];
+  }[id] ?? "";
 }
 
 let favorites;
