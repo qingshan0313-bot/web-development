@@ -81,6 +81,8 @@ export function castRows(rows) {
     )
     .map((r, i) => ({
       title: r.title,
+      description: String(r.description || ""),
+      interactions: String(r.interactions || ""),
       cn: String(r.cn || ""),
       id: String(r.id ?? i),
       region: String(r.region || ""),

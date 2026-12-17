@@ -31,7 +31,7 @@ function imageFor(src){
   im.src=src;cache.set(src,im);
  }
  const im=cache.get(src);
- return im.complete&&im.naturalWidth?im:null;
+ return (im.complete&&im.naturalWidth)||im.tagName==='CANVAS' ? im : null;
 }
 function typingSeconds(message){
  if(['image','video'].includes(message.type)||message.mode!=='type'||!message.text.length)return 0;
@@ -411,7 +411,7 @@ async function editImageComposition(key){
    update();
  }catch(e){toast(e.message||'无法读取图片')}
 }
-function pic(c,src,x,y,w,h,r=18,crop){c.save();c.beginPath();c.roundRect(x,y,w,h,r);c.clip();const im=imageFor(src);if(im){const p=imagePlacement(im.naturalWidth,im.naturalHeight,w,h,crop);c.drawImage(im,x+p.x,y+p.y,p.width,p.height)}else{c.fillStyle='#34303e';c.fillRect(x,y,w,h);text(c,'P',x+w*.32,y+h*.65,w*.45,'#b5a3f3','600')}c.restore()}
+function pic(c,src,x,y,w,h,r=18,crop){c.save();c.beginPath();c.roundRect(x,y,w,h,r);c.clip();const im=imageFor(src);if(im){const p=imagePlacement(im.naturalWidth||im.width,im.naturalHeight||im.height,w,h,crop);c.drawImage(im,x+p.x,y+p.y,p.width,p.height)}else{c.fillStyle='#34303e';c.fillRect(x,y,w,h);text(c,'P',x+w*.32,y+h*.65,w*.45,'#b5a3f3','600')}c.restore()}
 function status(c){const value=/^\d{1,2}:\d{2}$/.test(state.statusTime||'')?state.statusTime:'9:41';text(c,value,49,58,34,'#f5f5f7','500');c.save();c.strokeStyle='#f5f5f7';c.lineWidth=3;c.lineCap='round';for(let i=0;i<4;i++)rr(c,885+i*10,57-(i+1)*6,6,(i+1)*6,1.5,'#f5f5f7');[11,19,27].forEach(r=>{c.beginPath();c.arc(963,60,r,-2.35,-.79);c.stroke()});rr(c,960,55,6,5,3,'#fff');c.beginPath();c.roundRect(1000,34,45,24,6);c.stroke();rr(c,1049,41,3,10,1,'#ddd');rr(c,1004,38,36,16,3,'#eee');c.restore()}
 
 function homebar(c){rr(c,390,1889,300,10,5,'#eee')}

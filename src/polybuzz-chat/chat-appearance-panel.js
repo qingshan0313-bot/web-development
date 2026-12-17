@@ -107,5 +107,5 @@ const ChatAppearancePanel=(()=>{
   sync();
   for(const src of [owner.avatar,owner.userAvatar,'assets/ryan-background.webp'].filter(Boolean))cache.get(src)?.decode().then(sync,()=>{});
  }
- return {markup,bind};
+ return {markup,bind,combinations};
 })();

@@ -13,7 +13,7 @@ export function addFrameMaterial(file) {
   materials.push(item);
   return item;
 }
-export async function useSimulatorShot(saved, { signal } = {}) {
+async function openPlayer(signal, template = false) {
   signal?.throwIfAborted();
   const iframe = document.createElement("iframe");
   iframe.title = "尾版场景渲染器";
@@ -27,7 +27,7 @@ export async function useSimulatorShot(saved, { signal } = {}) {
     height: "700px",
     pointerEvents: "none",
   });
-  iframe.src = "./polybuzz-chat/index.html?preset-preview";
+  iframe.src = "./polybuzz-chat/index.html?preset-preview" + (template ? "&endcard" : "");
   const close = () => iframe.remove();
   try {
     await new Promise((resolve, reject) => {
@@ -49,6 +49,30 @@ export async function useSimulatorShot(saved, { signal } = {}) {
     const win = iframe.contentWindow;
     if (!win?.loadPresetPreview || !win.frameShotRender)
       throw Error("模拟画面播放器不可用");
+    return {win, close};
+  } catch (e) {
+    close();
+    throw e;
+  }
+}
+
+export async function openEndcardPlayer(signal) {
+  const {win, close} = await openPlayer(signal, true);
+  signal.addEventListener("abort", close, {once: true});
+  try {
+    if (!win.frameEndcard) throw Error("请刷新页面加载最新的模拟界面");
+    await win.frameEndcard.ready();
+    signal.throwIfAborted();
+    return win.frameEndcard;
+  } catch (e) {
+    close();
+    throw e;
+  }
+}
+
+export async function useSimulatorShot(saved, { signal } = {}) {
+  const {win, close} = await openPlayer(signal);
+  try {
     await win.loadPresetPreview(saved, { start: saved.start, end: saved.end });
     signal?.throwIfAborted();
     return {

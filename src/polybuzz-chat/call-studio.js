@@ -621,6 +621,6 @@ const CallStudio = (() => {
     }
   }
 
-  return { active, reset, editor, refreshSources, selectedType:()=>selected()?.type, hasClip, insertClip, setAsset, attach, timeline, playhead,
+  return { incomingLayouts:cardOptions.incomingLayout, active, reset, editor, refreshSources, selectedType:()=>selected()?.type, hasClip, insertClip, setAsset, attach, timeline, playhead,
     plan, position, visual, render, stopMedia, syncMedia, seek, guard, ready, exportMovie };
 })();

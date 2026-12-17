@@ -49,3 +49,22 @@ test("Endcard defaults to native full HD; quick mode is 720p", () => {
     bitrate: 6000000,
   });
 });
+
+import { paintEnd } from "../src/endcard-paint.js";
+test("All simulated template scenes delegate to the selected player in scene-local time", () => {
+  const names = new Map([["双列选角","home"],["自由聊天","chat"],["语音通话","call"],["角色创建","create"]]);
+  const canvas = {width:1080,height:1920};
+  for (const template of endTemplates) {
+    for (const {name,start,length} of template.scenes) {
+      if (!names.has(name)) continue;
+      const project = {template, ui:{home:"ch",chat:"ct"}, simulator:{paint:(...args)=>args}};
+      assert.deepEqual(paintEnd(canvas,project,start+length/2),
+        [canvas,project,names.get(name),length/2,length]);
+    }
+  }
+});
+
+test("Imported cards retain descriptions, tags and interaction counts for the simulator", () => {
+  const [row] = castRows([{title:"A",description:"Intro",interactions:"1.5M",tags:["Drama"],url:"https://example.org/c.png"}]);
+  assert.deepEqual([row.description,row.interactions,row.tags],["Intro","1.5M",["Drama"]]);
+});

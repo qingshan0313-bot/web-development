@@ -1,5 +1,6 @@
 import {
   endcardScenes,
+  openEndcardPlayer,
   useSimulatorShot,
   sharedFrameMaterials,
   addFrameMaterial,
@@ -173,7 +174,12 @@ export function setupEndcard({
     "endcard",
     `<div class="ec" id="ec-editor">
  <div id="ec-templates" class="ec-grid"></div>
- <details open id="ec-arrangement"><summary>自由编排 · 复用模拟场景</summary><label><input type="checkbox" id="ec-use-shots"> 导出时使用自由编排</label>
+ <div class="ec-skins">
+   <div id="ec-skin-choices" role="group" aria-label="模拟界面套装"></div>
+   <div id="ec-skin-settings" class="ec-grid"></div>
+   <p id="ec-skin-note" role="status">正在加载模拟界面…</p>
+ </div>
+ <details id="ec-arrangement"><summary>自由编排 · 复用模拟场景</summary><label><input type="checkbox" id="ec-use-shots"> 导出时使用自由编排</label>
  <div class="ec-row"><a class="button secondary" href="#chat-simulator">打开应用模拟对话 ↗</a><div><button type="button" id="ec-cta-add">＋ CTA</button><button type="button" id="ec-preset-add">加入上方模板的镜头</button></div></div>
  <p>在聊天模拟或主页双列流，点「加入尾版」选时间范围。快照在当前标签页保留，可重排和缩短，原项目不变。</p><div id="ec-shots"></div>
  </details>
@@ -262,7 +268,53 @@ export function setupEndcard({
     video = null,
     epoch = 0;
   const scenes = endcardScenes();
-  let previewTask, completed;
+  let previewTask, completed, simulator;
+  const outputActions = ["ec-still", "ec-play", "export", "ec-batch", "ec-preset-add"];
+  outputActions.forEach(id => $(id).disabled = true);
+  const ui = {home:"polybuzz",chat:"polybuzz",call:"full",locale:"en"};
+  function setupSkins() {
+    const fields = {home:"双列选角",chat:"自由聊天",call:"来电样式",locale:"界面语言"};
+    const settings = $("ec-skin-settings");
+    settings.innerHTML = Object.entries(fields).map(([key,label]) =>
+      field(label,select("ec-skin-" + key,simulator[key],ui[key]))).join("");
+    if (scenes.length) $("ec-arrangement").open = true;
+    const choices = $("ec-skin-choices");
+    function refresh() {
+      for (const key of Object.keys(fields)) $("ec-skin-" + key).value = ui[key];
+      for (const b of choices.children) {
+        const active = b.value === ui.chat && (b.value === ui.home || !hasHome(b.value));
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-pressed", String(active));
+      }
+      $("ec-skin-note").textContent = hasHome(ui.chat)
+        ? "模板与应用模拟对话共用界面，已导入的快照不变。"
+        : "CT 仅适用于聊天，双列沿用上方所选样式。";
+    }
+    const hasHome = key => simulator.home.some(([id]) => id === key);
+    for (const [key,label] of simulator.chat) {
+      const choice = button(label.split("（")[0], () => {
+        ui.chat = key;
+        if (hasHome(key)) ui.home = key;
+        refresh();
+        const scene = endScene(template(), position).name;
+        if (hasHome(key) && ["双列选角","自由聊天"].includes(scene)) {
+          stop();
+          draw();
+        } else showScene("自由聊天");
+      }, choices);
+      choice.value = key;
+      choice.title = label;
+    }
+    for (const key of Object.keys(fields)) {
+      $("ec-skin-" + key).onchange = e => {
+        ui[key] = e.target.value;
+        refresh();
+        if (key === "locale") { stop(); draw(); }
+        else showScene(key === "call" ? "语音通话" : fields[key]);
+      };
+    }
+    refresh();
+  }
   const remember = (blob, name) => {
     completed = { blob, name };
     $("ec-retry").hidden = false;
@@ -313,7 +365,7 @@ export function setupEndcard({
   function project(item, v) {
     const hero = item.hero || cast[0].img;
     return {
-      hero,
+      hero, simulator, ui:{...ui},
       name: item.name,
       photo: item.photo,
       cast: item.hero ? [{ img: hero, title: item.name }, ...cast] : cast,
@@ -334,7 +386,7 @@ export function setupEndcard({
     [...$("ec-segments").children].forEach((el, i) =>
       el.classList.toggle("active", tpl.scenes[i] === endScene(tpl, position)),
     );
-    if (cast.length) paintEnd(canvas, project(job, version()), position);
+    if (cast.length && simulator) paintEnd(canvas, project(job, version()), position);
   }
   function button(title, fn, parent) {
     const b = document.createElement("button");
@@ -573,7 +625,7 @@ export function setupEndcard({
     });
     draw();
   }
-  async function add(rows) {
+  async function add(rows, append = false) {
     const loaded = await Promise.allSettled(
       rows.map(async (r) => ({
         ...r,
@@ -583,12 +635,14 @@ export function setupEndcard({
         }),
       })),
     );
+    signal.throwIfAborted();
     const good = loaded
       .filter((r) => r.status === "fulfilled")
       .map((r) => r.value);
     if (!good.length) throw Error("角色图片无法加载，请确认图片源允许跨域读取");
     if (good.length < rows.length) toast("部分图片加载失败，已跳过");
-    cast.unshift(...good);
+    if (append) cast.push(...good);
+    else cast.unshift(...good);
     showCast();
   }
   document.addEventListener(
@@ -823,6 +877,7 @@ export function setupEndcard({
     stop();
     previewTask?.abort();
     if (["cta", "preset"].includes(s.kind)) {
+      if (!simulator || !cast.length) throw Error("请等待模拟界面加载完成");
       const data = project(job, version());
       data.template = {
         scenes: [{ start: 0, length: s.end, name: s.name || "收尾" }],
@@ -1095,9 +1150,23 @@ export function setupEndcard({
   $("ec-use-shots").checked = !!scenes.length;
   showScenes();
   showMaterials();
-  add(catalog)
-    .then(() => {
-      defaults = [...cast];
+  openEndcardPlayer(signal)
+    .then(async player => {
+      signal.throwIfAborted();
+      simulator = player;
+      setupSkins();
+      const builtin = player.stock.map((row,i)=>({
+        ...row,id:"sim-" + i,cn:"",region:"",gender:"",tags:[],
+      }));
+      catalog = [...builtin, ...catalog];
+      await add(builtin, true);
+      signal.throwIfAborted();
+      defaults = cast.filter(card=>card.presetKey);
+      outputActions.forEach(id => $(id).disabled = false);
     })
-    .catch(errorToast);
+    .catch(err=>{
+      if (signal.aborted) return;
+      $("ec-skin-note").textContent = "模拟界面加载失败，请重新打开尾版制作。";
+      errorToast(err);
+    });
 }
