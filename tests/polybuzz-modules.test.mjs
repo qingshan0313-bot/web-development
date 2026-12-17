@@ -138,3 +138,18 @@ test("Frame puts module navigation between the project name and export actions",
   assert.equal(context.localDraftName("PolyBuzz · 对话尾板 01"),"模拟对话01");
   assert.equal(context.localDraftName("现有项目"),"现有项目");
 });
+
+test("chat UI PNG paints only static chrome, independent of timeline, avatars and export preferences", async () => {
+  const source = await read("app.js");
+  const canvas = { getContext: kind => { assert.equal(kind, "2d"); return context; } };
+  const context = {}, layers = [];
+  const draw = vm.runInNewContext(source.slice(source.indexOf("function chatUiCanvas()"), source.indexOf("$('#exportUiPng').onclick")) + "\nchatUiCanvas", {
+    document: {createElement: type => { assert.equal(type, "canvas"); return canvas; }},
+    state: Object.freeze({chatChromeStyle: "ch"}),
+    chatHeader: (c, style, avatars, shade) => {assert.equal(c, context); layers.push(["header", style, avatars, shade]);},
+    chatFooter: (c, style, replies, options) => {assert.equal(c, context); layers.push(["footer", style, replies, options.transparent, options.shade]);},
+  });
+  assert.equal(draw(), canvas);
+  assert.deepEqual([canvas.width, canvas.height], [1080, 1920]);
+  assert.deepEqual(layers, [["header", "ch", false, false], ["footer", "ch", false, true, false]]);
+});

@@ -61,8 +61,8 @@ const COStyle=(()=>{
   c.save();c.beginPath();c.roundRect(x,y,w,h,r);c.strokeStyle=color;c.lineWidth=2;c.stroke();c.restore();
  }
  function gestureBar(c){rr(c,437,1896,206,7,4,'#f0efec');}
- function chatHeader(c){
-  shade(c,0,0,W,274,[[0,'#12182098'],[.46,'#12182055'],[1,'#12182000']]);
+ function chatHeader(c,scrim=true){
+  if(scrim){shade(c,0,0,W,274,[[0,'#12182098'],[.46,'#12182055'],[1,'#12182000']]);}
   status(c);
   rr(c,49,112,112,112,56,'#282a2ac7');
   rr(c,919,112,112,112,56,'#20313eea');
@@ -92,9 +92,9 @@ const COStyle=(()=>{
   rr(c,1002,middle-34,13,13,7,'#ed5d62');
  }
  const restingBase=1603;
- function chatFooter(c){
+ function chatFooter(c,scrim=true){
   const model=fit(c,'chat',copy(state,'chat').model,240,40);
-  shade(c,0,1518,W,402,[[0,'#12121200'],[.49,'#121212b8'],[.79,'#101010f3'],[1,ink]]);
+  if(scrim){shade(c,0,1518,W,402,[[0,'#12121200'],[.49,'#121212b8'],[.79,'#101010f3'],[1,ink]]);}
   const title=fit(c,'chat',chatTitle(),595,48,650);
   label(c,'chat',title,49,1665,48,light,650);
   c.save();c.font=`650 48px ${fontFor('chat')}`;
