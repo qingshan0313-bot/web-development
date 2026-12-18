@@ -136,7 +136,10 @@ main > .timeline { grid-column: 1 / -1; margin: 0; border-radius: 0; border-widt
 .asset-thumb small { position: absolute; left: 4px; bottom: 4px; padding: 2px 4px; border-radius: 3px; background: #19151f; }
 .asset-name { font-size: 11px; margin: 5px 0; }
 .asset-grid article > button:not(.asset-thumb) { width: 100%; padding: 5px; font-size: 11px; }
-#assetPanel.drag-active { outline: 1px dashed var(--bright); outline-offset: -2px; }
+main .editor:has(.project-drop-feedback) { position:relative; }
+.asset-drop-tip { margin:6px 0 8px; color:var(--muted);font-size:11px; }
+.project-drop-feedback:not([hidden]) { position:absolute;z-index:5;inset:5px;pointer-events:none;display:grid;align-content:center;justify-items:center;gap:6px;border:2px dashed var(--purple);border-radius:10px;background:var(--panel);color:var(--bright);font-size:15px; }
+.project-drop-feedback span {font-size:12px;color:var(--muted);}
 #sourcePreview { max-width: 100%; max-height: 100%; object-fit: contain; }
 #layerTracks { display: grid; gap: 4px; margin-top: 5px; }
 .layer-row { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; gap: 4px; }

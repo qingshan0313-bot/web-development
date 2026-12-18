@@ -2,6 +2,8 @@
 
 const Workspace = (() => {
   const assets = $('#assetPanel');
+  const resourcePane = assets.closest('.editor');
+  const dropFeedback = $('#projectFileDropFeedback');
   const propertyTabs = $('.chat-property-tabs');
   const tabs = {
     chat: [['dialogueProperties','台词'],['bubbleProperties','气泡设置'],['editProperties','聊天设置']],
@@ -240,6 +242,7 @@ const Workspace = (() => {
       ${module==='chat'?'<button type="button" data-writer="new">＋ 新建对话</button><button type="button" data-restore-conversation hidden>恢复新建前的项目</button><button data-insert="interaction">＋ 插入互动</button><button data-insert="text">＋ 插入文字</button><button data-insert="recognize">识别并生成气泡</button>':''}
       ${call?'<button data-call-insert="incoming" title="在播放头位置插入来电提醒">＋ 插入来电提醒</button><button data-call-insert="connected" title="在播放头位置插入通话">＋ 插入通话</button>':''}</div>
       <input id="mediaPicker" type="file" accept="image/*,video/*,.mp4,.mov,.m4v,.webm${supportsAudio?",audio/*,.mp3,.wav,.m4a,.aac,.ogg":""}" multiple hidden>
+      <p class="asset-drop-tip">可拖入本地图片、视频${supportsAudio?'、音频':''}，支持多选</p>
       <div class="asset-filters">${types.map(([key,label])=>
         `<button data-filter="${key}" class="${filter===key?'active':''}">${label}</button>`).join('')}</div>
       <p class="subtle">项目共用素材${module==='chat'?' · 图片和视频可拖入背景轨，音频可用于文稿匹配':''}</p>
@@ -578,9 +581,42 @@ const Workspace = (() => {
     const id=event.target.closest('[data-source]')?.dataset.source;
     if(id)event.dataTransfer.setData('application/x-polybuzz-asset',id);
   };
-  assets.ondragover=event=>{if(event.dataTransfer.types.includes('Files')){event.preventDefault();assets.classList.add('drag-active');}};
-  assets.ondragleave=event=>{if(!assets.contains(event.relatedTarget))assets.classList.remove('drag-active');};
-  assets.ondrop=event=>{event.preventDefault();assets.classList.remove('drag-active');importFiles([...event.dataTransfer.files]);};
+  const isExternalFiles=transfer=>transfer?.types.includes('Files') &&
+    !transfer.types.includes('application/x-polybuzz-asset');
+  function clearResourceDrop(){
+    resourcePane.classList.remove('project-drop-active');
+    dropFeedback.hidden=true;
+  }
+  resourcePane.addEventListener('dragover',event=>{
+    if(!isExternalFiles(event.dataTransfer))return;
+    event.preventDefault();
+    const blocked=importing||exporting||BackgroundMedia.busy;
+    event.dataTransfer.dropEffect=blocked?'none':'copy';
+    if(blocked){clearResourceDrop();return;}
+    resourcePane.classList.add('project-drop-active');
+    dropFeedback.hidden=false;
+  });
+  resourcePane.addEventListener('dragleave',event=>{
+    if(event.relatedTarget&&resourcePane.contains(event.relatedTarget))return;
+    if(!event.relatedTarget){
+      const rect=resourcePane.getBoundingClientRect();
+      if(event.clientX>rect.left&&event.clientX<rect.right&&event.clientY>rect.top&&event.clientY<rect.bottom)return;
+    }
+    clearResourceDrop();
+  });
+  resourcePane.addEventListener('drop',event=>{
+    const transfer=event.dataTransfer;
+    if(!isExternalFiles(transfer)&&(!transfer?.files.length||transfer.types.includes('application/x-polybuzz-asset')))return;
+    event.preventDefault();
+    clearResourceDrop();
+    const files=[...transfer.files];
+    if(!files.length)return;
+    if(importing||exporting||BackgroundMedia.busy){toast('请等待当前任务完成后再导入素材');return;}
+    if(tab!=='assets')show('assets');
+    importFiles(files);
+  });
+  window.addEventListener('dragend',clearResourceDrop);
+  window.addEventListener('blur',clearResourceDrop);
 
   function cardAt(event) {
     const {x,y}=previewPoint(event);

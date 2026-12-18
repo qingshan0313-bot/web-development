@@ -164,14 +164,14 @@ test("Incoming call vibration is bounded, optional and settles before pickup",as
   assert.equal(model.normalize({ringMotion:false}).ringMotion,false);
   const offset=t=>model.ringShake(model.position(settings,t));
   assert.equal(offset(0),0);
-  assert.ok(Math.abs(offset(.21))>1);
-  assert.equal(offset(.5),0);
-  assert.equal(model.ringPulse(model.position(settings,.5)),null);
+  assert.ok(Math.abs(offset(.13))>1);
+  assert.equal(offset(.58),0);
+  assert.equal(model.ringPulse(model.position(settings,.58)),null);
   assert.ok(model.ringPulse(model.position(settings,.15)).spread <
     model.ringPulse(model.position(settings,.32)).spread);
-  assert.ok(Math.abs(offset(.73))>1);
+  assert.ok(Math.abs(offset(.81))>1);
   assert.equal(offset(1.69),0);
   assert.equal(offset(1.75),0);
-  assert.equal(model.ringShake(model.position(settings,.21),false),0);
+  assert.equal(model.ringShake(model.position(settings,.19),false),0);
   for(let t=0;t<1.7;t+=.025)assert.ok(Math.abs(offset(t))<=14);
 });

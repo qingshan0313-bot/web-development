@@ -164,7 +164,7 @@ const CallChrome = (() => {
       const cx=x+(pulse?.x??0);
       if(pulse){
         const {spread,settle}=pulse;
-        const show=Math.min(1,spread/.20)*(1-spread)*settle;
+        const show=.78*Math.min(1,spread/.23)*(1-spread)**1.45*settle;
         const outer=r*(1.07+.22*spread), feather=r*.055;
         const glow=c.createRadialGradient(cx,y,Math.max(r,outer-feather),cx,y,outer+feather);
         glow.addColorStop(0,'rgba(53,234,148,0)');

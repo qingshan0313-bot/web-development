@@ -113,13 +113,18 @@ const CallModel = (() => {
   function ringPulse(point, enabled = true) {
     if (!enabled || point.phase !== 'incoming' || point.pressed ||
         !Number.isFinite(point.offset) || !Number.isFinite(point.remaining)) return null;
-    const t = Math.max(0, point.offset) % 1.65;
-    const burst = t < .62 ? t - .08 : t - .62;
-    if (burst <= 0 || burst >= .36) return null;
-    const wave = Math.sin(2 * Math.PI * 7.5 * burst);
-    const envelope = Math.sin(Math.PI * burst / .36);
-    const settle = clamp(point.remaining / .18, 0, 1);
-    return {x:14 * wave * envelope * settle,spread:burst/.36,settle};
+    const t = Math.max(0, point.offset) % 1.92;
+    const second=t>=.72;
+    const burst=t-(second ? .72 : .07);
+    if(burst<=0||burst>=.46)return null;
+    const settle=clamp(point.remaining/.20,0,1);
+    // A little initial nudge, one rebound and a softer return; the next
+    // impulse is weaker and separated by a noticeably longer quiet gap.
+    const attack=1-Math.exp(-burst*40);
+    const release=Math.max(0,1-burst/.37)**1.7;
+    const x=(second?9:13)*Math.sin(burst*2*Math.PI*4.2)*attack*release*settle;
+    const spread=clamp((burst-.06)/.4,0,1);
+    return {x,spread,settle};
   }
   function ringShake(point,enabled){
     return ringPulse(point,enabled)?.x??0;
