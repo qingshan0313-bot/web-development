@@ -365,3 +365,24 @@ body[data-studio-module]:not([data-studio-module=chat]) .inspector-content {
 .translation-selection { max-height:220px; overflow:auto; padding:5px 9px; border:1px solid var(--stroke); border-radius:8px; }
 .translation-selection .check { align-items:flex-start; margin:6px 0; overflow-wrap:anywhere; }
 .translation-dialog input[type=password] { width:100%; }
+
+/* Native Frame surface for local speech recognition and review. */
+.dialogue-recognize {width:100%;margin:0 0 8px;text-align:left;}
+dialog.recognition-dialog {width:min(487px,calc(100vw - 20px));max-height:min(86dvh,680px);padding:16px;overflow:auto;}
+.recognition-header {display:grid;gap:5px;border-bottom:1px solid var(--border);padding:0 0 12px;margin:0 0 12px;}
+.recognition-header span {color:var(--bright);font-size:11px;font-weight:650;}
+.recognition-header h2 {font-size:18px;margin:0;}
+.recognition-header p,.recognition-note {font-size:12px;color:var(--muted);line-height:1.55;margin:0;}
+.recognition-fields {display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.recognition-fields label {display:grid;gap:5px;min-width:0;font-size:12px;}
+.recognition-fields select {width:100%;min-width:0;}
+#recognitionScope {color:var(--ink);font-weight:550;font-size:12px;margin:9px 0;}
+#sequenceAsrStatus:not([hidden]) {border:1px solid var(--stroke);border-radius:8px;background:var(--tint);padding:8px;margin:10px 0;color:var(--ink);}
+#sequenceAsrStatus.is-error {background:#fff4f0;color:#983920;}
+.recognition-review h3 {font-size:12px;margin:0 0 7px;}
+.recognition-review ol {list-style:none;max-height:156px;overflow:auto;padding:0;margin:0;border:1px solid var(--stroke);border-radius:8px;}
+.recognition-review li {display:grid;grid-template-columns:58px 1fr;gap:7px;padding:8px;border-bottom:1px solid var(--border);overflow-wrap:anywhere;}
+.recognition-review li:last-child {border:0;}
+.recognition-review time {font-size:10px;color:var(--muted);}
+.recognition-dialog footer {display:flex;justify-content:flex-end;gap:7px;margin-top:12px;}
+@media(max-width:420px){dialog.recognition-dialog {padding:12px;inset-block:12px auto;margin-block:0;} .recognition-fields {grid-template-columns:1fr;}}

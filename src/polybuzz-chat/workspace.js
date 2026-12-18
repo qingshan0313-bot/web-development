@@ -586,6 +586,8 @@ const Workspace = (() => {
     const {x,y}=previewPoint(event);
     return bubbleHits.find(hit=>hit.card!==undefined&&x>=hit.x&&x<=hit.x+hit.w&&y>=hit.y&&y<=hit.y+hit.h)?.card;
   }
+  $('#dialogueRecognize').onclick=()=>{if(state.module==='chat'&&!exporting)StoryEditor.recognizeDialog();};
+
   canvas.addEventListener('click',event=>{
     if(state.module!=='home'||exporting)return;
     const index=cardAt(event);
