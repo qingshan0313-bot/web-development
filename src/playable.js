@@ -1,3 +1,4 @@
+import { playableTemplates, buildPlayableTemplate } from "./playable-templates.js";
 import { playableDocument } from "./playable-runtime.js";
 import {
   buildScene,
@@ -220,7 +221,10 @@ export function setupPlayable({
     "第二轮 A",
     "第二轮 B",
   ];
-  const modes = ["rin", "branch"];
+  const newModes = Object.keys(playableTemplates);
+  const modes = ["rin", "branch", ...newModes];
+  const template = m => Object.hasOwn(playableTemplates, m) ? playableTemplates[m] : null;
+  const render = c => template(c.mode) ? buildPlayableTemplate(c) : buildScene(c);
   const names = (m) =>
     m === "branch"
       ? [...Object.keys(media), ...voices.map((_, i) => "v" + i)]
@@ -233,7 +237,7 @@ export function setupPlayable({
         ? "image/jpeg,image/png,image/webp"
         : "audio/*";
   const local = ["localhost", "127.0.0.1"].includes(location.hostname);
-  const sceneFields = (m) => ({
+  const sceneFields = (m) => template(m) ? Object.fromEntries(templateFields(m).map(([key, label]) => [key, label])) : ({
     ...sceneLabels[m],
     brand: "品牌名",
     footer: "底部说明",
@@ -241,7 +245,40 @@ export function setupPlayable({
     android: "默认下载链接 · Google Play",
   });
   const prefix = (m, k) => m + "-" + k;
+
+  function templateFields(m) {
+    return [...template(m).fields,
+      ["end", "结尾标题", "故事才刚刚开始"],
+      ["cta", "下载按钮", "继续故事"],
+      ["replay", "重玩按钮", "重玩"],
+      ["brand", "品牌名", "互动故事"],
+      ["soundOn", "播放配乐按钮", "播放配乐"],
+      ["soundOff", "关闭配乐按钮", "关闭配乐"],
+      ["footer", "底部说明（选填）", ""],
+      ["ios", "iOS 专用链接（选填）", ""],
+      ["android", "默认下载链接（HTTPS）", ""],
+    ];
+  }
+  function templatePanel(m) {
+    const cards = templateFields(m).map(([key, label, value]) =>
+      field(label, input("ad-" + prefix(m, key), value, "text",
+        key === "ios" || key === "android" ? 'placeholder="https://" maxlength="2048"' : 'maxlength="140"'))
+    );
+    const assets = names(m).map(k => {
+      const id = prefix(m, k);
+      return '<div class="ad-picker">' + upload("ad-" + id, label(k), k === "art" ? "图片 / MP4 · 可选" : "可选", accept(k), false, true)
+        + '<button type="button" hidden id="ad-' + id + '-remove" aria-label="移除' + label(k) + '">×</button></div>'
+        + (k === "art" ? frameTools(id) : "");
+    });
+    const storyCount = template(m).fields.length;
+    return '<div hidden id="ad-' + m + '"><p class="ad-help">' + template(m).hint + '</p>'
+      + '<details><summary>角色素材 · 可选</summary>' + assets.join("") + '</details>'
+      + '<details open><summary>剧情与选择</summary>' + cards.slice(0, storyCount).join("") + '</details>'
+      + '<details><summary>结尾与按钮</summary>' + cards.slice(storyCount, -2).join("") + '</details>'
+      + cards.slice(-2).join("") + '</div>';
+  }
   function panel(m) {
+    if (template(m)) return templatePanel(m);
     const text = Object.entries(sceneFields(m)).map(([k, title], i) =>
       field(
         title,
@@ -279,10 +316,12 @@ export function setupPlayable({
           ["branch", "日文剧情 · 双轮选择"],
           ["story", "剧情互动 · 两段视频"],
           ["chat", "模拟聊天 · 单段循环"],
+          ...newModes.map(m => [m, template(m).label]),
         ],
         "rin",
       ),
     ) +
+      '<p class="ad-help">9 个内置模板 · 5 个新玩法无需素材就能预览；导出前请填写自己的商店链接。</p>' +
       modes.map(panel).join("") +
       '<div id="ad-classic">' +
       fileBox("a", "主视频") +
@@ -400,7 +439,7 @@ export function setupPlayable({
     else c.voices[+k.slice(1)] = url;
   }
   function scenePreview(m) {
-    loadLocal(m);
+    if (!template(m)) loadLocal(m);
     const c = sceneConfig(m);
     let bytes = 0;
     for (const k of names(m)) {
@@ -420,7 +459,7 @@ export function setupPlayable({
       assign(c, k, url);
       bytes += 4 * Math.ceil(file.size / 3) + 30;
     }
-    const html = buildScene({ ...c, preview: true });
+    const html = render({ ...c, preview: true });
     $("preview").srcdoc = html;
     bytes += new Blob([html]).size;
     $("size").textContent = pending.has(m)
@@ -436,7 +475,7 @@ export function setupPlayable({
       if (!save.isConnected || mode() !== m) return;
       const c = sceneConfig(m);
       const assets = names(m).map((k) => [k, files[prefix(m, k)]]);
-      if (!assets[0][1]) {
+      if (!assets[0][1] && !template(m)) {
         status.textContent = "请添加角色背景";
         return;
       }
@@ -459,11 +498,11 @@ export function setupPlayable({
       for (const [k, file] of assets)
         if (file) assign(c, k, await encode(file));
       if (!save.isConnected || mode() !== m) return;
-      const blob = new Blob([buildScene(c)], { type: "text/html" });
+      const blob = new Blob([render(c)], { type: "text/html" });
       if (tooLarge(blob, status)) return;
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = (m === "branch" ? "2a250" : "ef01") + "_JP.html";
+      link.download = template(m) ? m + ".html" : (m === "branch" ? "2a250" : "ef01") + "_JP.html";
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
       status.textContent = "已生成 " + link.download + " · " + mb(blob.size);

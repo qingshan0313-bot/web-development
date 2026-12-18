@@ -37,6 +37,7 @@ const modules = [
   "choice-ui",
   "playable-runtime",
   "playable-scene",
+  "playable-templates",
   "playable",
   "mix-model",
   "video-join",
