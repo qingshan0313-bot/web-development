@@ -347,9 +347,21 @@ const Workspace = (() => {
   }
 
   const videoPreview = () => ['video','mov'].includes($('#format').value);
+  const callOverlayMode=()=>state.module==='call'&&$('#format').value==='mov';
+  let callOverlayRAF=0;
+  function stopCallOverlayPreview(){
+    cancelAnimationFrame(callOverlayRAF);
+    callOverlayRAF=0;
+  }
+  function overlayPlan(){
+    if(!callOverlayMode())return null;
+    try{return callOverlayPlan($('#range').value==='custom'?exportInterval():null);}
+    catch{return null;}
+  }
 
   function exportPreviewRange() {
     if (!dialog.open || !videoPreview()) return null;
+    if(callOverlayMode())return overlayPlan();
     const range=exportInterval();
     return Number.isFinite(range.start)&&Number.isFinite(range.end)&&range.start>=0&&range.start<range.end ? range : null;
   }
@@ -371,6 +383,9 @@ const Workspace = (() => {
   }
 
   function updateExportControls() {
+    stopCallOverlayPreview();
+    dialog.classList.toggle('call-alpha-preview',callOverlayMode());
+    $('#hideCallTimer').disabled=callOverlayMode()&&$('#callMovLayer').value==='timer';
     if (currentPreset.classList.contains('active')) {
       const options=compositionOpts();
       const matches=$('#range').value==='all'&&$('#format').value==='video'&&$('#exportScope').value==='full'&&!$('#transparent').checked&&
@@ -399,6 +414,19 @@ const Workspace = (() => {
     if (playing) { stop(); sync(); return; }
     const range=exportPreviewRange();
     if (!range) return;
+    if(callOverlayMode()){
+      if(callOverlayRAF){stopCallOverlayPreview();paintExport();return;}
+      const from=time<range.start||time>=range.end?range.start:time;
+      const start=performance.now();
+      function tick(now){
+        if(!dialog.open||exporting||!callOverlayMode()){stopCallOverlayPreview();return;}
+        time=Math.min(range.end,from+(now-start)/1000);
+        callOverlayRAF=time<range.end?requestAnimationFrame(tick):0;
+        paintExport();
+      }
+      callOverlayRAF=requestAnimationFrame(tick);
+      return;
+    }
     StoryEditor.clearPreview();
     const start=time<range.start||time>=range.end?range.start:time;
     try { startPlayback(start,range.end); }
@@ -407,7 +435,7 @@ const Workspace = (() => {
 
   function openExport() {
     if(exporting)return;
-    if(state.module==='call'&&!total()){toast('请先在素材区插入来电提醒或通话');return;}
+
     returnPreview();
     if(typeof PreviewBrowse!=='undefined')PreviewBrowse.reset();
     stop();
@@ -418,6 +446,8 @@ const Workspace = (() => {
       (state.module==='chat'&&!state.moduleExport?state.exportOptions:null);
     for(const [id,value] of Object.entries({resolution:'1080',fps:'30',range:'all',rangeStart:'0',rangeEnd:'10'}))$('#'+id).value=value;
     useCurrentPreset();
+    $('#hideCallTimer').checked=false;
+    $('#callMovLayer').value='full';
     restoreExportSettings(previous);
     if(previous)setCurrentPreset(false);
     exportView=true;
@@ -440,9 +470,17 @@ const Workspace = (() => {
     $('#crop').closest('label').hidden=!chat;
     $('#transparent').closest('label').hidden=call;
     $('#format').querySelector('[value=sequence]').hidden=call;
-    $('#format').querySelector('[value=mov]').hidden=call;
+    $('#callTimerToggles').hidden=!call;
+    $('#format').querySelector('[value=mov]').hidden=false;
     $('#format').querySelector('[value=video]').textContent=call?'MP4 · 带声音':'视频 · MP4 / WebM';
     exportSettings();
+    if(window.parent!==window&&new URLSearchParams(location.search).has('frame')){
+      const fit=()=>dialog.style.setProperty('--export-mobile-height',Math.max(300,window.parent.innerHeight-106)+'px');
+      fit();
+      const controller=new AbortController();
+      window.parent.addEventListener('resize',fit,{signal:controller.signal});
+      dialog.addEventListener('close',()=>controller.abort(),{once:true});
+    }
     dialog.showModal();
     updateExportControls();
     sync();
@@ -452,7 +490,11 @@ const Workspace = (() => {
     if(!dialog.open||exporting)return;
     const context=$('#exportCanvas').getContext('2d');
     const output=opts();
-    render(context,time,output);
+    if(callOverlayMode()){
+      const range=overlayPlan();
+      if(range)range.paint(context,Math.min(range.end,Math.max(range.start,time)));
+      else {context.clearRect(0,0,1080,1920);showPreviewError('导出范围未包含所选通话片段');}
+    }else render(context,time,output);
     if(output.transparent&&$('#format').value==='png'&&$('#crop').checked){
       const bounds=alphaBounds(context);
       if(bounds){
@@ -464,10 +506,11 @@ const Workspace = (() => {
       }
     }
     const range=exportPreviewRange();
-    const label=playing?'暂停导出预览':'播放导出预览';
+    const previewRunning=playing||Boolean(callOverlayRAF);
+    const label=previewRunning?'暂停导出预览':'播放导出预览';
     exportPlay.hidden=!videoPreview();
     exportPlay.disabled=!range;
-    exportPlay.textContent=playing?'Ⅱ':'▶';
+    exportPlay.textContent=previewRunning?'Ⅱ':'▶';
     exportPlay.setAttribute('aria-label',label);
     exportPlay.title=label;
     exportScrub.min=range?.start??0;
@@ -681,6 +724,7 @@ const Workspace = (() => {
   $('#exportClose').onclick=()=>{if(!exporting){stop();dialog.close();}};
   dialog.addEventListener('cancel',event=>{if(exporting)event.preventDefault();else stop();});
   dialog.addEventListener('close',()=>{
+    stopCallOverlayPreview();
     stop();
     exportView=false;
     StoryEditor.render();
@@ -688,6 +732,7 @@ const Workspace = (() => {
   });
   exportScrub.oninput=event=>{
     if(exporting)return;
+    stopCallOverlayPreview();
     stop();
     StoryEditor.clearPreview();
     showPreviewError('');
@@ -719,5 +764,5 @@ const Workspace = (() => {
   });
 
   reset();
-  return {shareImage,selectCard:index=>{targetCard=index;},show,reset,switchModule,afterEditor,updateInspector,refreshAssets,returnPreview,layers,paintExport,exportPreviewRange,updateExportControls,setCurrentPreset};
+  return {shareImage,selectCard:index=>{targetCard=index;},show,reset,switchModule,afterEditor,updateInspector,refreshAssets,returnPreview,layers,paintExport,stopCallOverlayPreview,exportPreviewRange,updateExportControls,setCurrentPreset};
 })();

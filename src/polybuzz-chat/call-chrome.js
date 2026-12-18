@@ -115,7 +115,7 @@ const CallChrome = (() => {
 
     if (config.videoLayout === 'bottom') {
       label(c, name, 540, 180, 61, white, 650);
-      label(c, elapsed(point.offset), 540, 241, 38, '#eeedf1');
+      if(!config.hideTimer)timer(c,config,point.offset);
       rr(c, 233, 1601, 614, 169, 84, '#22232abc');
       circle(c, 'mic', 353, 1685, 61, glass);
       circle(c, 'video', 540, 1685, 61, glass);
@@ -193,6 +193,12 @@ const CallChrome = (() => {
     label(c, labels().accept, 768, 1794, 39, white, 500, 'center', 390);
   }
 
+  function timer(c,config,offset){
+    if(config.connectedMode==='voice') label(c,elapsed(offset),540,410,44,'#eeedf1');
+    else if(config.videoLayout==='bottom') label(c,elapsed(offset),540,241,38,'#eeedf1');
+    else label(c,elapsed(offset),540,318,42,'#eeedf1');
+  }
+
   function connected(c, config, point) {
     const name = config.name.trim() || labels().unknown;
     if (config.connectedMode === 'video') {
@@ -201,10 +207,10 @@ const CallChrome = (() => {
     }
 
     label(c, name, 540, 308, 90, white, 640);
-    const connectedLabel=point.calling
-      ? (callingCopy[ScreenLocale.locale(state,'call')]||callingCopy.en)+'.'.repeat(1+Math.floor(point.elapsed/.34)%3)
-      : elapsed(point.offset);
-    label(c, connectedLabel, 540, 410, 44, '#eeedf1');
+    if(point.calling){
+      const copy=(callingCopy[ScreenLocale.locale(state,'call')]||callingCopy.en)+'.'.repeat(1+Math.floor(point.elapsed/.34)%3);
+      label(c,copy,540,410,44,'#eeedf1');
+    }else if(!config.hideTimer)timer(c,config,point.offset);
     if(point.calling){
       if(config.showBrand!==false)label(c,config.brandLabel||'PolyBuzz',540,199,34,'#f2f0f4',500);
       circle(c,'end',540,1725,91,red);
@@ -267,5 +273,5 @@ const CallChrome = (() => {
     c.restore();
   }
 
-  return { render };
+  return { render, timer };
 })();

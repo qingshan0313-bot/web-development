@@ -163,6 +163,12 @@ dialog .paneltitle {border-bottom-color:var(--border);}
 }
 #exportUiPng svg { flex:none; }
 #exportUiPng small { display:block; margin-top:3px; color:var(--muted); font-size:11px; font-weight:400; }
+#callTimerToggles:not([hidden]) {display:grid;gap:6px;padding:3px 0 6px;}
+#callMovLayerRow:not([hidden]) {display:grid;gap:4px;}
+#exportDialog.call-alpha-preview #exportCanvas {background:repeating-conic-gradient(#272a32 0% 25%,#3a3e47 0% 50%) 0 0/16px 16px;}
+@media(max-width:680px){
+  #exportDialog:open {max-height:min(calc(100dvh - 24px),var(--export-mobile-height,100dvh));inset-block:12px auto;margin-block:0;}
+}
 #exportCanvas,.trim-preview {background:#13151a;}
 .downloadlink {color:var(--bright);border-color:#c4d8fa;}
 @media (max-width:680px) {
