@@ -159,6 +159,24 @@ const CallChrome = (() => {
     const isVideo = config.connectedMode === 'video';
     const action = isVideo ? 'video' : 'phone';
     const kind = config.brandLabel || 'PolyBuzz';
+    const pulse=CallModel.ringPulse(point,config.ringMotion!==false);
+    const accept=(x,y,r)=>{
+      const cx=x+(pulse?.x??0);
+      if(pulse){
+        const {spread,settle}=pulse;
+        const show=Math.min(1,spread/.20)*(1-spread)*settle;
+        const outer=r*(1.07+.28*spread);
+        c.save();
+        c.globalAlpha=.62*show;
+        c.strokeStyle='#69efa9';
+        c.lineWidth=r*.035;
+        c.shadowColor='#35ea94';
+        c.shadowBlur=r*.09;
+        c.beginPath();c.arc(cx,y,outer,0,2*Math.PI);c.stroke();
+        c.restore();
+      }
+      circle(c,action,cx,y,r,green,point.pressed);
+    };
 
     if (config.incomingLayout === 'banner') {
       rr(c, 42, 118, 996, 190, 83, '#292831ee');
@@ -166,7 +184,7 @@ const CallChrome = (() => {
       label(c, name, 211, config.showBrand === false ? 213 : 194, 47, white, 650, 'left', 432);
       if (config.showBrand !== false) label(c, kind, 211, 245, 31, '#c9c7cc', 450, 'left', 405);
       circle(c, 'end', 760, 213, 60, red);
-      circle(c, action, 914, 213, 60, green, point.pressed);
+      accept(914, 213, 60);
       return;
     }
 
@@ -175,7 +193,7 @@ const CallChrome = (() => {
       if (config.showBrand !== false) label(c, kind, 540, 532, 39, '#e1e0e3');
       label(c, name, 540, 618, 82, white, 650);
       circle(c, 'end', 300, 1640, 93, red);
-      circle(c, action, 780, 1640, 93, green, point.pressed);
+      accept(780, 1640, 93);
       label(c, labels().decline, 300, 1771, 37, white, 500, 'center', 390);
       label(c, labels().accept, 780, 1771, 37, white, 500, 'center', 390);
       return;
@@ -188,7 +206,7 @@ const CallChrome = (() => {
     label(c, labels().remind, 312, 1493, 34, white, 500, 'center', 390);
     label(c, labels().message, 768, 1493, 34, white, 500, 'center', 390);
     circle(c, 'end', 312, 1656, 99, red);
-    circle(c, action, 768, 1656, 99, green, point.pressed);
+    accept(768, 1656, 99);
     label(c, labels().decline, 312, 1794, 39, white, 500, 'center', 390);
     label(c, labels().accept, 768, 1794, 39, white, 500, 'center', 390);
   }
@@ -262,12 +280,8 @@ const CallChrome = (() => {
       return;
     }
     status(c);
-    if (point.phase === 'incoming') {
-      c.save();
-      c.translate(CallModel.ringShake(point,config.ringMotion!==false),0);
-      incoming(c, config, point, portrait);
-      c.restore();
-    } else if (point.phase === 'connected') connected(c, config, point);
+    if (point.phase === 'incoming') incoming(c, config, point, portrait);
+    else if (point.phase === 'connected') connected(c, config, point);
     else {
       rr(c, 0, 0, 1080, 1880, 0, '#0b0a1370');
       label(c, labels().ended, 540, 418, 47, '#f0edf3');

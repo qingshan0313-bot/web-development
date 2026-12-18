@@ -110,16 +110,19 @@ const CallModel = (() => {
   }
 
   // Follow the authored clip clock so scrubbing, preview and exports agree.
-  function ringShake(point, enabled = true) {
+  function ringPulse(point, enabled = true) {
     if (!enabled || point.phase !== 'incoming' || point.pressed ||
-        !Number.isFinite(point.offset) || !Number.isFinite(point.remaining)) return 0;
+        !Number.isFinite(point.offset) || !Number.isFinite(point.remaining)) return null;
     const t = Math.max(0, point.offset) % 1.65;
     const burst = t < .62 ? t - .08 : t - .62;
-    if (burst <= 0 || burst >= .36) return 0;
+    if (burst <= 0 || burst >= .36) return null;
     const wave = Math.sin(2 * Math.PI * 7.5 * burst);
     const envelope = Math.sin(Math.PI * burst / .36);
     const settle = clamp(point.remaining / .18, 0, 1);
-    return 14 * wave * envelope * settle;
+    return {x:14 * wave * envelope * settle,spread:burst/.36,settle};
+  }
+  function ringShake(point,enabled){
+    return ringPulse(point,enabled)?.x??0;
   }
 
   function split(config, segment, at, id) {
@@ -173,7 +176,7 @@ const CallModel = (() => {
     });
   }
 
-  return { clamp, round, minimum, maxClips, limit, normalize, plan, position, ringShake, split, insert, audio };
+  return { clamp, round, minimum, maxClips, limit, normalize, plan, position, ringPulse, ringShake, split, insert, audio };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = CallModel;
