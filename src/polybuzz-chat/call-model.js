@@ -43,6 +43,7 @@ const CallModel = (() => {
       ring: duration(input.ring, 1.7, 'incoming'),
       talk: duration(input.talk, 6, 'connected'),
       effects: input.effects !== false,
+      ringMotion: input.ringMotion !== false,
       showBrand: input.showBrand !== false,
       hangup: input.hangup !== false,
     };
@@ -98,6 +99,7 @@ const CallModel = (() => {
     const offset = t - segment.start;
     return {
       ...segment, phase: segment.type, call,
+      remaining: segment.length - offset,
       offset: segment.type === 'ended' ? offset : segment.from + offset,
       sourceTime: segment.from + (segment.type === 'ended' ? Math.max(0, segment.length - .04) : offset),
       video: segment.type === 'incoming'
@@ -105,6 +107,19 @@ const CallModel = (() => {
         : (call.connectedMode === 'video' ? call.connectedVideo : ''),
       pressed: segment.answers && offset >= segment.length - .16,
     };
+  }
+
+  // Follow the authored clip clock so scrubbing, preview and exports agree.
+  function ringShake(point, enabled = true) {
+    if (!enabled || point.phase !== 'incoming' || point.pressed ||
+        !Number.isFinite(point.offset) || !Number.isFinite(point.remaining)) return 0;
+    const t = Math.max(0, point.offset) % 1.65;
+    const burst = t < .62 ? t - .08 : t - .62;
+    if (burst <= 0 || burst >= .36) return 0;
+    const wave = Math.sin(2 * Math.PI * 7.5 * burst);
+    const envelope = Math.sin(Math.PI * burst / .36);
+    const settle = clamp(point.remaining / .18, 0, 1);
+    return 14 * wave * envelope * settle;
   }
 
   function split(config, segment, at, id) {
@@ -158,7 +173,7 @@ const CallModel = (() => {
     });
   }
 
-  return { clamp, round, minimum, maxClips, limit, normalize, plan, position, split, insert, audio };
+  return { clamp, round, minimum, maxClips, limit, normalize, plan, position, ringShake, split, insert, audio };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = CallModel;

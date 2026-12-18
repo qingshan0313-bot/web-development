@@ -262,8 +262,12 @@ const CallChrome = (() => {
       return;
     }
     status(c);
-    if (point.phase === 'incoming') incoming(c, config, point, portrait);
-    else if (point.phase === 'connected') connected(c, config, point);
+    if (point.phase === 'incoming') {
+      c.save();
+      c.translate(CallModel.ringShake(point,config.ringMotion!==false),0);
+      incoming(c, config, point, portrait);
+      c.restore();
+    } else if (point.phase === 'connected') connected(c, config, point);
     else {
       rr(c, 0, 0, 1080, 1880, 0, '#0b0a1370');
       label(c, labels().ended, 540, 418, 47, '#f0edf3');

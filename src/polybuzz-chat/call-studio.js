@@ -99,6 +99,7 @@ const CallStudio = (() => {
     const brandControl = `<label class="check"><input type="checkbox" data-call="showBrand" ${call.showBrand !== false ? 'checked' : ''}> 显示 PolyBuzz 品牌文字</label>`;
     if (inspectorType === 'incoming') return `<h2>来电提醒</h2>
         ${brandControl}
+        <label class="check"><input type="checkbox" data-call="ringMotion" ${call.ringMotion!==false?'checked':''}> 来电画面震动</label>
         ${options('incomingLayout', '来电版式')}
         ${select('来电背景', 'incomingMode', [['image', '图片'], ['video', '视频']])}
         ${call.incomingMode === 'video' ? assetSelect('incomingVideo', '选择已导入视频') : assetSelect('incomingImage', '默认示例图')}
@@ -243,7 +244,7 @@ const CallStudio = (() => {
     const input = event.target;
     const key = input.dataset.call ?? input.dataset.callChoice;
     if (!active() || exporting || !key || !Object.hasOwn(settings(), key)) return;
-    if (key === 'name' || key === 'effects' || key === 'showBrand') {
+    if (key === 'name' || key === 'effects' || key === 'showBrand' || key === 'ringMotion') {
       stop();
       Workspace.returnPreview();
       state.call = CallModel.normalize({ ...settings(), [key]: key === 'name' ? input.value : input.checked });

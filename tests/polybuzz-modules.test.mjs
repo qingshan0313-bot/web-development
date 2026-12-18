@@ -153,3 +153,22 @@ test("chat UI PNG paints only static chrome, independent of timeline, avatars an
   assert.deepEqual([canvas.width, canvas.height], [1080, 1920]);
   assert.deepEqual(layers, [["header", "ch", false, false], ["footer", "ch", false, true, false]]);
 });
+
+test("Incoming call vibration is bounded, optional and settles before pickup",async()=>{
+  const js=await read("call-model.js");
+  const m={exports:{}};
+  new Function("module",js)(m);
+  const model=m.exports;
+  const settings=model.normalize();
+  assert.equal(settings.ringMotion,true);
+  assert.equal(model.normalize({ringMotion:false}).ringMotion,false);
+  const offset=t=>model.ringShake(model.position(settings,t));
+  assert.equal(offset(0),0);
+  assert.ok(Math.abs(offset(.21))>1);
+  assert.equal(offset(.5),0);
+  assert.ok(Math.abs(offset(.73))>1);
+  assert.equal(offset(1.69),0);
+  assert.equal(offset(1.75),0);
+  assert.equal(model.ringShake(model.position(settings,.21),false),0);
+  for(let t=0;t<1.7;t+=.025)assert.ok(Math.abs(offset(t))<=14);
+});
