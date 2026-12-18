@@ -1,3 +1,4 @@
+import { sparkRequest } from "../src/spark-request.js";
 /** Ark analysis relay shared by the local server and the hosted Site. */
 const MAX_REQUEST_BYTES = 20 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 1024 * 1024;
@@ -28,7 +29,7 @@ function errorResponse(message, status, headers) {
 }
 
 export function isSmartRelayPath(pathname) {
-  return pathname === "/api/capabilities" || pathname === "/api/smart/analyze";
+  return pathname === "/api/spark" || pathname === "/api/capabilities" || pathname === "/api/smart/analyze";
 }
 
 function failure(status, message, code) {
@@ -167,7 +168,7 @@ async function readJson(message, signal, limit, tooLarge, invalid) {
 
 export async function handleSmartRelay(
   request,
-  { expectedOrigin = new URL(request.url).origin, maxConcurrent = 4 } = {},
+  { expectedOrigin = new URL(request.url).origin, maxConcurrent = 4, sparkFetch = fetch } = {},
 ) {
   const { pathname } = new URL(request.url);
   if (pathname === "/api/capabilities") {
@@ -175,7 +176,7 @@ export async function handleSmartRelay(
       ? json({ smartAiRelay: true })
       : errorResponse("仅支持 GET。", 405, { Allow: "GET" });
   }
-  if (pathname !== "/api/smart/analyze") return null;
+  if (pathname !== "/api/spark" && pathname !== "/api/smart/analyze") return null;
   if (request.method !== "POST")
     return errorResponse("仅支持 POST。", 405, { Allow: "POST" });
   if (
@@ -195,6 +196,37 @@ export async function handleSmartRelay(
   const signal = AbortSignal.any([request.signal, timeout.signal]);
   let stage = "request";
   try {
+    if (pathname === "/api/spark") {
+      try {
+        const body = await readJson(request, signal, 3 * 1024 * 1024,
+          failure(413, "请求过大"), failure(400, "请求无效"));
+        const readOnly = body?.action === "test" || body?.action === "status";
+        const operation = body?.action === "test" ? "连接测试" : readOnly ? "进度查询" : "生成请求";
+        for (let attempt = 0; ; attempt++) {
+          try {
+            const attemptSignal = readOnly ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : signal;
+            const result = await sparkRequest(body, attemptSignal, sparkFetch);
+            if (!readOnly || attempt || ![502, 503, 504].includes(result.status)) return result;
+          } catch (error) {
+            if (!readOnly || attempt || signal.aborted) {
+              const code = error.cause?.code || error.code;
+              const connectionTimeout = /CONNECT_TIMEOUT|ETIMEDOUT/.test(code);
+              const timeout = connectionTimeout || signal.aborted || error.name === "TimeoutError" ||
+                error.name === "AbortError" || /TIMEOUT/.test(code);
+              const reason = connectionTimeout ? "连接 Spark 超时，请检查公司内网或 VPN" :
+                timeout ? "等待 Spark 响应超时" :
+                ["ENOTFOUND", "EAI_AGAIN"].includes(code) ? "无法解析 Spark 域名" :
+                error instanceof SyntaxError ? "Spark 返回的数据格式异常" : "无法连接 Spark 服务";
+              const advice = readOnly ? "请稍后重试。" : "提交状态未知，请先核实 Spark 记录，避免重复扣费。";
+              return errorResponse(operation + "失败，" + reason + "。" + advice, timeout ? 504 : 502);
+            }
+          }
+          await new Promise(resolve => setTimeout(resolve, 500));
+        }
+      } catch (error) {
+        return errorResponse(error.status ? error.message : "Frame 未能读取请求，请重试。", error.status || 502);
+      }
+    }
     const body = await readJson(
       request,
       signal,

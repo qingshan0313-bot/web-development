@@ -1,5 +1,34 @@
+import { request as httpsRequest } from "node:https";
 import { Readable } from "node:stream";
 import { handleSmartRelay, isSmartRelayPath } from "./worker/smart-relay-core.mjs";
+
+// Try alternate DNS addresses during TCP setup, before sending the single POST.
+function sparkFetch(url, { method, headers, body, signal }) {
+  return new Promise((resolve, reject) => {
+    const req = httpsRequest(url, {
+      method, signal, autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 600,
+      headers: { ...headers, "Content-Length": Buffer.byteLength(body) },
+    }, res => {
+      const status = res.statusCode;
+      if (status < 200 || status >= 300) {
+        res.resume();
+        resolve({ ok: false, status });
+        return;
+      }
+      resolve(new Response(Readable.toWeb(res), { status: 200 }));
+    });
+    const timer = setTimeout(() => {
+      req.destroy(Object.assign(new Error("Spark connection timeout"), { code: "ETIMEDOUT" }));
+    }, 8000);
+    req.once("socket", socket => {
+      if (req.reusedSocket) clearTimeout(timer);
+      else socket.once("secureConnect", () => clearTimeout(timer));
+    });
+    req.once("close", () => clearTimeout(timer));
+    req.once("error", reject);
+    req.end(body);
+  });
+}
 
 function expectedOrigin(request) {
   try {
@@ -32,7 +61,7 @@ export async function handleSmartRequest(request, response) {
     const input = new Request(url, {
       method, headers: request.headers, body, duplex: "half", signal: controller.signal,
     });
-    const result = await handleSmartRelay(input, { expectedOrigin: expectedOrigin(request) });
+    const result = await handleSmartRelay(input, { expectedOrigin: expectedOrigin(request), sparkFetch });
     const data = Buffer.from(await result.arrayBuffer());
     if (!response.destroyed && !response.writableEnded) {
       response.writeHead(result.status, Object.fromEntries(result.headers));

@@ -6,6 +6,8 @@ const CallChrome = (() => {
   const green = '#30d158';
   const glass = '#22232aa8';
   const labels=()=>ScreenLocale.ui(state,'call');
+  const callingCopy={en:'Calling',de:'Anruf wird aufgebaut',fr:'Appel en cours',es:'Llamando',
+    'pt-BR':'Chamando',tr:'Aranıyor',it:'Chiamata in corso','zh-TW':'正在撥號',ja:'発信中',ko:'통화 연결 중'};
 
   function label(c, value, x, y, size, color = white, weight = 500, align = 'center', width = 900) {
     c.save();
@@ -99,7 +101,7 @@ const CallChrome = (() => {
       c.shadowColor = '#0009';
       c.shadowBlur = 8;
       icon(c, 'chevron', 77, 150, 60);
-      if (config.showBrand !== false) label(c, 'PolyBuzz', 540, 150, 34, '#f2f0f4', 500);
+      if (config.showBrand !== false) label(c, config.brandLabel || 'PolyBuzz', 540, 150, 34, '#f2f0f4', 500);
       c.restore();
 
       rr(c, 0, 1611, 1080, 309, [67, 67, 0, 0], '#303033eb');
@@ -113,7 +115,7 @@ const CallChrome = (() => {
 
     if (config.videoLayout === 'bottom') {
       label(c, name, 540, 180, 61, white, 650);
-      label(c, elapsed(point.offset), 540, 241, 38, '#eeedf1');
+      if(!config.hideTimer)timer(c,config,point.offset);
       rr(c, 233, 1601, 614, 169, 84, '#22232abc');
       circle(c, 'mic', 353, 1685, 61, glass);
       circle(c, 'video', 540, 1685, 61, glass);
@@ -156,7 +158,7 @@ const CallChrome = (() => {
     const name = config.name.trim() || labels().unknown;
     const isVideo = config.connectedMode === 'video';
     const action = isVideo ? 'video' : 'phone';
-    const kind = 'PolyBuzz';
+    const kind = config.brandLabel || 'PolyBuzz';
 
     if (config.incomingLayout === 'banner') {
       rr(c, 42, 118, 996, 190, 83, '#292831ee');
@@ -191,6 +193,12 @@ const CallChrome = (() => {
     label(c, labels().accept, 768, 1794, 39, white, 500, 'center', 390);
   }
 
+  function timer(c,config,offset){
+    if(config.connectedMode==='voice') label(c,elapsed(offset),540,410,44,'#eeedf1');
+    else if(config.videoLayout==='bottom') label(c,elapsed(offset),540,241,38,'#eeedf1');
+    else label(c,elapsed(offset),540,318,42,'#eeedf1');
+  }
+
   function connected(c, config, point) {
     const name = config.name.trim() || labels().unknown;
     if (config.connectedMode === 'video') {
@@ -199,7 +207,15 @@ const CallChrome = (() => {
     }
 
     label(c, name, 540, 308, 90, white, 640);
-    label(c, elapsed(point.offset), 540, 410, 44, '#eeedf1');
+    if(point.calling){
+      const copy=(callingCopy[ScreenLocale.locale(state,'call')]||callingCopy.en)+'.'.repeat(1+Math.floor(point.elapsed/.34)%3);
+      label(c,copy,540,410,44,'#eeedf1');
+    }else if(!config.hideTimer)timer(c,config,point.offset);
+    if(point.calling){
+      if(config.showBrand!==false)label(c,config.brandLabel||'PolyBuzz',540,199,34,'#f2f0f4',500);
+      circle(c,'end',540,1725,91,red);
+      return;
+    }
     if (config.voiceLayout !== 'minimal') {
       const rows = [
         [['mic', labels().mute], ['keypad', labels().keypad], ['speaker', labels().audio]],
@@ -214,30 +230,37 @@ const CallChrome = (() => {
     circle(c, 'end', 540, 1725, 91, red);
   }
 
-  function render(c, config, point, portrait, paintVideo) {
+  function render(c, config, point, portrait, paintVideo, { uiOnly = false } = {}) {
     c.clearRect(0, 0, 1080, 1920);
     c.save();
-    rr(c, 0, 0, 1080, 1920, 0, '#16151c');
-    if (point.phase === 'empty') { c.restore(); return; }
-    const blur = point.phase === 'ended' ? 27 : config.connectedMode === 'voice' && point.phase === 'connected' ? 38 : 0;
-    if (blur) c.filter = 'blur(' + blur + 'px)';
-    if (!paintVideo() && portrait) pic(c, portrait, 0, 0, 1080, 1920, 0);
-    c.filter = 'none';
+    if (!uiOnly) rr(c, 0, 0, 1080, 1920, 0, '#16151c');
+    if (point.phase === 'empty' || (uiOnly && point.phase !== 'connected')) { c.restore(); return; }
     const dark = config.connectedMode === 'voice' && point.phase === 'connected';
-    if (point.phase === 'connected' && config.connectedMode === 'video' && config.videoLayout === 'two-rows') {
-      const shade = c.createLinearGradient(0, 1220, 0, 1920);
-      shade.addColorStop(0, '#0000');
-      shade.addColorStop(1, '#0007');
-      c.fillStyle = shade;
-      c.fillRect(0, 1220, 1080, 700);
+    const twoRows = point.phase === 'connected' && config.connectedMode === 'video' && config.videoLayout === 'two-rows';
+    if (!uiOnly) {
+      const blur = point.phase === 'ended' ? 27 : dark ? 38 : 0;
+      if (blur) c.filter = 'blur(' + blur + 'px)';
+      if (!paintVideo() && portrait) pic(c, portrait, 0, 0, 1080, 1920, 0);
+      c.filter = 'none';
+      if (twoRows) {
+        const shade = c.createLinearGradient(0, 1220, 0, 1920);
+        shade.addColorStop(0, '#0000');
+        shade.addColorStop(1, '#0007');
+        c.fillStyle = shade;
+        c.fillRect(0, 1220, 1080, 700);
+      } else {
+        const messenger = point.phase === 'connected' && config.connectedMode === 'video' && config.videoLayout === 'messenger';
+        if (messenger) fade(c, '#11111763', '#11111824');
+        else fade(c, dark ? '#14131bd9' : '#111117a3', dark ? '#121219fc' : '#111118ed');
+        if (dark) rr(c, 0, 0, 1080, 1920, 0, '#14131b63');
+      }
+    }
+    // This layout has its own controls only; no status or home indicator in the original.
+    if (twoRows) {
       connected(c, config, point);
       c.restore();
       return;
     }
-    const messenger = point.phase === 'connected' && config.connectedMode === 'video' && config.videoLayout === 'messenger';
-    if (messenger) fade(c, '#11111763', '#11111824');
-    else fade(c, dark ? '#14131bd9' : '#111117a3', dark ? '#121219fc' : '#111118ed');
-    if (dark) rr(c, 0, 0, 1080, 1920, 0, '#14131b63');
     status(c);
     if (point.phase === 'incoming') incoming(c, config, point, portrait);
     else if (point.phase === 'connected') connected(c, config, point);
@@ -250,5 +273,5 @@ const CallChrome = (() => {
     c.restore();
   }
 
-  return { render };
+  return { render, timer };
 })();

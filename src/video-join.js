@@ -411,8 +411,8 @@ export async function joinVideos(
   } = {},
 ) {
   check(signal);
-  if (!Array.isArray(clips) || clips.length !== 2)
-    throw new Error("请选择一个片头和一个成片，共两个视频。");
+  if (!Array.isArray(clips) || clips.length < 1 || clips.length > 22 || (clips.length !== 2 && (format === "mov" || transition !== "none")))
+    throw new Error("只能处理 1–22 段视频；转场与 ProRes 仅支持两段。");
   if (
     !["mp4", "mov", "webm"].includes(format) ||
     !["contain", "cover"].includes(fit)

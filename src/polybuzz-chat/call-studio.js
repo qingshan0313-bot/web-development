@@ -443,7 +443,7 @@ const CallStudio = (() => {
     return { call, point, portrait, sourceTime: point.sourceTime };
   }
 
-  function render(c, at) {
+  function render(c, at, hideTimer = false) {
     const { call, point, portrait, sourceTime } = visual(at);
     const paintVideo = () => {
       if (!point.video || !ProjectMedia.source(point.video)) return false;
@@ -461,7 +461,41 @@ const CallStudio = (() => {
       return frame.ready;
     };
     if (!point.video) videoFrames.delete(c);
-    CallChrome.render(c, call, point, portrait, paintVideo);
+    CallChrome.render(c, hideTimer ? {...call,hideTimer} : call, point, portrait, paintVideo);
+  }
+
+  function connectedUi(at, {hideTimer=false}={}) {
+    const point = position(at);
+    // Export the layout being edited, even during the ringtone or with no
+    // connected segment inserted. Only use the playhead on that same clip.
+    const clip = inspectorType === 'connected' ? inspected()
+      : point.phase === 'connected' ? point
+      : plan().segments.find(clip=>clip.type==='connected');
+    const call = { ...settings(), ...clip?.props,hideTimer };
+    const offset = point.phase === 'connected' && point.id === clip?.id ? point.offset : 0;
+    const video = call.connectedMode === 'video';
+    const label = video
+      ? '视频 · ' + cardOptions.videoLayout.find(([id])=>id===call.videoLayout)[1]
+      : '语音 · ' + cardOptions.voiceLayout.find(([id])=>id===call.voiceLayout)[1];
+    return {
+      label,
+      paint: context => CallChrome.render(context,call,{phase:'connected',offset},null,null,{uiOnly:true}),
+      overlay(range,{timerOnly=false}={}){
+        // Movie ranges are project time. When no connected shot has been
+        // inserted, the configured connected duration becomes a virtual shot.
+        const from=clip?.start??0, to=clip?.end??call.talk;
+        const start=range?Math.max(from,range.start):from;
+        const end=range?Math.min(to,range.end):to;
+        if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)
+          throw Error('导出范围未包含所选通话片段，请调整起止时间');
+        const sourceOffset=clip?.from??0;
+        return {start,end,paint(c,t){
+          const offset=sourceOffset+Math.max(0,t-from);
+          if(timerOnly){c.clearRect(0,0,1080,1920);CallChrome.timer(c,call,offset);}
+          else CallChrome.render(c,call,{phase:'connected',offset},null,null,{uiOnly:true});
+        }};
+      },
+    };
   }
 
   function stopSound() {
@@ -621,6 +655,6 @@ const CallStudio = (() => {
     }
   }
 
-  return { active, reset, editor, refreshSources, selectedType:()=>selected()?.type, hasClip, insertClip, setAsset, attach, timeline, playhead,
-    plan, position, visual, render, stopMedia, syncMedia, seek, guard, ready, exportMovie };
+  return { incomingLayouts:cardOptions.incomingLayout, active, reset, editor, refreshSources, selectedType:()=>selected()?.type, hasClip, insertClip, setAsset, attach, timeline, playhead,
+    plan, position, visual, render, connectedUi, stopMedia, syncMedia, seek, guard, ready, exportMovie };
 })();

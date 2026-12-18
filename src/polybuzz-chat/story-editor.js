@@ -36,7 +36,7 @@ const StoryEditor = (() => {
   const localizedText=message=>message.type==='image'?'图片消息':message.type==='video'?'视频消息':chatCopy(message)||'空白台词';
   const seconds = n => n.toFixed(2) + ' 秒';
   const editable = () => !exporting && !BackgroundMedia.busy;
-  const snapshot = () => structuredClone({ ...RecognitionAppearance.snapshot(state), story: state.story, intro:state.intro, introLocales:state.introLocales, history:state.history, endHold:state.endHold, hold:state.hold, messages: state.messages, sequence:state.sequence, mainTrackMagnet:state.mainTrackMagnet });
+  const snapshot = () => structuredClone({ ...RecognitionAppearance.snapshot(state), screenLocales:state.screenLocales, story: state.story, intro:state.intro, introLocales:state.introLocales, history:state.history, endHold:state.endHold, hold:state.hold, messages: state.messages, sequence:state.sequence, mainTrackMagnet:state.mainTrackMagnet });
   function record(before = snapshot()) {
     undo.push(before);
     if (undo.length > 40) undo.shift();
@@ -445,7 +445,7 @@ const StoryEditor = (() => {
       groups.set(owner, rows);
     }
     dialogueRows = [];
-    const markup = `<header class="dialogue-list-heading"><h2>${owner?'片段台词':'全部台词'}</h2>${owner?'<button type="button" data-all-dialogue>全部台词</button>':allTyping().length?'<button type="button" data-all-direct>全部改为直接弹出</button>':''}<button type="button" data-add-dialogue>＋ 添加气泡</button><button type="button" data-writer="rewrite">AI 编剧</button></header>` +
+    const markup = `<header class="dialogue-list-heading"><h2>${owner?'片段台词':'全部台词'}</h2>${owner?'<button type="button" data-all-dialogue>全部台词</button>':allTyping().length?'<button type="button" data-all-direct>全部改为直接弹出</button>':''}<button type="button" data-srt>导入 SRT / 对白</button><button type="button" data-add-dialogue>＋ 添加气泡</button><button type="button" data-writer="rewrite">AI 编剧</button></header>` +
       [...groups].map(([kind, rows]) => {
         const label = kind === 'a' ? '视频 A' : kind === 'b' ? '视频 B' :
           ProjectMedia.find(ProjectMedia.clip(kind)?.assetId)?.name || '视频片段';
@@ -467,7 +467,149 @@ const StoryEditor = (() => {
     }
   }
 
+  function parseParallelDialogue(raw){
+    const codes={英:'en',德:'de',法:'fr',西:'es',葡:'pt-BR',日:'ja',韩:'ko',意:'it',土:'tr',繁:'zh-TW'};
+    const cues=[];
+    for(const line of raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)){
+      const header=line.match(/^(\d+(?:\.\d+)?)\s*秒\s*[·•・|｜-]?\s*([男女])$/);
+      if(header){
+        cues.push({at:Number(header[1]),gender:header[2],versions:{}});
+        continue;
+      }
+      const row=line.match(/^([英德法西葡日韩意土繁])(?:\s+|[：:]\s*)(.+)$/);
+      if(!cues.length&&!row&&!/^[\d.]+\s*秒/.test(line))continue;
+      const cue=cues.at(-1);
+      if(!row||!cue||cue.versions[codes[row[1]]])throw Error('无法识别或语种重复：'+line.slice(0,40));
+      cue.versions[codes[row[1]]]=row[2].trim();
+    }
+    if(!cues.length)throw Error('请粘贴 SRT 或含「2.8 秒 · 男」的对白对照文本');
+    const languages=Object.keys(cues[0].versions);
+    for(const cue of cues){
+      if(!languages.length||languages.some(l=>!cue.versions[l])||Object.keys(cue.versions).length!==languages.length)
+        throw Error(cue.at+' 秒的语种不完整，请检查各段');
+    }
+    return cues.sort((a,b)=>a.at-b.at);
+  }
+
+  function parseSubtitles(raw) {
+    const seconds = stamp => {
+      const [h,m,s] = stamp.replace(',', '.').split(':').map(Number);
+      return h*3600+m*60+s;
+    };
+    const stamp = /\d+:[0-5]\d:[0-5]\d[,.]\d{1,3}/;
+    const range = new RegExp('^('+stamp.source+')\\s*-->\\s*('+stamp.source+')(?:\\s+.*)?$');
+    return raw.trim().replace(/\r\n?/g,'\n').split(/\n[ \t]*\n+/).map((block,i)=>{
+      const lines = block.trim().split('\n');
+      if (/^\d+$/.test(lines[0].trim())) lines.shift();
+      const match = lines.shift()?.trim().match(range);
+      const text = lines.join('\n').replace(/<\/?(?:i|b|u|font)(?:\s[^>]*)?>/gi,'').trim();
+      if (!match || !text || text.includes('-->') || seconds(match[2])<=seconds(match[1]))
+        throw Error('请检查第 '+(i+1)+' 段的起止时间、正文和段间空行');
+      return {at:seconds(match[1]),speechEnd:seconds(match[2]),text};
+    }).sort((a,b)=>a.at-b.at);
+  }
+
+  function importSubtitles(){
+    const owner=messageTarget();
+    if(!owner)return toast('请先选中背景片段');
+    const list=messageList(owner);
+    const clip=ProjectMedia.clip(owner);
+    const plan=StoryPlayback.plan();
+    const point=owner==='b'?plan.b:null;
+    const offset=clip?.from??point?.start??0;
+    const limit=clip?.to??point?.end??(state.videoName?(plan.cut?.at??plan.a.end)-plan.baseStart:3600);
+    const dialog=document.createElement('dialog');
+    dialog.style.width='min(520px,90vw)';
+    dialog.innerHTML=`<div class="paneltitle"><h2>批量导入 SRT / 多语对白</h2><button data-close>取消</button></div>
+      <p>选择 SRT、TXT、MD 或粘贴文本。时间从片段开头计算，识别角色名、男、女和用户标记。</p>
+      <input type="file" accept=".srt,.txt,.md,text/plain">
+      <textarea rows="6" style="width:100%;margin:12px 0" placeholder="粘贴 SRT 或多语对白，如 2.8 秒 · 男，下一行写 英 Hello"></textarea>
+      <div class="row"><select aria-label="男女对应"><option value="normal">男 → 角色，女 → 用户</option><option value="reverse">男 → 用户，女 → 角色</option></select>
+      <select aria-label="成片语言" hidden></select></div>
+      <div class="row"><select aria-label="无标记台词"><option value="alternate">角色与用户交替</option><option value="char">全部为角色</option><option value="user">全部为用户</option></select>
+      <select aria-label="导入方式"><option value="replace">替换当前片段全部 ${list.length} 个气泡</option><option value="append">保留并追加</option></select></div>
+      <p role="status"></p><div data-preview style="max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+      <button class="primary wide" disabled>确认导入</button>`;
+    document.body.append(dialog);
+    const input=dialog.querySelector('input'), area=dialog.querySelector('textarea');
+    const [genderRule,language,rule,mode]=dialog.querySelectorAll('select');
+    const status=dialog.querySelector('p[role]'), previewList=dialog.querySelector('[data-preview]');
+    const apply=dialog.querySelector('.primary');
+    let messages=[];
+    function inspect(){
+      apply.disabled=true;
+      previewList.textContent='';
+      try{
+        const parallel=!area.value.includes('-->');
+        const cues=parallel?parseParallelDialogue(area.value):parseSubtitles(area.value);
+        rule.hidden=parallel;
+        language.hidden=!parallel;
+        if(!parallel)language.replaceChildren();
+        if(parallel){
+          const selected=language.value||ScreenLocale.locale(state,'chat');
+          language.replaceChildren();
+          for(const [code,label] of ScreenLocale.languages){
+            if(cues[0].versions[code])language.add(new Option(label,code,false,selected===code));
+          }
+        }
+        if(cues.length+(mode.value==='append'?list.length:0)>200)throw Error('每段最多 200 个气泡，请分段导入');
+        const roles=[...chatRoles(),{id:'user',name:'用户'},{id:'user',name:'user'},{id:'user',name:'我'},{id:'char',name:'角色'}];
+        let next='char';
+        messages=cues.map(({at,speechEnd,text,gender,versions})=>{
+          if(versions){
+            text=versions.en||Object.values(versions)[0];
+            speechEnd=Math.min(at+1.5,limit-offset);
+          }
+          if(at+offset>=limit)throw Error('台词起点超出当前片段范围');
+          if(speechEnd+offset>limit+.00001)throw Error('字幕超出当前片段范围，请调整时长或字幕时间');
+          const prefix=!versions&&text.match(/^([^：:\n]+)[：:]\s*/);
+          if(prefix&&/^[男女]$/.test(prefix[1]))gender=prefix[1];
+          const speaker=gender?{id:(gender==='男')===(genderRule.value==='normal')?'char':'user'}:prefix&&roles.find(r=>r.name.toLowerCase()===prefix[1].trim().toLowerCase());
+          if(speaker&&prefix)text=text.slice(prefix[0].length).trim();
+          if(!text)throw Error('角色名后缺少台词');
+          const message={type:'text',mode:'pop',history:false,delay:0,cps:14,text,at:at+offset,speechEnd:speechEnd+offset};
+          setChatSpeaker(message,speaker?.id??(rule.value==='alternate'?next:rule.value));
+          for(const [lang,value] of Object.entries(versions||{}))ScreenLocale.setCopy(message,'text',lang,value);
+          next=message.role==='user'?'char':'user';
+          return message;
+        });
+        status.textContent='识别到 '+messages.length+' 条台词'+(parallel?' · '+language.length+' 种语言，全部保留，可切换成片语言':'');
+        previewList.textContent=messages.map(m=>(m.at-offset).toFixed(3)+' 秒  '+chatSpeakerName(m)+'  '+ScreenLocale.copy(m,'text',language.value)).join('\n');
+        apply.disabled=false;
+      }catch(error){status.textContent=error.message;}
+    }
+    area.oninput=language.onchange=genderRule.onchange=rule.onchange=mode.onchange=inspect;
+    input.onchange=async ()=>{
+      const file=input.files[0];
+      if(!file)return;
+      try{area.value=await file.text();inspect();}
+      catch{apply.disabled=true;status.textContent='无法读取字幕文件';}
+    };
+    dialog.querySelector('[data-close]').onclick=()=>dialog.close();
+    dialog.onclose=()=>dialog.remove();
+    apply.onclick=()=>{
+      if(!editable()||messageList(owner)!==list)return toast('项目已变化，请重新导入');
+      stop();
+      record();
+      preview=null;
+      if(mode.value==='replace')list.length=0;
+      list.push(...messages);
+      if(!language.hidden)ScreenLocale.switchTo(state,'chat',language.value);
+      if(owner==='a'&&!clip&&!state.videoName&&!BackgroundMedia.loaded&&Number.isFinite(state.story?.canvasDuration))
+        state.story.canvasDuration=Math.max(state.story.canvasDuration,...messages.map(m=>m.speechEnd));
+      focus=clip?{kind:'clip',id:owner}:point?{kind:'b'}:null;
+      time=Math.min(time,total());
+      dialog.close();
+      refresh();
+      editor();
+      update();
+      toast('已导入 '+messages.length+' 条台词，可撤销');
+    };
+    dialog.showModal();
+  }
+
   dialogueList.addEventListener('click',event=>{
+    if(editable()&&event.target.closest('[data-srt]'))importSubtitles();
     if(editable()&&event.target.closest('[data-add-dialogue]'))addDialogue();
   });
 
@@ -1862,7 +2004,8 @@ const StoryEditor = (() => {
   });
 
   function recognizeDialog(single=false){
-    if(!ProjectMedia.active()&&!state.videoName){toast('请先把视频加入时间轴');return;}
+    const noVideo='先把带原声的视频从「素材」添加到背景时间轴，再识别台词。';
+    if(!ProjectMedia.active()&&!state.videoName){toast(noVideo);return;}
     const temporary=!ProjectMedia.active();
     const legacyKind=focus?.kind;
     const before=temporary?snapshot():null;
@@ -1871,20 +2014,35 @@ const StoryEditor = (() => {
     const all=StoryPlayback.plan().segments.filter(segment=>segment.kind==='clip').map(segment=>ProjectMedia.clip(segment.id)).filter(clip=>ProjectMedia.find(clip.assetId)?.type!=='image');
     const chosen=all.find(clip=>clip.id===focus?.id||temporary&&clip.assetId==='legacy-'+legacyKind);
     if(temporary)Object.assign(state,before);
-    if(!all.length){toast('时间轴上没有可识别的视频');return;}
+    if(!all.length){toast(noVideo);return;}
     const dialog=document.createElement('dialog');
+    dialog.className='recognition-dialog';
+    dialog.setAttribute('aria-labelledby','recognitionTitle');
     const langs=[['english','英语'],['chinese','中文'],['japanese','日语'],['korean','韩语'],['french','法语'],['german','德语'],['spanish','西语'],['portuguese','葡语'],['russian','俄语'],['thai','泰语'],['turkish','土耳其语'],['italian','意语']];
-    dialog.innerHTML=`<h2>识别台词并生成气泡</h2><label>识别范围<select data-scope><option value="all">整条时间轴</option>${chosen?'<option value="selected">当前所选片段</option>':''}</select></label>
-      <label>音频识别语言<select data-language>${langs.map(([key,label])=>`<option value="${key}" ${key===(state.speechLanguage||'english')?'selected':''}>${label}</option>`).join('')}</select></label>
-      <p id="recognitionScope" class="subtle"></p><p class="subtle">按裁剪后的片段识别原声，跳过暂停互动。应用前确认替换范围。</p>
-      <p class="subtle">应用后默认：字号 40、语音图标、显示 2 条气泡、关闭 Free / 角色名称 / Intro，气泡下缘对齐底部遮挡线。之后可继续调整。</p><p id="sequenceAsrStatus" role="status" class="subtle"></p>
-      <div class="asset-actions"><button data-start class="primary">开始识别</button><button data-close>关闭</button></div>`;
+    dialog.innerHTML=`<header class="recognition-header"><span>视频原声 → 台词气泡</span><h2 id="recognitionTitle">识别台词并生成气泡</h2>
+      <p>按视频裁剪范围识别，跳过暂停互动。确认后才写入时间轴。</p></header>
+      <div class="recognition-fields"><label>识别范围<select data-scope><option value="all">整条时间轴</option>${chosen?'<option value="selected">当前所选片段</option>':''}</select></label>
+      <label>音频识别语言<select data-language>${langs.map(([key,label])=>`<option value="${key}" ${key===(state.speechLanguage||'english')?'selected':''}>${label}</option>`).join('')}</select></label></div>
+      <p id="recognitionScope"></p>
+      <p class="recognition-note">音频只在本机处理。首次从 Frame 下载离线模型（约 65 MB）；也可以从「台词 → 调整台词时间 → 导入字幕文件」导入已有字幕。</p>
+      <p id="sequenceAsrStatus" role="status" aria-live="polite" hidden></p>
+      <section class="recognition-review" hidden aria-label="气泡预览"><h3>气泡预览</h3><ol></ol></section>
+      <footer><button type="button" data-close>取消</button><button type="button" data-start class="primary">开始识别</button></footer>`;
     const range=dialog.querySelector('[data-scope]');
     const start=dialog.querySelector('[data-start]');
     const status=dialog.querySelector('#sequenceAsrStatus');
-    if(chosen)range.value='selected';
+    if(single&&chosen)range.value='selected';
+    const review=dialog.querySelector('.recognition-review');
+    const say=(message,error=false)=>{
+      status.hidden=!message;
+      status.textContent=message;
+      status.classList.toggle('is-error',error);
+    };
+    const startLabel=()=>range.value==='selected'?'识别此片段':'开始识别';
+    const isReplaceable=(message,clip)=>!['image','video'].includes(message.type)&&!message.history&&message.at>=clip.from&&message.at<clip.to;
     const showScope=()=>{
       const clips=range.value==='selected'?[chosen]:all;
+      start.textContent=startLabel();
       const seconds=clips.reduce((sum,clip)=>sum+clip.to-clip.from,0);
       dialog.querySelector('#recognitionScope').textContent=(clips.length===1?(ProjectMedia.find(clips[0].assetId)?.name||'视频片段')+
         ' · '+clips[0].from.toFixed(1)+'–'+clips[0].to.toFixed(1)+' 秒':clips.length+' 个视频片段')+' · 共 '+seconds.toFixed(1)+' 秒';
@@ -1903,7 +2061,7 @@ const StoryEditor = (() => {
         for(const result of results){
           const clip=ProjectMedia.clip(result.id);
           if(!clip||!result.messages.length)continue;
-          const retained=clip.messages.filter(message=>['image','video'].includes(message.type)||message.history||message.at<clip.from||message.at>=clip.to);
+          const retained=clip.messages.filter(message=>!isReplaceable(message,clip));
           clip.messages=[...retained,...result.messages].sort((a,b)=>a.at-b.at).slice(0,200);
           applied+=result.messages.length;
         }
@@ -1920,22 +2078,46 @@ const StoryEditor = (() => {
         running=true;
         dialog.querySelector('[data-close]').textContent='取消识别';
         start.disabled=true;
+        start.textContent='识别中…';
+        say('正在准备视频原声…');
         range.disabled=dialog.querySelector('[data-language]').disabled=true;
         stop();
         state.speechLanguage=dialog.querySelector('[data-language]').value;
-        results=await BackgroundMedia.recognizeClips(range.value==='selected'?[chosen]:all);
+        results=await BackgroundMedia.recognizeClips(range.value==='selected'?[chosen]:all,{
+          onProgress:text=>{if(dialog.open)say(text);}
+        });
         if(!dialog.open)return;
-        if(!results.length){results=null;status.textContent='未找到台词，保留原有气泡。';return;}
+        if(!results.length){results=null;say('未找到可识别的台词。原有气泡没有改动。',true);return;}
         const count=results.reduce((sum,item)=>sum+item.messages.length,0);
         const replaced=results.reduce((sum,item)=>{
           const clip=all.find(clip=>clip.id===item.id);
-          return sum+clip.messages.filter(message=>!message.history&&message.at>=clip.from&&message.at<clip.to).length;
+          return sum+clip.messages.filter(message=>isReplaceable(message,clip)).length;
         },0);
-        status.textContent='识别到 '+count+' 条气泡，涉及 '+results.length+' 个视频片段。将替换 '+replaced+' 条现有气泡。';
-        start.textContent=replaced?'确认替换':'应用气泡';
-        range.disabled=dialog.querySelector('[data-language]').disabled=true;
-      }catch(error){if(dialog.open)status.textContent=error.message;}
-      finally{running=false;start.disabled=false;dialog.querySelector('[data-close]').textContent='关闭';if(!results)range.disabled=dialog.querySelector('[data-language]').disabled=false;}
+        say('识别到 '+count+' 条气泡 · '+results.length+' 个视频片段。'+
+          (replaced?'应用会替换 '+replaced+' 条现有台词；图片和视频消息保留。':'确认后添加到时间轴。'));
+        const items=results.flatMap(result=>{
+          const clip=all.find(clip=>clip.id===result.id);
+          return result.messages.map(message=>{
+            const row=document.createElement('li');
+            const at=document.createElement('time');at.textContent=(message.at-clip.from).toFixed(2)+' 秒';
+            const text=document.createElement('span');text.textContent=message.text;
+            row.append(at,text);
+            return row;
+          });
+        });
+        review.querySelector('ol').replaceChildren(...items.slice(0,80));
+        review.hidden=false;
+        start.textContent=replaced?'确认替换台词':'应用气泡';
+      }catch(error){
+        if(dialog.open)say(/network|failed to fetch|load|超时/i.test(error.message)
+          ? '无法下载识别组件或模型。请确认 Frame 能正常打开后重试，或导入 SRT 字幕。原有气泡不变。'
+          : error.message,true);
+      }finally{
+        running=false;
+        start.disabled=false;
+        dialog.querySelector('[data-close]').textContent=results?'取消应用':'关闭';
+        if(!results){start.textContent=startLabel();range.disabled=dialog.querySelector('[data-language]').disabled=false;}
+      }
     };
     dialog.querySelector('[data-close]').onclick=()=>dialog.close();
     dialog.addEventListener('close',()=>{if(running)BackgroundMedia.cancel();dialog.remove();},{once:true});

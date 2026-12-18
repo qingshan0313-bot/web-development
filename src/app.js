@@ -1,3 +1,6 @@
+import { endcardScenes, addFrameMaterial, sharedFrameMaterials } from "./endcard-scenes.js";
+import { setupEndcard } from "./endcard-ui.js";
+import { setupPlayable } from "./playable.js";
 import { accountPresetControlIds, normalizeAccountPreset } from "./account-preset-model.js";
 import { setupAccountPresetUI } from "./account-preset-ui.js";
 import { copyUndoState, createUndoHistory } from "./undo-history.js";
@@ -155,6 +158,24 @@ const tools = [
     format: "MP4 / MOV / WebM / PNG",
   },
   {
+    id: "endcard",
+    name: "尾版制作",
+    category: "video",
+    description: "把故事留在最后几秒",
+    meta: "单片 / 批量 A/B · MP4",
+    subtitle: "取帧选角，编辑两轮对话，将尾版接到正片或单独导出。",
+    format: "1080 × 1920 · MP4",
+  },
+  {
+    id: "playable",
+    name: "H5 试玩",
+    category: "video",
+    description: "让观众点击剧情，或与角色聊天",
+    meta: "互动素材 · HTML",
+    subtitle: "选择模板，导入竖屏视频，预览后导出单文件广告。",
+    format: "9:16 · HTML",
+  },
+  {
     id: "polaroid",
     name: "相纸图",
     category: "image",
@@ -195,12 +216,66 @@ function artwork(id) {
     chat: '<div class="chat-art"><div class="chat-bubble">今天，也要去看风景吗？</div><div class="chat-bubble reply">当然，出发吧。</div><div class="chat-bubble"><span class="typing-dots"><i></i><i></i><i></i></span></div></div>',
     timer:
       '<div class="timer-art"><span class="timer-digit">0</span><span class="timer-digit">0</span><span class="timer-colon">:</span><span class="timer-digit">1</span><span class="timer-digit">0</span></div>',
+    "chat-simulator": `<svg class="tool-vignette" viewBox="0 0 240 120" fill="none">
+      <g transform="rotate(-8 86 60)">
+        <rect x="56" y="10" width="61" height="100" rx="13" fill="#24262c"/>
+        <rect x="59" y="13" width="55" height="94" rx="10" fill="white"/>
+        <path d="M81 18h11" stroke="#24262c" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="86" cy="39" r="12" fill="#dae8ff"/>
+        <path d="M78 46q8-11 16 0a11 11 0 0 1-16 0" fill="#669cff"/>
+        <circle cx="86" cy="36" r="4.5" fill="#669cff"/>
+        <path d="M70 60h32M70 68h20M70 92h32" stroke="#e0e3e9" stroke-width="4" stroke-linecap="round"/>
+      </g>
+      <g class="floating-detail">
+        <path fill="white" d="M105 28h53a12 12 0 0 1 0 24h-48l-13 5 1-7a12 12 0 0 1 7-22"/>
+        <path d="M107 40h29m6 0h12" stroke="#a3abbb" stroke-width="4" stroke-linecap="round"/>
+        <path fill="#1265ff" d="M128 60h50a12 12 0 0 1 8 21l1 8-14-5h-45a12 12 0 0 1 0-24"/>
+        <path d="M130 72h23" stroke="white" stroke-width="4" stroke-linecap="round"/>
+        <path d="m163 72 3 3 6-6m-1 6 6-6" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="91" y="84" width="33" height="17" rx="8.5" fill="white"/>
+        <path d="M101 92.5h.1m6 0h.1m6 0h.1" stroke="#929bac" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </svg>`,
+    endcard: `<svg class="tool-vignette" viewBox="0 0 240 120" fill="none">
+      <g transform="rotate(-6 100 55)">
+        <rect x="36" y="24" width="119" height="70" rx="8" fill="#292c33"/>
+        <path d="M44 29h102M44 89h102" stroke="#fff" stroke-width="3" stroke-dasharray="5 6"/>
+        <path fill="#d9e6fc" d="M41 34h109v50H41z"/>
+        <circle cx="66" cy="47" r="7" fill="white"/>
+        <path fill="#a2bdeb" d="m41 74 26-16 22 14 33-29 28 18v23H41z"/>
+        <path fill="#648dd6" d="m41 80 11-7 20 6 26-18 52 21v2H41z"/>
+      </g>
+      <g class="floating-detail" transform="rotate(6 158 62)">
+        <rect x="128" y="16" width="60" height="91" rx="10" fill="white"/>
+        <rect x="142" y="29" width="32" height="32" rx="9" fill="#1265ff"/>
+        <path fill="white" d="M158 56q-17-12-8-17 4-2 8 3 4-5 8-3 9 5-8 17"/>
+        <path d="M142 70h32" stroke="#434955" stroke-width="4" stroke-linecap="round"/>
+        <path d="M148 77h20" stroke="#c4c9d2" stroke-width="3" stroke-linecap="round"/>
+        <path d="M158 84v10m-4-4 4 4 4-4m-11 5v2h14v-2" stroke="#1265ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </svg>`,
+    playable: `<svg class="tool-vignette" viewBox="0 0 240 120" fill="none">
+      <path d="M92 60h12q8 0 8-8v-9q0-8 8-8h15" stroke="#aeb6c5" stroke-width="2"/>
+      <path d="M92 60h12q8 0 8 8v10q0 8 8 8h15" stroke="#1265ff" stroke-width="2"/>
+      <circle cx="111" cy="60" r="4" fill="#1265ff" stroke="white" stroke-width="1.5"/>
+      <rect x="37" y="22" width="57" height="76" rx="9" fill="white"/>
+      <path d="M46 30h.1m5 0h.1m5 0h.1" stroke="#9ea7b7" stroke-width="3" stroke-linecap="round"/>
+      <rect x="42" y="37" width="47" height="55" rx="5" fill="#262b36"/>
+      <path d="M60 54v21l16-10.5z" fill="white" stroke="white" stroke-width="3" stroke-linejoin="round"/>
+      <rect x="130" y="19" width="62" height="32" rx="9" fill="white"/>
+      <rect x="130" y="70" width="62" height="32" rx="9" fill="#1265ff"/>
+      <g stroke-linecap="round" stroke-linejoin="round">
+        <path d="m141 40 5-10 5 10m-8-3h6m11-2h20" stroke="#929bac" stroke-width="2.5"/>
+        <path d="M142 81v10h6a2.5 2.5 0 0 0 0-5h-6 5a2.5 2.5 0 0 0 0-5zm18 5h20" stroke="white" stroke-width="2.5"/>
+        <path class="floating-detail" d="m178 82 24 10-10 3 6 10-6 3-6-10-5 8z" fill="#20242d" stroke="white" stroke-width="2.5"/>
+      </g>
+    </svg>`,
     choices: `<div class="choice-art"><div class="choice-line"><b>A</b><i></i></div><div class="choice-line selected"><b>B</b><i></i>${icon("check")}</div><div class="choice-line"><b>C</b><i></i></div></div>`,
     polaroid:
       '<div class="polaroid-art"><div class="polaroid-photo"></div></div><div class="polaroid-art second"><div class="polaroid-photo"></div></div>',
     bubbles: '<div class="bubble-sample">灵感，正在发生。</div>',
     palette: `<div class="palette-art">${'<span class="palette-swatch"></span>'.repeat(5)}</div>`,
-  }[id];
+  }[id] ?? "";
 }
 
 let favorites;
@@ -702,7 +777,7 @@ function mountTool(id, settings, preview, sidebar = "") {
     id === "smart" ? "可选 AI 分析" : "浏览器处理";
   const tool = tools.find((t) => t.id === id);
   $("#workspace").innerHTML =
-    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${id === "choices" ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
+    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${["choices","playable","endcard"].includes(id) ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
   $("#breadcrumb-current").textContent = tool.name;
   $$(".upload-box").forEach((box) => {
     const fileInput = $("input", box);
@@ -2105,6 +2180,11 @@ function setupPalette() {
   });
 }
 
+document.addEventListener("frame:save-shared-material", event => {
+ try{addFrameMaterial(event.detail?.file);event.preventDefault();toast("已加入本页共用素材");}
+ catch(error){errorToast(error);}
+});
+window.frameSharedMaterials=()=>sharedFrameMaterials().map(({id,file})=>({id,file}));
 function setupChatSimulator() {
   const workspace = $("#workspace");
   workspace.classList.remove("chat-workspace", "choice-workspace", "smart-workspace", "mix-workspace");
@@ -2148,6 +2228,15 @@ function setupChatSimulator() {
     }, 12000);
   }
   window.addEventListener("message", (event) => {
+    if (event.origin===location.origin && event.source===frame?.contentWindow && event.data?.type==="frame:add-endcard-shot"){
+      const shot=event.data.shot;
+      if(shot?.project && ["chat","home"].includes(shot.project.module) && Number.isFinite(shot.start) && Number.isFinite(shot.end) && shot.end>shot.start){
+        const list=endcardScenes();
+        if(list.length>=20)return toast("尾版最多 20 段，请先删除不用的片段。");
+        list.push({...shot,id:crypto.randomUUID()});toast("已加入尾版制作。");
+      }
+      return;
+    }
     if (event.origin !== location.origin || event.source !== frame?.contentWindow ||
         event.data?.type !== "frame:chat-editor-ready" || loading.hidden) return;
     clearClocks();
@@ -2201,13 +2290,15 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
     chat: setupChatAnimation,
     "chat-simulator": setupChatSimulator,
     timer: setupTimer,
+    endcard: () => setupEndcard(editorApi()),
+    playable: () => setupPlayable({ mountTool, field, input, select, upload, exportButton, registerUndo, settingsControls, recordEdit, cleanups }),
     choices: () => setupChoiceEditor(editorApi()),
   })[id]();
   const state = undoState || toolStates.get(id);
   toolStates.delete(id);
   if (state && undoEditor) undoEditor.restore(state);
   const presetEditor = undoEditor;
-  if (presetEditor) setupAccountPresetUI({
+  if (presetEditor && id !== "playable") setupAccountPresetUI({
     button: $("[data-account-preset-open]", $("#workspace")),
     tool: id,
     title: tool.name,
@@ -2463,6 +2554,32 @@ window.addEventListener("hashchange", followToolLink);
     continueAsGuest();
   });
 
+  const chatGPTBtn = $("#auth-chatgpt-btn");
+  let siteAuth = location.hostname.endsWith(".chatgpt.site");
+  function siteAuthPath(action) {
+    const returnTo = currentTool ? "/#" + currentTool : "/";
+    return "/" + action + "-with-chatgpt?return_to=" + encodeURIComponent(returnTo);
+  }
+  function configureProvider() {
+    chatGPTBtn.hidden = !siteAuth;
+    googleBtnBox.hidden = siteAuth;
+    if (siteAuth) chatGPTBtn.href = siteAuthPath("signin");
+  }
+  configureProvider();
+  chatGPTBtn.addEventListener("click", () => {
+    chatGPTBtn.href = siteAuthPath("signin");
+  });
+  function installSiteLogout() {
+    const link = document.createElement("a");
+    link.id = logoutBtn.id;
+    link.className = logoutBtn.className;
+    link.textContent = logoutBtn.textContent;
+    link.target = "_top";
+    link.href = siteAuthPath("signout");
+    link.addEventListener("click", () => { link.href = siteAuthPath("signout"); });
+    logoutBtn.replaceWith(link);
+  }
+
   if (logoutBtn) {
     logoutBtn.addEventListener("click", async () => {
       try {
@@ -2473,9 +2590,16 @@ window.addEventListener("hashchange", followToolLink);
   }
 
   try {
-    const res = await fetch("/api/auth/config");
+    const res = await fetch("/api/auth/config", { cache: "no-store" });
     if (!res.ok) throw new Error("无法连接认证服务");
     const data = await res.json();
+    siteAuth = data.provider === "chatgpt";
+    configureProvider();
+    if (siteAuth) {
+      if (logoutBtn) installSiteLogout();
+      updateProfileUI(data.user);
+      return;
+    }
     if (data.user) {
       updateProfileUI(data.user);
       return;

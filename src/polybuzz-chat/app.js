@@ -31,7 +31,7 @@ function imageFor(src){
   im.src=src;cache.set(src,im);
  }
  const im=cache.get(src);
- return im.complete&&im.naturalWidth?im:null;
+ return (im.complete&&im.naturalWidth)||im.tagName==='CANVAS' ? im : null;
 }
 function typingSeconds(message){
  if(['image','video'].includes(message.type)||message.mode!=='type'||!message.text.length)return 0;
@@ -84,22 +84,30 @@ function stop(){
  InteractionDesign.silence();playing=false;last=0;
  if(playFrame){cancelAnimationFrame(playFrame);playFrame=0;}
  CallStudio.stopMedia();StoryPlayback.resetPlayback();BackgroundMedia.pause();StoryMedia.pause();ProjectMedia.pause();
- setText(playControl,'播放');playControl.setAttribute('aria-label','播放');playControl.title='播放（空格）';
+ syncPlayButton();
 }
 const seekControl=$('#seek'), playControl=$('#play'), clock=$('#time');
 function setText(element,text){if(element.textContent!==text)element.textContent=text;}
+const elapsed=clock.firstElementChild, durationText=clock.lastElementChild;
+function syncPlayButton(){
+ if(playControl.classList.contains('is-playing')===playing)return;
+ const label=playing?'暂停':'播放';
+ playControl.classList.toggle('is-playing',playing);
+ playControl.setAttribute('aria-label',label);
+ playControl.title=label+'（空格）';
+}
 function sync(){
  const duration=total();
  if(state.module!=='chat')time=Math.min(time,duration);
  if(Number(seekControl.max)!==duration)seekControl.max=duration;
  seekControl.value=time;
- setText(clock,ftime(time)+' / '+ftime(duration));
- const label=playing?'暂停':'播放';
- if(playControl.textContent!==label){
-  setText(playControl,label);
-  playControl.setAttribute('aria-label',label);
-  playControl.title=label+'（空格）';
- }
+ const current=ftime(time), end=ftime(duration);
+ setText(elapsed,current);
+ setText(durationText,end);
+ seekControl.style.setProperty('--progress',duration>0?Math.min(100,100*time/duration)+'%':'0%');
+ const description=current+' / '+end;
+ if(seekControl.getAttribute('aria-valuetext')!==description)seekControl.setAttribute('aria-valuetext',description);
+ syncPlayButton();
  StoryEditor.playhead();CallStudio.playhead();draw();
 }
 function queueDraftSave(){
@@ -403,12 +411,12 @@ async function editImageComposition(key){
    update();
  }catch(e){toast(e.message||'无法读取图片')}
 }
-function pic(c,src,x,y,w,h,r=18,crop){c.save();c.beginPath();c.roundRect(x,y,w,h,r);c.clip();const im=imageFor(src);if(im){const p=imagePlacement(im.naturalWidth,im.naturalHeight,w,h,crop);c.drawImage(im,x+p.x,y+p.y,p.width,p.height)}else{c.fillStyle='#34303e';c.fillRect(x,y,w,h);text(c,'P',x+w*.32,y+h*.65,w*.45,'#b5a3f3','600')}c.restore()}
+function pic(c,src,x,y,w,h,r=18,crop){c.save();c.beginPath();c.roundRect(x,y,w,h,r);c.clip();const im=imageFor(src);if(im){const p=imagePlacement(im.naturalWidth||im.width,im.naturalHeight||im.height,w,h,crop);c.drawImage(im,x+p.x,y+p.y,p.width,p.height)}else{c.fillStyle='#34303e';c.fillRect(x,y,w,h);text(c,'P',x+w*.32,y+h*.65,w*.45,'#b5a3f3','600')}c.restore()}
 function status(c){const value=/^\d{1,2}:\d{2}$/.test(state.statusTime||'')?state.statusTime:'9:41';text(c,value,49,58,34,'#f5f5f7','500');c.save();c.strokeStyle='#f5f5f7';c.lineWidth=3;c.lineCap='round';for(let i=0;i<4;i++)rr(c,885+i*10,57-(i+1)*6,6,(i+1)*6,1.5,'#f5f5f7');[11,19,27].forEach(r=>{c.beginPath();c.arc(963,60,r,-2.35,-.79);c.stroke()});rr(c,960,55,6,5,3,'#fff');c.beginPath();c.roundRect(1000,34,45,24,6);c.stroke();rr(c,1049,41,3,10,1,'#ddd');rr(c,1004,38,36,16,3,'#eee');c.restore()}
 
 function homebar(c){rr(c,390,1889,300,10,5,'#eee')}
 function keyboard(c,draft,chromeStyle=state.chatChromeStyle){rr(c,0,1235,1080,685,0,'#242426');if(chromeStyle==='ch')CHStyle.chatInput(c,1251,draft,100);else if(chromeStyle==='translucent')translucentChatInput(c,1251,draft,100);else if(chromeStyle==='co')COStyle.chatInput(c,1251,draft,100);else if(chromeStyle==='ct')ctChatInput(c,1251,draft,100);else{rr(c,36,1251,1008,100,28,'#454348');text(c,draft.length>42?'…'+draft.slice(-42):draft,64,1315,32,'#fff');text(c,'↑',987,1319,45,'#b6a5ff','600');}text(c,'"'+draft.split(' ').at(-1).slice(-15)+'"',150,1408,28);text(c,'I',523,1408,28);text(c,'the',830,1408,28);[['qwertyuiop',36,1460,94],['asdfghjkl',87,1567,94],['zxcvbnm',185,1674,94]].forEach(([keys,x,y,w])=>{[...keys].forEach((k,i)=>{rr(c,x+i*101,y,w,87,12,'#68686b');text(c,k,x+i*101+30,y+58,43)})});rr(c,22,1674,125,87,12,'#424246');text(c,'⇧',65,1735,48);rr(c,933,1674,125,87,12,'#424246');text(c,'⌫',966,1735,42);rr(c,22,1782,150,80,12,'#424246');text(c,'123',65,1834,32);rr(c,185,1782,150,80,12,'#424246');text(c,'☺',235,1837,36);rr(c,348,1782,435,80,12,'#68686b');text(c,'space',520,1835,31);rr(c,796,1782,262,80,12,'#424246');text(c,'return',880,1835,31);homebar(c)}
-function opts(){return {...compositionOpts(),scope:$('#exportScope').value,transparent:$('#transparent').checked,nav:$('#showNav').checked,bubbles:$('#showBubbles').checked,avatars:$('#showAvatars').checked,input:$('#showInput').checked,intro:$('#showIntro').checked}}
+function opts(){return {hideCallTimer:$('#hideCallTimer').checked,...compositionOpts(),scope:$('#exportScope').value,transparent:$('#transparent').checked,nav:$('#showNav').checked,bubbles:$('#showBubbles').checked,avatars:$('#showAvatars').checked,input:$('#showInput').checked,intro:$('#showIntro').checked}}
 const fullOpts={scope:'full',transparent:false,nav:true,bubbles:true,avatars:true,input:true,intro:true};
 function compositionOpts(){return {...fullOpts,...state.layers?.[state.module]}}
 function chatContent(plan, segment) {
@@ -434,7 +442,7 @@ function chatContent(plan, segment) {
 }
 
 function render(c,t,o,hit,realtime=false){
- if(state.module==='call')return CallStudio.render(c,t);
+ if(state.module==='call')return CallStudio.render(c,t,o.hideCallTimer);
  if(state.module==='chat'&&endHold())t=Math.min(t,Math.max(0,contentDuration()-.001));
  const chat=state.module==='chat';
  const point=chat&&(StoryPlayback.active()||t>total())
@@ -691,7 +699,8 @@ c.save();c.beginPath();c.rect(0,top,1080,available);c.clip();
 for(const {m,rows,h,bodyHeight,badge,dimensions,speaker,name,actions,showAvatar,alpha:alphaIn,y} of items){
 if(alphaIn<=0||y+h+(actions?COStyle.actionSpace:0)+20<=top||y-70>=bottom)continue
 const isUser=m.role==='user';
-const avatarEnabled=!ct&&state[isUser?'userAvatarVisible':'characterAvatarVisible']!==false;
+const avatarEnabled=!ct&&state[isUser?'userAvatarVisible':'characterAvatarVisible']!==false
+ &&o.messageAvatars?.[isUser?'user':'char']!==false;
 const w=dimensions?.width??(m.type==='text'?Math.min(ct?872:ch?804:co?750:rounded?792:760,Math.max(ch?(badge?235:125):co?(badge?180:104):rounded?(badge?226:164):140,...rows.map(row=>row.width+(ct?72:ch?62:co?68:rounded?76:64)))):m.type==='image'?650:440);
 const x=ct?(isUser?1032-w:48):isUser?(avatarEnabled?(co?926:940):1048)-w:avatarEnabled?(co?169:154):32;
 c.save();c.globalAlpha=alphaIn;
@@ -913,8 +922,9 @@ $('#seek').oninput=e=>{if(exporting)return;if(typeof PreviewBrowse!=='undefined'
 $$('[data-preset]').forEach(b=>b.onclick=()=>{const p=b.dataset.preset,clean=p==='transparent';$('#exportScope').value=clean&&state.module==='chat'?'chat':'full';$('#transparent').checked=clean;['showNav','showInput','showIntro'].forEach(id=>$('#'+id).checked=!clean);$('#showBubbles').checked=$('#showAvatars').checked=true;$('#format').value=clean?'mov':p==='record'?'video':'png';resetExportResult();$$('[data-preset]').forEach(x=>x.classList.toggle('active',x===b));Workspace.setCurrentPreset(false);exportView=true;exportSettings();saveExportSettings()});
 function exportInterval(){
  const duration=total();
+ const callMov=state.module==='call'&&$('#format').value==='mov';
  return $('#range').value==='custom'
-  ? {start:$('#rangeStart').valueAsNumber,end:Math.min(duration,$('#rangeEnd').valueAsNumber)}
+  ? {start:$('#rangeStart').valueAsNumber,end:callMov?$('#rangeEnd').valueAsNumber:Math.min(duration,$('#rangeEnd').valueAsNumber)}
   : {start:0,end:duration};
 }
 function resetExportResult(){
@@ -928,8 +938,13 @@ function exportSettings(changed){
   if(changed==='format')$('#transparent').checked=false;
   else $('#format').value='mov';
  }
- if(state.module==='call'){ $('#exportScope').value='full'; $('#transparent').checked=false; if(!['video','png'].includes($('#format').value))$('#format').value='video'; }if($('#exportScope').value==='chat'){$('#showNav').checked=false;$('#showInput').checked=false;$('#showIntro').checked=false}$('#customRange').hidden=$('#range').value!=='custom';const f=$('#format').value;if(f==='mov')$('#transparent').checked=true;$('#exportBtn').textContent=state.module==='call'&&f==='video'?'↓ 录制并导出 MP4':{png:'↓ 导出当前帧 PNG',sequence:'↓ 导出全部 PNG 序列',video:'↓ 导出视频',mov:'↓ 导出透明 MOV'}[f];$('#exportNote').textContent=f==='mov'?'ProRes 4444 · 带 Alpha 通道 · 无音频。仅导出勾选的界面元素；用于剪辑软件叠加。首次需下载约 32 MB 本机编码组件；MOV 可能无法在浏览器内预览。':f==='video'&&state.module==='call'?'导出 9:16 MP4，包含已选的对白或视频原声，以及启用的来电和结束音。':f==='video'?'视频实时录制，包含背景视频原声（如有）。优先导出 MP4；浏览器不支持时明确使用 WebM。需要透明背景请选择 MOV · Alpha。':f==='sequence'?'按所选时间范围逐帧生成透明 PNG，打包为 ZIP。可导入剪辑软件作为图像序列。':'当前时间点导出 PNG。透明背景保留 Alpha 通道，可直接叠加到视频上。';Workspace.updateExportControls();StoryEditor.render();draw()}
-const exportIds=['exportScope','format','resolution','fps','range','rangeStart','rangeEnd','transparent','showNav','showBubbles','showAvatars','showInput','showIntro','crop'];function restoreExportSettings(options){
+ if(state.module==='call'){ $('#exportScope').value='full'; $('#transparent').checked=false; if(!['video','png','mov'].includes($('#format').value))$('#format').value='video'; }if($('#exportScope').value==='chat'){$('#showNav').checked=false;$('#showInput').checked=false;$('#showIntro').checked=false}$('#customRange').hidden=$('#range').value!=='custom';const f=$('#format').value;
+ const callMov=state.module==='call'&&f==='mov';
+ const timerOnly=callMov&&$('#callMovLayer').value==='timer';
+ $('#callMovLayerRow').hidden=!callMov;
+ $('#hideCallTimer').disabled=timerOnly;
+ if(f==='mov')$('#transparent').checked=true;$('#exportBtn').textContent=state.module==='call'&&f==='video'?'↓ 录制并导出 MP4':{png:'↓ 导出当前帧 PNG',sequence:'↓ 导出全部 PNG 序列',video:'↓ 导出视频',mov:'↓ 导出透明 MOV'}[f];$('#exportNote').textContent=callMov?'ProRes 4444 · 透明无声。只导出所选通话片段，不需要视频。自定义范围会裁到该片段。':f==='mov'?'ProRes 4444 · 带 Alpha 通道 · 无音频。仅导出勾选的界面元素；用于剪辑软件叠加。首次需下载约 32 MB 本机编码组件；MOV 可能无法在浏览器内预览。':f==='video'&&state.module==='call'?'导出 9:16 MP4，包含已选的对白或视频原声，以及启用的来电和结束音。':f==='video'?'视频实时录制，包含背景视频原声（如有）。优先导出 MP4；浏览器不支持时明确使用 WebM。需要透明背景请选择 MOV · Alpha。':f==='sequence'?'按所选时间范围逐帧生成透明 PNG，打包为 ZIP。可导入剪辑软件作为图像序列。':'当前时间点导出 PNG。透明背景保留 Alpha 通道，可直接叠加到视频上。';Workspace.updateExportControls();StoryEditor.render();draw()}
+const exportIds=['exportScope','format','resolution','fps','range','rangeStart','rangeEnd','transparent','showNav','showBubbles','showAvatars','showInput','showIntro','crop','hideCallTimer','callMovLayer'];function restoreExportSettings(options){
  for(const id of exportIds){
   if(!Object.hasOwn(options??{},id))continue;
   const field=$('#'+id), value=options[id];
@@ -947,7 +962,7 @@ function saveExportSettings(){
  persist();
 }
 $$('.export input,.export select').forEach(el=>el.onchange=()=>{resetExportResult();exportSettings(el.id);saveExportSettings()});
-function download(blob,name){return window.exportFiles.present(blob,name)}
+function download(blob,name){if(cancelled)return;return window.exportFiles.present(blob,name)}
 $('#saveProject').onclick=async()=>{
  if(exporting)return;
  const dialog=document.createElement('dialog');
@@ -1019,6 +1034,48 @@ function outputCanvas(t,o,crop=false){const c=document.createElement('canvas');c
  source.getContext('2d').drawImage(c,x,y,w,h,0,0,w,h);
 }
 const ratio=Number($('#resolution').value)/1080;if(ratio===1)return source;const scaled=document.createElement('canvas');scaled.width=Math.round(source.width*ratio);scaled.height=Math.round(source.height*ratio);scaled.getContext('2d').drawImage(source,0,0,scaled.width,scaled.height);return scaled}
+// Static overlay: never visit the timeline, media, typed text or interaction layers.
+// Keep the full canvas for pixel-aligned compositing, independent of crop/format.
+function chatUiCanvas(){
+ const canvas=document.createElement('canvas');
+ canvas.width=1080;
+ canvas.height=1920;
+ const context=canvas.getContext('2d');
+ const style=state.chatChromeStyle;
+ chatHeader(context,style,false,false);
+ chatFooter(context,style,false,{transparent:true,shade:false});
+ return canvas;
+}
+$('#exportUiPng').onclick=async()=>{
+ if(!['chat','call'].includes(state.module)||exporting||bubbleDrag)return;
+ Workspace.stopCallOverlayPreview();
+ const ui=state.module==='call'?CallStudio.connectedUi(time,{hideTimer:$('#hideCallTimer').checked&&!$('#hideCallTimer').disabled}):null;
+ stop();
+ resetExportResult();
+ exporting=true;
+ const button=$('#exportUiPng');
+ button.disabled=true;
+ $('#exportBtn').disabled=true;
+ try{
+  let canvas;
+  if(ui){
+   canvas=document.createElement('canvas');
+   canvas.width=1080;
+   canvas.height=1920;
+   ui.paint(canvas.getContext('2d'));
+  }else canvas=chatUiCanvas();
+  const name=safeName()+(ui?'-'+ui.label.replace(' · ','-'):'')+'-UI.png';
+  await window.exportFiles.present(await blobCanvas(canvas),name);
+ }catch(error){
+  $('#exportStatus').textContent=error.message;
+  toast(error.message);
+ }finally{
+  exporting=false;
+  button.disabled=false;
+  $('#exportBtn').disabled=false;
+  sync();
+ }
+};
 const blobCanvas=c=>new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('PNG 编码失败')),'image/png'));
 const crcTable=Array.from({length:256},(_,i)=>{let c=i;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});function crc32(a){let c=0xffffffff;for(const b of a)c=crcTable[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0}
 function zip(files){let chunks=[],central=[],offset=0,cdSize=0;for(const f of files){const name=new TextEncoder().encode(f.name),data=f.data,crc=crc32(data),local=new Uint8Array(30+name.length),v=new DataView(local.buffer);v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint32(14,crc,true);v.setUint32(18,data.length,true);v.setUint32(22,data.length,true);v.setUint16(26,name.length,true);local.set(name,30);chunks.push(local,data);const centralPart=new Uint8Array(46+name.length),d=new DataView(centralPart.buffer);d.setUint32(0,0x02014b50,true);d.setUint16(4,20,true);d.setUint16(6,20,true);d.setUint32(16,crc,true);d.setUint32(20,data.length,true);d.setUint32(24,data.length,true);d.setUint16(28,name.length,true);d.setUint32(42,offset,true);centralPart.set(name,46);central.push(centralPart);cdSize+=centralPart.length;offset+=local.length+data.length}const end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,files.length,true);v.setUint16(10,files.length,true);v.setUint32(12,cdSize,true);v.setUint32(16,offset,true);return new Blob([...chunks,...central,end],{type:'application/zip'})}
@@ -1037,7 +1094,7 @@ async function readyAssets(){
  }));
 }
 let cancelVideoExport = null;
-async function video(start,end,o,fps){
+async function video(start,end,o,fps, internal){
  if(o.transparent)return exportAlphaMOV(start,end,o,fps);
  if(!window.MediaRecorder)throw Error('此浏览器不支持视频导出，请使用 PNG 序列');
  const isCall=state.module==='call';
@@ -1125,6 +1182,7 @@ async function video(start,end,o,fps){
        if(isCall)CallStudio.syncMedia(t,true,true);
        paintFrame(Math.min(t,end-.000001));
        const progress=(t-start)/(end-start);
+       internal?.(progress);
        $('#progress').value=progress;
        $('#exportStatus').textContent=`正在实时生成 ${mime.includes('mp4')?'MP4':'WebM'} · ${Math.round(progress*100)}%`;
        if(t>=end){
@@ -1149,9 +1207,28 @@ async function video(start,end,o,fps){
  let result=isCall?await CallStudio.exportMovie(picture,start,end,mime.includes('avc1')):
    isChat?await StoryPlayback.exportAudio(picture,start,end):picture;
  if(isChat&&o.interaction!==false&&!cancelled)result=await InteractionDesign.mix(result,start,end);
+ if(internal)return result;
  if(!cancelled&&result)await download(result,safeName()+(result.type==='video/mp4'?'.mp4':'.webm'));
 }
-$('#cancelExport').onclick=()=>{cancelled=true;cancelVideoExport?.();if(activeEncoder){BackgroundMedia.cancel();activeEncoder=null}};$('#exportBtn').onclick=async()=>{if(exporting||bubbleDrag)return;if(BackgroundMedia.busy){toast('请等待音频识别完成后导出');return}stop();const format=$('#format').value,o=opts(),fps=Number($('#fps').value),{start,end}=exportInterval();if(format!=='png'&&(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||start<0)){toast('请设置有效的起止时间');return}resetExportResult();exporting=true;cancelled=false;document.querySelectorAll('#screenLanguageControls select,#screenLanguageControls button,header input,header button,nav button,#presetPanel button,#editor input,#editor textarea,#editor select,#editor button,#storyTimeline input,#storyTimeline button,#storyTimeline textarea,#storyTimeline select,#exportPlay,#exportScrub,.export input,.export select,.presets button').forEach(el=>el.disabled=true);$('#exportBtn').disabled=true;$('#cancelExport').hidden=false;$('#progress').hidden=false;$('#progress').value=0;$('#exportStatus').textContent='正在准备素材…';try{if(state.module==='call')CallStudio.ready(format==='png'?time:start,format==='png'?time:end,true);else if(!o.transparent)StoryPlayback.checkAssets(format==='png'?time:start,format==='png'?time:end);await readyAssets();if(format==='png'){if(state.module==='call')await CallStudio.seek(time);else if(!o.transparent)await StoryPlayback.seek(time);await download(await blobCanvas(outputCanvas(time,o,$('#crop').checked)),safeName()+'-'+time.toFixed(2)+'s.png')}else if(format==='mov'){await exportAlphaMOV(start,end,o,fps)}else if(format==='video'){await video(start,end,o,fps)}else{const count=Math.ceil((end-start)*fps);if(count>1800)throw Error('单次序列请控制在 1800 帧以内，使用时间范围分段导出');let files=[],bytes=0;for(let i=0;i<count&&!cancelled;i++){if(!o.transparent)await StoryPlayback.seek(start+i/fps);const blob=await blobCanvas(outputCanvas(start+i/fps,o,false));bytes+=blob.size;if(bytes>400*1024*1024)throw Error('序列超过 400 MB，请缩短片段或降低分辨率');files.push({name:`frame_${String(i).padStart(5,'0')}.png`,data:new Uint8Array(await blob.arrayBuffer())});$('#progress').value=(i+1)/count;$('#exportStatus').textContent=`正在生成 ${i+1} / ${count} 帧`;if(i%3===0)await new Promise(r=>setTimeout(r,0))}if(!cancelled){files.push({name:'sequence.json',data:new TextEncoder().encode(JSON.stringify({fps,start,end,frames:count,transparent:o.transparent},null,2))});await download(zip(files),safeName()+'-png-sequence.zip')}}$('#progress').value=1;$('#exportStatus').textContent=cancelled?'已取消导出':'文件已生成，可预览或保存。';}catch(err){$('#exportStatus').textContent=cancelled?'已取消导出':err.message;if(!cancelled)toast(err.message)}finally{exporting=false;document.querySelectorAll('#screenLanguageControls select,#screenLanguageControls button,header input,header button,nav button,#presetPanel button,#editor input,#editor textarea,#editor select,#editor button,#storyTimeline input,#storyTimeline button,#storyTimeline textarea,#storyTimeline select,#exportPlay,#exportScrub,.export input,.export select,.presets button').forEach(el=>el.disabled=false);$('#exportBtn').disabled=false;$('#cancelExport').hidden=true;Workspace.updateExportControls();sync()}};
+function callOverlayPlan(range){
+ const timerOnly=$('#callMovLayer').value==='timer';
+ const ui=CallStudio.connectedUi(time,{hideTimer:!timerOnly&&$('#hideCallTimer').checked});
+ return ui.overlay(range,{timerOnly});
+}
+function callOverlayMOV(range,fps){
+ const timerOnly=$('#callMovLayer').value==='timer';
+ const overlay=callOverlayPlan(range);
+ const canvas=document.createElement('canvas'), ratio=Number($('#resolution').value)/1080;
+ canvas.width=Math.round(1080*ratio);
+ canvas.height=Math.round(1920*ratio);
+ const c=canvas.getContext('2d');
+ c.scale(ratio,ratio);
+ return exportAlphaMOV(overlay.start,overlay.end,{},fps,{
+  paint:t=>{overlay.paint(c,t);return canvas},
+  filename:safeName()+(timerOnly?'-通话计时器':'-通话UI')+'-alpha.mov',
+ });
+}
+$('#cancelExport').onclick=()=>{cancelled=true;cancelVideoExport?.();if(activeEncoder){BackgroundMedia.cancel();activeEncoder=null}};$('#exportBtn').onclick=async()=>{if(exporting||bubbleDrag)return;if(BackgroundMedia.busy){toast('请等待音频识别完成后导出');return}Workspace.stopCallOverlayPreview();stop();const format=$('#format').value,o=opts(),fps=Number($('#fps').value),{start,end}=exportInterval(),callMov=state.module==='call'&&format==='mov';if(format!=='png'&&(!callMov||$('#range').value==='custom')&&(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||start<0)){toast('请设置有效的起止时间');return}resetExportResult();exporting=true;cancelled=false;document.querySelectorAll('#screenLanguageControls select,#screenLanguageControls button,header input,header button,nav button,#presetPanel button,#editor input,#editor textarea,#editor select,#editor button,#storyTimeline input,#storyTimeline button,#storyTimeline textarea,#storyTimeline select,#exportPlay,#exportScrub,.export input,.export select,.presets button').forEach(el=>el.disabled=true);$('#exportBtn').disabled=true;$('#cancelExport').hidden=false;$('#progress').hidden=false;$('#progress').value=0;$('#exportStatus').textContent='正在准备素材…';try{if(callMov){await callOverlayMOV($('#range').value==='custom'?{start,end}:null,fps);if(!cancelled)$('#progress').value=1;return;}if(state.module==='call')CallStudio.ready(format==='png'?time:start,format==='png'?time:end,true);else if(!o.transparent)StoryPlayback.checkAssets(format==='png'?time:start,format==='png'?time:end);await readyAssets();if(format==='png'){if(state.module==='call')await CallStudio.seek(time);else if(!o.transparent)await StoryPlayback.seek(time);await download(await blobCanvas(outputCanvas(time,o,$('#crop').checked)),safeName()+'-'+time.toFixed(2)+'s.png')}else if(format==='mov'){await exportAlphaMOV(start,end,o,fps)}else if(format==='video'){await video(start,end,o,fps)}else{const count=Math.ceil((end-start)*fps);if(count>1800)throw Error('单次序列请控制在 1800 帧以内，使用时间范围分段导出');let files=[],bytes=0;for(let i=0;i<count&&!cancelled;i++){if(!o.transparent)await StoryPlayback.seek(start+i/fps);const blob=await blobCanvas(outputCanvas(start+i/fps,o,false));bytes+=blob.size;if(bytes>400*1024*1024)throw Error('序列超过 400 MB，请缩短片段或降低分辨率');files.push({name:`frame_${String(i).padStart(5,'0')}.png`,data:new Uint8Array(await blob.arrayBuffer())});$('#progress').value=(i+1)/count;$('#exportStatus').textContent=`正在生成 ${i+1} / ${count} 帧`;if(i%3===0)await new Promise(r=>setTimeout(r,0))}if(!cancelled){files.push({name:'sequence.json',data:new TextEncoder().encode(JSON.stringify({fps,start,end,frames:count,transparent:o.transparent},null,2))});await download(zip(files),safeName()+'-png-sequence.zip')}}$('#progress').value=1;if(cancelled)$('#exportStatus').textContent='已取消导出';}catch(err){$('#exportStatus').textContent=cancelled?'已取消导出':err.message;if(!cancelled)toast(err.message)}finally{exporting=false;document.querySelectorAll('#screenLanguageControls select,#screenLanguageControls button,header input,header button,nav button,#presetPanel button,#editor input,#editor textarea,#editor select,#editor button,#storyTimeline input,#storyTimeline button,#storyTimeline textarea,#storyTimeline select,#exportPlay,#exportScrub,.export input,.export select,.presets button').forEach(el=>el.disabled=false);$('#exportBtn').disabled=false;$('#cancelExport').hidden=true;Workspace.updateExportControls();sync()}};
 if(state.videoSettings){const v=state.videoSettings;state.videoSettings={start:Math.max(0,Number(v.start)||0),end:Math.max(.1,Number(v.end)||60),short:v.short==='loop'?'loop':'freeze',sound:v.sound!==false}}
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -1177,7 +1254,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 
 if(presetPreviewPage){
- window.loadPresetPreview=async saved=>{
+ window.loadPresetPreview=async (saved, interval)=>{
   const files=new Map((saved.files||[]).map(({key,file})=>[key,file]));
   state=HomeLocale.refresh(validate(structuredClone(saved.project)));
   ProjectMedia.normalize();
@@ -1191,9 +1268,51 @@ if(presetPreviewPage){
    CallStudio.ready(0,total());
    await CallStudio.seek(0);
   }else if(state.module==='chat'){
-   StoryPlayback.checkAssets(0,total());
-   await StoryPlayback.seek(0);
+   const {start=0,end=total()}=interval||{};StoryPlayback.checkAssets(start,end);
+   await StoryPlayback.seek(start);
   }
   sync();
+ };
+}
+
+if(window.parent!==window&&new URLSearchParams(location.search).has('frame')){
+ const supported=()=>['chat','home'].includes(state.module);
+ const top=$('#topEndcardShot'), add=$('#addEndcardShot'), assets=$('#addEndcardMaterial');
+ top.hidden=false;assets.hidden=false;
+ // Use the existing range controls so preview and capture cannot silently differ.
+ top.addEventListener('click',()=>{if(!supported())return toast('第一版仅支持聊天模拟和主页双列流');$('#topExport').click();add.focus()});
+ add.addEventListener('click',async()=>{
+  if(!supported()||exporting)return;
+  add.disabled=true;
+  try{
+   const {start,end}=exportInterval();
+   if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end-start<.1)throw Error('请选择至少 0.1 秒的有效时间范围');
+   const options=compositionOpts(),shot=await window.PresetLibrary.snapshotForEndcard();
+   window.parent.postMessage({type:'frame:add-endcard-shot',shot:{...shot,options:{...options,scope:'full',transparent:false},start,end}},location.origin);
+   toast('已发送场景快照至尾版工作台');
+  }catch(error){toast(error.message)}finally{add.disabled=false}
+ });
+ $('#topExport').addEventListener('click',()=>{add.hidden=!supported()});
+ assets.addEventListener('click',()=>{
+  const list=window.parent.frameSharedMaterials?.()||[];
+  if(!list.length)return toast('还没有共用素材，请在尾版制作或 Ad Spark 添加。');
+  const d=document.createElement('dialog');const h=document.createElement('h2');h.textContent='本页共用素材';d.append(h);
+  for(const {file} of list){
+   const b=document.createElement('button');b.type='button';b.textContent='导入 '+file.name;d.append(b);
+   b.onclick=async()=>{b.disabled=true;try{const owner=state;const result=await ProjectMedia.importFile(file,owner,{relink:false});if(result){queueDraftSave();Workspace.refreshAssets();toast('素材已加入当前模拟项目');d.close();}}catch(e){toast(e.message)}finally{b.disabled=false}};
+  }
+  const close=document.createElement('button');close.textContent='关闭';close.onclick=()=>d.close();d.append(close);d.onclose=()=>d.remove();document.body.append(d);d.showModal();
+ });
+}
+if(presetPreviewPage){
+ window.frameShotRender={
+  async paint(t,o){if(state.module==='chat')await StoryPlayback.seek(t);exporting=true;try{return outputCanvas(t,o)}finally{exporting=false}},
+  async movie(start,end,o,width,signal,progress){
+   signal?.throwIfAborted();
+   const abort=()=>{cancelled=true;cancelVideoExport?.()};
+   signal?.addEventListener('abort',abort,{once:true});cancelled=false;exporting=true;
+   try{$('#resolution').value=width===720?'720':'1080';const blob=await video(start,end,o,30,progress||(()=>{}));signal?.throwIfAborted();return blob}
+   finally{exporting=false;signal?.removeEventListener('abort',abort)}
+  }
  };
 }
