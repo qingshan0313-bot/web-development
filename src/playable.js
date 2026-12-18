@@ -9,8 +9,9 @@ import {
 const markup = `
 <style>
 *{box-sizing:border-box}body{margin:0;background:#11111c;color:white;font:16px system-ui}video{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}#sound{position:absolute;right:14px;top:16px;background:#161628aa;font-size:14px;padding:10px}button,input{font:inherit;border:0;border-radius:22px;padding:12px 18px}button{background:#7455ed;color:white;font-weight:bold;cursor:pointer}#panel{position:absolute;bottom:max(10%,env(safe-area-inset-bottom));left:6%;width:88%;display:grid;gap:10px;overflow-wrap:anywhere}#messages{display:grid;gap:8px;max-height:52vh;overflow:auto}#go{width:100%;box-shadow:0 5px 15px #120e3533}form{display:flex;gap:6px}input{min-width:0;flex:1}p{margin:0;padding:11px 15px;background:#171729df;border-radius:16px;width:fit-content;max-width:90%}.me{margin-left:auto;background:#6045cb}#empty{position:absolute;top:39%;width:100%;text-align:center;color:#c5c3e0;line-height:2}b{font-size:40px;color:#ac9dff}[hidden]{display:none!important}
+#ad-brand-overlay{position:absolute;top:max(14px,env(safe-area-inset-top));left:5%;right:72px;display:flex;align-items:center;gap:8px;pointer-events:none;font-weight:750;text-shadow:0 1px 8px #000}#ad-brand-overlay img{width:34px;height:34px;object-fit:contain;border-radius:8px}#ad-brand-overlay span{overflow-wrap:anywhere;line-height:1.15}
 </style>
-<video playsinline muted></video><button id="sound" hidden>🔇</button><div id="empty"><b>▷</b><br>选择主视频开始预览</div>
+<video playsinline muted></video><button id="sound" hidden>🔇</button><div id="empty"><b>▷</b><br>选择主视频开始预览</div><header id="ad-brand-overlay" hidden><img hidden alt=""><span hidden></span></header>
 <div id="panel"><div id="messages"></div><form hidden><input maxlength="80" required autocomplete="off"><button aria-label="发送">➤</button></form><button id="go" hidden></button></div>
 `;
 function play(c, keyboard) {
@@ -21,6 +22,10 @@ function play(c, keyboard) {
     entry = q("input"),
     sound = q("#sound"),
     empty = q("#empty");
+  const brand = q("#ad-brand-overlay");
+  brand.hidden = !(c.brand || c.logo);
+  if (c.brand) { q("#ad-brand-overlay span").textContent = c.brand; q("#ad-brand-overlay span").hidden = false; }
+  if (c.logo) { q("#ad-brand-overlay img").src = c.logo; q("#ad-brand-overlay img").hidden = false; }
   function button(label, fn) {
     go.hidden = false;
     go.textContent = label;
@@ -246,6 +251,14 @@ export function setupPlayable({
   });
   const prefix = (m, k) => m + "-" + k;
 
+
+  function brandPanel(m, name = "") {
+    const brandingId = prefix(m, "brand"), logoId = prefix(m, "logo");
+    return '<details open id="ad-' + m + '-branding"><summary>品牌与 Logo</summary>'
+      + field("品牌名（可留空）", input("ad-" + brandingId, name, "text", 'maxlength="120" placeholder="不显示品牌名"'))
+      + '<div class="ad-picker">' + upload("ad-" + logoId, "Logo", "PNG / WebP / JPG", accept("logo"), false, true)
+      + '<button type="button" hidden id="ad-' + logoId + '-remove" aria-label="移除 Logo">×</button></div></details>';
+  }
   function templateFields(m) {
     return [...template(m).fields,
       ["end", "结尾标题", "故事才刚刚开始"],
@@ -260,11 +273,13 @@ export function setupPlayable({
     ];
   }
   function templatePanel(m) {
-    const cards = templateFields(m).map(([key, label, value]) =>
+    const templateKeys = templateFields(m);
+    const headerAt = templateKeys.findIndex(([key]) => key === "brand");
+    const cards = templateKeys.map(([key, label, value]) =>
       field(label, input("ad-" + prefix(m, key), value, "text",
         key === "ios" || key === "android" ? 'placeholder="https://" maxlength="2048"' : 'maxlength="140"'))
     );
-    const assets = names(m).map(k => {
+    const assets = names(m).filter(k => k !== "logo").map(k => {
       const id = prefix(m, k);
       return '<div class="ad-picker">' + upload("ad-" + id, label(k), k === "art" ? "图片 / MP4 · 可选" : "可选", accept(k), false, true)
         + '<button type="button" hidden id="ad-' + id + '-remove" aria-label="移除' + label(k) + '">×</button></div>'
@@ -272,14 +287,16 @@ export function setupPlayable({
     });
     const storyCount = template(m).fields.length;
     return '<div hidden id="ad-' + m + '"><p class="ad-help">' + template(m).hint + '</p>'
+      + brandPanel(m, "互动故事")
       + '<details><summary>角色素材 · 可选</summary>' + assets.join("") + '</details>'
       + '<details open><summary>剧情与选择</summary>' + cards.slice(0, storyCount).join("") + '</details>'
-      + '<details><summary>结尾与按钮</summary>' + cards.slice(storyCount, -2).join("") + '</details>'
+      + '<details><summary>结尾与按钮</summary>' + cards.slice(storyCount, -2).filter((_, i) => i + storyCount !== headerAt).join("") + '</details>'
       + cards.slice(-2).join("") + '</div>';
   }
   function panel(m) {
     if (template(m)) return templatePanel(m);
-    const text = Object.entries(sceneFields(m)).map(([k, title], i) =>
+    const entries = Object.entries(sceneFields(m));
+    const text = entries.map(([k, title], i) =>
       field(
         title,
         input(
@@ -301,9 +318,9 @@ export function setupPlayable({
     );
     const picker = (k) =>
       `<div class="ad-picker">${upload("ad-" + prefix(m, k), label(k), k === "art" ? "JPG / PNG / WebP / MP4" : k === "logo" ? "PNG / WebP / JPG" : "MP3 / M4A", accept(k), false, true)}<button type="button" hidden id="ad-${prefix(m, k)}-remove" aria-label="移除${label(k)}">×</button></div>` + (k === "art" ? frameTools(prefix(m, k)) : "");
-    return `<div hidden id="ad-${m}"><p class="ad-help">${m === "rin" ? "两次自由输入 · 点按或滑动日文假名键" : "两轮 A/B 选择 · 四条路径汇合"}。</p>${names(m).slice(0, 3).map(picker).join("")}${m === "branch" ? "<details><summary>角色配音 · 6 段</summary>" + names(m).slice(3).map(picker).join("") + "</details>" : ""}
+    return `<div hidden id="ad-${m}"><p class="ad-help">${m === "rin" ? "两次自由输入 · 点按或滑动日文假名键" : "两轮 A/B 选择 · 四条路径汇合"}。</p>${brandPanel(m, "AI Chat") + names(m).slice(0, 3).filter(k => k !== "logo").map(picker).join("")}${m === "branch" ? "<details><summary>角色配音 · 6 段</summary>" + names(m).slice(3).map(picker).join("") + "</details>" : ""}
  <details open><summary>互动文案</summary>${text.slice(0, -8).join("")}</details>
- <details><summary>品牌与结束页</summary>${text.slice(-8, -2).join("")}</details>${text.slice(-2).join("")}</div>`;
+ <details><summary>结束页</summary>${text.slice(-8, -2).filter((_, i) => entries.at(i - 8)[0] !== "brand").join("")}</details>${text.slice(-2).join("")}</div>`;
   }
   mountTool(
     "playable",
@@ -323,7 +340,7 @@ export function setupPlayable({
     ) +
       '<p class="ad-help">9 个内置模板 · 5 个新玩法无需素材就能预览；导出前请填写自己的商店链接。</p>' +
       modes.map(panel).join("") +
-      '<div id="ad-classic">' +
+      '<div id="ad-classic">' + brandPanel("story") + brandPanel("chat") +
       fileBox("a", "主视频") +
       `<div id="ad-story">${fileBox("b", "后续视频")}${controls[0]}</div><div id="ad-chat" hidden>${field(
         "键盘",
@@ -480,7 +497,7 @@ export function setupPlayable({
         return;
       }
       for (const k of Object.keys(sceneFields(m))) {
-        if (k === "footer" || k === "tags" || (k === "ios" && !c.ios)) continue;
+        if (k === "brand" || k === "footer" || k === "tags" || (k === "ios" && !c.ios)) continue;
         if (
           !c[k] ||
           (["ios", "android"].includes(k) &&
@@ -542,12 +559,37 @@ export function setupPlayable({
     for (const key of Object.keys(sceneFields(m))) {
       const id = prefix(m, key);
       $(id).oninput = () => recordEdit(() => {}, id);
+      if (key === "brand") $(id).onchange = preview;
     }
+  }
+
+  for (const m of ["story", "chat"]) {
+    const brand = prefix(m, "brand"), logo = prefix(m, "logo");
+    $(brand).oninput = () => recordEdit(() => {}, brand);
+    $(brand).onchange = preview;
+    $(logo).onchange = () => {
+      const f = $(logo).files[0];
+      $(logo).value = "";
+      if (!f) return;
+      if (!accept("logo").split(",").includes(f.type)) {
+        $("status").textContent = "请选择 PNG、WebP 或 JPG Logo";
+        return;
+      }
+      recordEdit(() => {
+        files[logo] = f;
+        preview();
+      });
+    };
+    $(logo + "-remove").onclick = () => recordEdit(() => {
+      files[logo] = null;
+      preview();
+    });
   }
   function config() {
     return {
       kana: $("keyboard").value === "kana",
-      chat: $("mode").value === "chat",
+      chat: mode() === "chat",
+      brand: $(prefix(mode(), "brand"))?.value.trim() || "",
       ...Object.fromEntries(fields.map(([key]) => [key, $(key).value.trim()])),
     };
   }
@@ -559,17 +601,22 @@ export function setupPlayable({
     const c = config();
     $("story").hidden = c.chat;
     $("chat").hidden = !c.chat;
-    const list = [files.a, c.chat ? null : files.b];
+    $("story-branding").hidden = c.chat;
+    $("chat-branding").hidden = !c.chat;
+    const logoId = prefix(mode(), "logo");
+    $(logoId + "-remove").hidden = !files[logoId];
+    $(logoId).previousElementSibling.textContent = files[logoId]?.name || "PNG / WebP / JPG";
+    const list = [files.a, c.chat ? null : files.b, files[logoId]];
     for (const key of ["a", "b"])
       $(key).previousElementSibling.textContent =
         files[key]?.name || "竖屏 MP4 · 建议 720p";
-    const [a, b] = list.map((f) => {
+    const [a, b, logo] = list.map((f) => {
       if (!f) return null;
       const url = URL.createObjectURL(f);
       urls.push(url);
       return url;
     });
-    $("preview").srcdoc = build({ ...c, preview: true, a, b });
+    $("preview").srcdoc = build({ ...c, preview: true, a, b, logo });
     const bytes = list.reduce(
       (sum, f) => sum + (f ? 4 * Math.ceil(f.size / 3) + 28 : 0),
       new Blob([build(c)]).size,
@@ -634,6 +681,7 @@ export function setupPlayable({
     for (const el of document.querySelectorAll("#settings input[type=text]")) {
       if (
         el.offsetWidth &&
+        !el.id.endsWith("-brand") &&
         !(el.id === "ad-ios" && !el.value.trim()) &&
         (!el.value.trim() ||
           (el.id.match(/-(ios|android)$/) &&
@@ -648,8 +696,10 @@ export function setupPlayable({
     save.disabled = true;
     status.textContent = "正在打包…";
     try {
+      const logo = files[prefix(c.chat ? "chat" : "story", "logo")];
       c.a = await encode(a);
       c.b = await encode(b);
+      c.logo = await encode(logo);
       if (!save.isConnected) return;
       const blob = new Blob([build(c)], { type: "text/html" }),
         link = document.createElement("a");

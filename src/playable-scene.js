@@ -184,7 +184,7 @@ form{display:flex;gap:6px;background:#fffcf8;border-radius:26px;margin-top:18px;
 footer{position:absolute;bottom:max(1.3%,env(safe-area-inset-bottom));text-align:center;width:100%;font-size:clamp(8px,2.5cqw,11px);color:#ffffffac}.tags{font-size:.78em;margin:10px 0 18px;color:var(--light)}.line,.card,.option,form,.hint{animation:rise .28s ease-out both}@keyframes rise{from{opacity:0;translate:0 9px}}
 @media(max-height:520px){main{width:min(100%,460px)}#art{background-position:50% 30%}section{bottom:3%;max-height:76%}.intro{margin:0}.card{padding:10px}.line,.option{padding:6px 11px}footer{display:none}form,.hint{margin-top:6px}header{padding-top:6px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-header strong{display:flex;align-items:center;gap:7px;font-size:21px;letter-spacing:-.6px}header img{width:35px;border-radius:10px}.brand{display:block;width:58px;margin:0 auto 8px;border-radius:16px} .card .primary{background:linear-gradient(110deg,#8961eb,#643ad7)}
+header strong{display:flex;align-items:center;gap:7px;font-size:21px;letter-spacing:-.6px}header img{width:35px;height:35px;object-fit:contain;border-radius:10px;flex-shrink:0}header strong span{min-width:0;overflow-wrap:anywhere}.brand{display:block;width:58px;height:58px;object-fit:contain;margin:0 auto 8px;border-radius:16px} .card .primary{background:linear-gradient(110deg,#8961eb,#643ad7)}
 
 .rin section:has(form){bottom:max(4.7%,calc(env(safe-area-inset-bottom) + 20px));max-height:84%}
 .rin form{margin:10px 0 8px}
@@ -245,9 +245,11 @@ function scene(c, keyboard) {
     voice = new Audio(),
     $ = (s) => document.querySelector(s),
     box = $("section");
-  document.title = c.brand + "｜" + c.end;
+  document.title = c.brand ? c.brand + "｜" + c.end : c.end;
   $("main").className = ghost ? "ghost" : "rin";
   $("header span").textContent = c.brand;
+  $("header span").hidden = !c.brand;
+  $("header strong").hidden = !(c.brand || c.logo);
   $("footer").textContent = c.footer;
   if (c.logo) {
     $("header img").src = c.logo;
@@ -346,7 +348,7 @@ function scene(c, keyboard) {
     const logo = $("header img").cloneNode();
     logo.className = "brand";
     card.append(logo);
-    add("div", c.brand, "kicker", card);
+    if (c.brand) add("div", c.brand, "kicker", card);
     add("h1", c.end, "", card);
     add("p", c.summary, "", card);
     add("div", c.tags, "tags", card);

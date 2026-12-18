@@ -82,6 +82,7 @@ function mountTemplate(c) {
   document.querySelector("main").style.setProperty("--color", c.color);
   document.querySelector("footer").textContent = c.footer;
   $("brand").textContent = c.brand;
+  $("brand").hidden = !c.brand;
   if (c.logo) {
     $("logo").src = c.logo;
     $("logo").hidden = false;
