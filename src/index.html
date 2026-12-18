@@ -153,16 +153,28 @@
                 ><input
                   id="search"
                   type="search"
-                  placeholder="搜索你需要的工具"
+                  placeholder="搜索工具、用途或格式"
+                  aria-keyshortcuts="/"
+                  aria-controls="tool-grid"
+                  aria-describedby="search-help"
+                  autocomplete="off"
+                  enterkeyhint="go"
                   aria-label="搜索工具"
-                /><kbd>/</kbd></label
+                /><kbd id="search-shortcut" aria-hidden="true">/</kbd></label
               >
             </div>
-            <div id="filters" class="filters" aria-label="工具分类"></div>
+            <span id="search-help" class="toolbox-sr">可用空格组合关键词。按回车打开首个搜索结果，按向下键选择工具，按 Escape 清空搜索。</span>
+            <span id="search-status" class="toolbox-sr" role="status"></span>
+            <div id="filters" class="filters" role="group" aria-label="工具分类"></div>
+            <div id="recent-tools" class="recent-tools" hidden>
+              <span><span data-icon="timer"></span>最近使用</span>
+              <div id="recent-list"></div>
+              <button type="button" data-action="clear-recent" aria-label="清空最近使用的工具记录">清空</button>
+            </div>
             <div id="tool-grid" class="tool-grid"></div>
             <div id="empty-state" class="empty-state" hidden>
               <span data-icon="search"></span>
-              <h3>这里暂时没有工具</h3>
+              <h3 id="empty-title">这里暂时没有工具</h3>
               <p id="empty-text">试试其他关键词，或切换分类。</p>
               <button class="button secondary" data-action="reset-search">
                 返回工作台
@@ -220,6 +232,9 @@
         AI 分析。
       </p>
       <ul>
+        <li>
+          <strong>查找工具</strong>：按 / 搜索，多个关键词用空格分隔。按回车打开首项，用方向键选择，按 Esc 返回搜索框。「最近使用」仅在本机记录最近打开的四个工具，可随时清空。
+        </li>
         <li>
           <strong>视频与动画</strong>：导出 MP4、MOV 或 WebM。MP4 使用
           H.264，MOV 使用 ProRes 4444 并支持透明通道；视频合成保留原声。

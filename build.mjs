@@ -21,6 +21,7 @@ const browserFiles = [
   "chatgpt-icon.svg",
 ];
 const modules = [
+  "tool-catalog",
   "undo-history",
   "media",
   "media-libraries",
