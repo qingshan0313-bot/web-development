@@ -135,13 +135,19 @@ function surfaceFill(ctx, color, height, finish) {
   return gradient;
 }
 
-function drawText(ctx, text, x, y, color, alignment = "center") {
+function drawText(ctx, text, x, y, color, alignment = "center", snap = false) {
   ctx.font = text.font;
   ctx.textBaseline = "middle";
   ctx.textAlign = alignment;
   ctx.fillStyle = color;
+  // Effects keep their continuous scale. Snap only stationary text anchors
+  // to the final raster's grid (not card positions or moving geometry).
+  const transform = snap ? ctx.getTransform() : null;
   text.lines.forEach((line, index) => {
-    ctx.fillText(line, x, y + (index - (text.lines.length - 1) / 2) * text.lineHeight);
+    const baseline = y + (index - (text.lines.length - 1) / 2) * text.lineHeight;
+    const pixel = (value, shift) => Math.round(value + shift) - shift;
+    ctx.fillText(line, transform ? pixel(x, transform.e) : x,
+      transform ? pixel(baseline, transform.f) : baseline);
   });
 }
 
@@ -173,7 +179,7 @@ function cursor(ctx, x, y, unit, opacity, project) {
   ctx.restore();
 }
 
-export function renderChoices(ctx, project, schedule, layout, seconds) {
+export function renderChoices(ctx, project, schedule, layout, seconds, { exportText = false } = {}) {
   const { width, height } = ctx.canvas;
   ctx.clearRect(0, 0, width, height);
   if (!choiceHasAlpha(project)) {
@@ -182,7 +188,7 @@ export function renderChoices(ctx, project, schedule, layout, seconds) {
   }
   const frame = getChoiceFrame(project, schedule, seconds);
   const { centerX, cardWidth, cardHeight, unit, padding, letterWidth, cards } = layout;
-  drawText(ctx, layout.heading, centerX, layout.groupTop + layout.questionHeight / 2, project.questionColor);
+  drawText(ctx, layout.heading, centerX, layout.groupTop + layout.questionHeight / 2, project.questionColor, "center", exportText);
 
   cards.forEach((card, index) => {
     const chosen = frame.selected && index === project.final;
@@ -221,16 +227,14 @@ export function renderChoices(ctx, project, schedule, layout, seconds) {
       ctx.shadowBlur = 0;
     }
     if (project.letters) {
-      ctx.font = `700 ${Math.min(project.size * 0.73 * unit, cardHeight * 0.42)}px ${CHOICE_FONTS[project.font]}`;
-      ctx.textBaseline = "middle";
-      ctx.textAlign = "left";
-      ctx.fillStyle = chosen ? activeText : text;
+      const font = `700 ${Math.min(project.size * 0.73 * unit, cardHeight * 0.42)}px ${CHOICE_FONTS[project.font]}`;
       ctx.globalAlpha = 0.67;
-      ctx.fillText(String.fromCharCode(65 + index), -cardWidth / 2 + padding, 0);
+      drawText(ctx, {font, lines:[String.fromCharCode(65 + index)], lineHeight:0},
+        -cardWidth / 2 + padding, 0, chosen ? activeText : text, "left", exportText && scale === 1);
       ctx.globalAlpha = 1;
     }
     drawText(ctx, card.text, project.alignment === "center" ? 0 : -cardWidth / 2 + padding + letterWidth,
-      0, chosen ? activeText : text, project.alignment);
+      0, chosen ? activeText : text, project.alignment, exportText && scale === 1);
     ctx.restore();
   });
 

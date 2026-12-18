@@ -693,7 +693,7 @@ async function readOutput(ffmpeg, checkAbort) {
   return new Blob([data], { type: "video/quicktime" });
 }
 
-const proResArguments = () => [
+const proResArguments = (detail = false) => [
   "-c:v",
   "prores_ks",
   "-profile:v",
@@ -703,7 +703,7 @@ const proResArguments = () => [
   "-alpha_bits",
   "16",
   "-qscale:v",
-  "4",
+  detail ? "2" : "4",
   "-threads",
   "1",
 ];
@@ -712,7 +712,7 @@ const proResArguments = () => [
 async function exportCanvasProRes(
   canvas,
   draw,
-  { duration = 3, fps = 30, audioBlob, signal, onProgress } = {},
+  { duration = 3, fps = 30, audioBlob, signal, onProgress, proResDetail = false } = {},
 ) {
   if (
     !Number.isFinite(duration) ||
@@ -795,7 +795,7 @@ async function exportCanvasProRes(
         // The finite PNG sequence determines the exact frame count. -frames:v would
         // stop audio muxing early; -t lets padded PCM reach the same duration.
         args.push(
-          ...proResArguments(),
+          ...proResArguments(proResDetail),
           "-t",
           String(frameCount / fps),
           "-f",
@@ -955,6 +955,7 @@ async function exportCanvasVideo(
     audioBuffer,
     webmCodec,
     alpha = false,
+    proResDetail = false,
     onProgress,
     signal,
   } = {},
@@ -981,6 +982,7 @@ async function exportCanvasVideo(
       duration,
       fps,
       audioBlob,
+      proResDetail,
       signal,
       onProgress,
     });
@@ -3971,9 +3973,9 @@ const CHOICE_DEFAULTS = {
   hoverVolume: 40,
   click: true,
   clickVolume: 65,
-  resolution: "portrait",
+  resolution: "portraitHD",
   fps: 30,
-  format: "mp4",
+  format: "mov",
   alpha: true,
   background: "#e5ecf5",
   codec: "vp9",
@@ -4195,13 +4197,19 @@ function surfaceFill(ctx, color, height, finish) {
   return gradient;
 }
 
-function drawText(ctx, text, x, y, color, alignment = "center") {
+function drawText(ctx, text, x, y, color, alignment = "center", snap = false) {
   ctx.font = text.font;
   ctx.textBaseline = "middle";
   ctx.textAlign = alignment;
   ctx.fillStyle = color;
+  // Effects keep their continuous scale. Snap only stationary text anchors
+  // to the final raster's grid (not card positions or moving geometry).
+  const transform = snap ? ctx.getTransform() : null;
   text.lines.forEach((line, index) => {
-    ctx.fillText(line, x, y + (index - (text.lines.length - 1) / 2) * text.lineHeight);
+    const baseline = y + (index - (text.lines.length - 1) / 2) * text.lineHeight;
+    const pixel = (value, shift) => Math.round(value + shift) - shift;
+    ctx.fillText(line, transform ? pixel(x, transform.e) : x,
+      transform ? pixel(baseline, transform.f) : baseline);
   });
 }
 
@@ -4233,7 +4241,7 @@ function cursor(ctx, x, y, unit, opacity, project) {
   ctx.restore();
 }
 
-function renderChoices(ctx, project, schedule, layout, seconds) {
+function renderChoices(ctx, project, schedule, layout, seconds, { exportText = false } = {}) {
   const { width, height } = ctx.canvas;
   ctx.clearRect(0, 0, width, height);
   if (!choiceHasAlpha(project)) {
@@ -4242,7 +4250,7 @@ function renderChoices(ctx, project, schedule, layout, seconds) {
   }
   const frame = getChoiceFrame(project, schedule, seconds);
   const { centerX, cardWidth, cardHeight, unit, padding, letterWidth, cards } = layout;
-  drawText(ctx, layout.heading, centerX, layout.groupTop + layout.questionHeight / 2, project.questionColor);
+  drawText(ctx, layout.heading, centerX, layout.groupTop + layout.questionHeight / 2, project.questionColor, "center", exportText);
 
   cards.forEach((card, index) => {
     const chosen = frame.selected && index === project.final;
@@ -4281,16 +4289,14 @@ function renderChoices(ctx, project, schedule, layout, seconds) {
       ctx.shadowBlur = 0;
     }
     if (project.letters) {
-      ctx.font = `700 ${Math.min(project.size * 0.73 * unit, cardHeight * 0.42)}px ${CHOICE_FONTS[project.font]}`;
-      ctx.textBaseline = "middle";
-      ctx.textAlign = "left";
-      ctx.fillStyle = chosen ? activeText : text;
+      const font = `700 ${Math.min(project.size * 0.73 * unit, cardHeight * 0.42)}px ${CHOICE_FONTS[project.font]}`;
       ctx.globalAlpha = 0.67;
-      ctx.fillText(String.fromCharCode(65 + index), -cardWidth / 2 + padding, 0);
+      drawText(ctx, {font, lines:[String.fromCharCode(65 + index)], lineHeight:0},
+        -cardWidth / 2 + padding, 0, chosen ? activeText : text, "left", exportText && scale === 1);
       ctx.globalAlpha = 1;
     }
     drawText(ctx, card.text, project.alignment === "center" ? 0 : -cardWidth / 2 + padding + letterWidth,
-      0, chosen ? activeText : text, project.alignment);
+      0, chosen ? activeText : text, project.alignment, exportText && scale === 1);
     ctx.restore();
   });
 
@@ -4476,9 +4482,10 @@ function setupChoiceEditor(api) {
       <label><span>衬底</span>${select("choice-preview-bg", [["checker", "棋盘格"], ["dark", "深色"], ["light", "浅色"]], "checker")}</label>
     </div>${canvasPreview(720, 1280, "", true)}`,
     `<aside class="choice-tools settings-panel" id="choice-tools" aria-labelledby="choice-tools-heading">
-      <div class="panel-heading"><h2 id="choice-tools-heading" tabindex="-1">预设与导出</h2><button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button></div>
+      <div class="panel-heading"><h2 id="choice-tools-heading" tabindex="-1">预设与导出</h2><button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog" title="保存问题、选项、动画和导出设置">账号预设</button></div>
       <div class="choice-tools-body">
-        ${heading("底板预设")}
+        <p class="choice-preset-hint">用「账号预设」一起保存问题、选项、动画和导出设置。</p>
+        ${heading("底板预设 · 只改外观")}
         <div class="choice-presets">${Object.entries(CHOICE_PRESETS).map(([key, preset]) => `
           <button type="button" data-choice-preset="${key}" class="choice-preset" aria-pressed="false">
             <canvas width="264" height="116" aria-hidden="true"></canvas><span>${preset.label}</span>
@@ -4568,7 +4575,7 @@ function setupChoiceEditor(api) {
     $("#choice-background-fields").hidden = choiceHasAlpha(project);
     $("#choice-format-note").textContent = {
       mp4: "H.264 视频，使用所选背景色。",
-      mov: "ProRes 4444，适合导入剪辑软件。",
+      mov: "ProRes 4444，适合导入剪辑软件。勾选透明背景即可保留透明通道。",
       webm: "适合用于网页或支持 WebM 的剪辑软件。",
       png: "逐帧生成 PNG 并打包下载，适合导入为图像序列。",
     }[project.format];
@@ -4761,7 +4768,7 @@ function setupChoiceEditor(api) {
     renderCanvas.height = height;
     const exportContext = renderCanvas.getContext("2d");
     const exportLayout = measureChoices(exportContext, snapshot);
-    const draw = (time) => renderChoices(exportContext, snapshot, exportSchedule, exportLayout, time);
+    const draw = (time) => renderChoices(exportContext, snapshot, exportSchedule, exportLayout, time, {exportText:true});
     runOperation("正在导出选项动画", async (signal, updateProgress) => {
       if (format === "png") {
         const images = [];
@@ -4786,6 +4793,7 @@ function setupChoiceEditor(api) {
       const blob = await exportCanvasVideo(renderCanvas, draw, {
         format, fps, duration: exportSchedule.duration, webmCodec: codec,
         alpha: choiceHasAlpha(snapshot),
+        proResDetail: true,
         audioBuffer: format !== "mov" ? audio : undefined,
         audioBlob: format === "mov" ? choiceAudioWav(audio) : undefined,
         onProgress: updateProgress, signal,
@@ -13830,7 +13838,7 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
         <button class="button secondary" type="button" data-preset-action="update">更新所选</button>
         <button class="button secondary" type="button" data-preset-action="delete">删除</button>
       </div>
-      <p class="account-preset-note">账号预设可在其他设备使用。图片、视频和 API Key 保留在本机。</p>
+      <p class="account-preset-note">${tool === "choices" ? "问题、选项、最终选项、外观、动画和导出设置都会一起保存，可以在其他设备恢复。" : "账号预设可在其他设备使用。图片、视频和 API Key 保留在本机。"}</p>
     </div>`;
   document.body.append(dialog);
   cleanup(() => dialog.remove());
@@ -13946,7 +13954,7 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
       map.set(preset.id, preset);
       render(preset.id);
       name.value = "";
-      status.textContent = "已保存到账号。";
+      status.textContent = tool === "choices" ? "内容、动画和导出设置已保存到账号。" : "已保存到账号。";
     });
   }, { signal });
 

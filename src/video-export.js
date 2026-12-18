@@ -80,6 +80,7 @@ export async function exportCanvasVideo(
     audioBuffer,
     webmCodec,
     alpha = false,
+    proResDetail = false,
     onProgress,
     signal,
   } = {},
@@ -106,6 +107,7 @@ export async function exportCanvasVideo(
       duration,
       fps,
       audioBlob,
+      proResDetail,
       signal,
       onProgress,
     });

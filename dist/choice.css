@@ -444,3 +444,14 @@
     max-height: min(52vh, 460px);
   }
 }
+
+.choice-preset-hint {
+  padding: 8px 10px;
+  margin: 0 0 14px;
+  border: 1px solid #e3ebf7;
+  border-radius: 7px;
+  color: #405675;
+  background: #f5f8fc;
+  font-size: 12px;
+  line-height: 1.55;
+}

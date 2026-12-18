@@ -23,7 +23,7 @@ export function setupAccountPresetUI({ button, tool, title, signal, capture, app
         <button class="button secondary" type="button" data-preset-action="update">更新所选</button>
         <button class="button secondary" type="button" data-preset-action="delete">删除</button>
       </div>
-      <p class="account-preset-note">账号预设可在其他设备使用。图片、视频和 API Key 保留在本机。</p>
+      <p class="account-preset-note">${tool === "choices" ? "问题、选项、最终选项、外观、动画和导出设置都会一起保存，可以在其他设备恢复。" : "账号预设可在其他设备使用。图片、视频和 API Key 保留在本机。"}</p>
     </div>`;
   document.body.append(dialog);
   cleanup(() => dialog.remove());
@@ -139,7 +139,7 @@ export function setupAccountPresetUI({ button, tool, title, signal, capture, app
       map.set(preset.id, preset);
       render(preset.id);
       name.value = "";
-      status.textContent = "已保存到账号。";
+      status.textContent = tool === "choices" ? "内容、动画和导出设置已保存到账号。" : "已保存到账号。";
     });
   }, { signal });
 

@@ -255,7 +255,7 @@ async function readOutput(ffmpeg, checkAbort) {
   return new Blob([data], { type: "video/quicktime" });
 }
 
-const proResArguments = () => [
+const proResArguments = (detail = false) => [
   "-c:v",
   "prores_ks",
   "-profile:v",
@@ -265,7 +265,7 @@ const proResArguments = () => [
   "-alpha_bits",
   "16",
   "-qscale:v",
-  "4",
+  detail ? "2" : "4",
   "-threads",
   "1",
 ];
@@ -274,7 +274,7 @@ const proResArguments = () => [
 export async function exportCanvasProRes(
   canvas,
   draw,
-  { duration = 3, fps = 30, audioBlob, signal, onProgress } = {},
+  { duration = 3, fps = 30, audioBlob, signal, onProgress, proResDetail = false } = {},
 ) {
   if (
     !Number.isFinite(duration) ||
@@ -357,7 +357,7 @@ export async function exportCanvasProRes(
         // The finite PNG sequence determines the exact frame count. -frames:v would
         // stop audio muxing early; -t lets padded PCM reach the same duration.
         args.push(
-          ...proResArguments(),
+          ...proResArguments(proResDetail),
           "-t",
           String(frameCount / fps),
           "-f",

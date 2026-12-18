@@ -106,9 +106,10 @@ export function setupChoiceEditor(api) {
       <label><span>衬底</span>${select("choice-preview-bg", [["checker", "棋盘格"], ["dark", "深色"], ["light", "浅色"]], "checker")}</label>
     </div>${canvasPreview(720, 1280, "", true)}`,
     `<aside class="choice-tools settings-panel" id="choice-tools" aria-labelledby="choice-tools-heading">
-      <div class="panel-heading"><h2 id="choice-tools-heading" tabindex="-1">预设与导出</h2><button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button></div>
+      <div class="panel-heading"><h2 id="choice-tools-heading" tabindex="-1">预设与导出</h2><button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog" title="保存问题、选项、动画和导出设置">账号预设</button></div>
       <div class="choice-tools-body">
-        ${heading("底板预设")}
+        <p class="choice-preset-hint">用「账号预设」一起保存问题、选项、动画和导出设置。</p>
+        ${heading("底板预设 · 只改外观")}
         <div class="choice-presets">${Object.entries(CHOICE_PRESETS).map(([key, preset]) => `
           <button type="button" data-choice-preset="${key}" class="choice-preset" aria-pressed="false">
             <canvas width="264" height="116" aria-hidden="true"></canvas><span>${preset.label}</span>
@@ -198,7 +199,7 @@ export function setupChoiceEditor(api) {
     $("#choice-background-fields").hidden = choiceHasAlpha(project);
     $("#choice-format-note").textContent = {
       mp4: "H.264 视频，使用所选背景色。",
-      mov: "ProRes 4444，适合导入剪辑软件。",
+      mov: "ProRes 4444，适合导入剪辑软件。勾选透明背景即可保留透明通道。",
       webm: "适合用于网页或支持 WebM 的剪辑软件。",
       png: "逐帧生成 PNG 并打包下载，适合导入为图像序列。",
     }[project.format];
@@ -391,7 +392,7 @@ export function setupChoiceEditor(api) {
     renderCanvas.height = height;
     const exportContext = renderCanvas.getContext("2d");
     const exportLayout = measureChoices(exportContext, snapshot);
-    const draw = (time) => renderChoices(exportContext, snapshot, exportSchedule, exportLayout, time);
+    const draw = (time) => renderChoices(exportContext, snapshot, exportSchedule, exportLayout, time, {exportText:true});
     runOperation("正在导出选项动画", async (signal, updateProgress) => {
       if (format === "png") {
         const images = [];
@@ -416,6 +417,7 @@ export function setupChoiceEditor(api) {
       const blob = await exportCanvasVideo(renderCanvas, draw, {
         format, fps, duration: exportSchedule.duration, webmCodec: codec,
         alpha: choiceHasAlpha(snapshot),
+        proResDetail: true,
         audioBuffer: format !== "mov" ? audio : undefined,
         audioBlob: format === "mov" ? choiceAudioWav(audio) : undefined,
         onProgress: updateProgress, signal,
