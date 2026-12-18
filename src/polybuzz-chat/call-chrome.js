@@ -165,14 +165,15 @@ const CallChrome = (() => {
       if(pulse){
         const {spread,settle}=pulse;
         const show=Math.min(1,spread/.20)*(1-spread)*settle;
-        const outer=r*(1.07+.28*spread);
+        const outer=r*(1.07+.22*spread), feather=r*.055;
+        const glow=c.createRadialGradient(cx,y,Math.max(r,outer-feather),cx,y,outer+feather);
+        glow.addColorStop(0,'rgba(53,234,148,0)');
+        glow.addColorStop(.55,'rgba(105,239,169,.66)');
+        glow.addColorStop(1,'rgba(53,234,148,0)');
         c.save();
-        c.globalAlpha=.62*show;
-        c.strokeStyle='#69efa9';
-        c.lineWidth=r*.035;
-        c.shadowColor='#35ea94';
-        c.shadowBlur=r*.09;
-        c.beginPath();c.arc(cx,y,outer,0,2*Math.PI);c.stroke();
+        c.globalAlpha=show;
+        c.fillStyle=glow;
+        c.beginPath();c.arc(cx,y,outer+feather,0,2*Math.PI);c.fill();
         c.restore();
       }
       circle(c,action,cx,y,r,green,point.pressed);
