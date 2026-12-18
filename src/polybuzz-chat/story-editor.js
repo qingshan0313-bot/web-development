@@ -2024,7 +2024,7 @@ const StoryEditor = (() => {
       <div class="recognition-fields"><label>识别范围<select data-scope><option value="all">整条时间轴</option>${chosen?'<option value="selected">当前所选片段</option>':''}</select></label>
       <label>音频识别语言<select data-language>${langs.map(([key,label])=>`<option value="${key}" ${key===(state.speechLanguage||'english')?'selected':''}>${label}</option>`).join('')}</select></label></div>
       <p id="recognitionScope"></p>
-      <p class="recognition-note">音频只在本机处理。首次需联网下载识别模型；也可以从「台词 → 调整台词时间 → 导入字幕文件」导入已有字幕。</p>
+      <p class="recognition-note">音频只在本机处理。首次从 Frame 下载离线模型（约 65 MB）；也可以从「台词 → 调整台词时间 → 导入字幕文件」导入已有字幕。</p>
       <p id="sequenceAsrStatus" role="status" aria-live="polite" hidden></p>
       <section class="recognition-review" hidden aria-label="气泡预览"><h3>气泡预览</h3><ol></ol></section>
       <footer><button type="button" data-close>取消</button><button type="button" data-start class="primary">开始识别</button></footer>`;
@@ -2110,7 +2110,7 @@ const StoryEditor = (() => {
         start.textContent=replaced?'确认替换台词':'应用气泡';
       }catch(error){
         if(dialog.open)say(/network|failed to fetch|load|超时/i.test(error.message)
-          ? '无法下载识别组件或模型。请确认网络能访问 jsDelivr 与 Hugging Face 后重试，或导入 SRT 字幕。原有气泡不变。'
+          ? '无法下载识别组件或模型。请确认 Frame 能正常打开后重试，或导入 SRT 字幕。原有气泡不变。'
           : error.message,true);
       }finally{
         running=false;
