@@ -64,129 +64,238 @@ export const playableTemplates = {
   },
 };
 
-const templateShell = '<main><div id="art"></div><header><img id="logo" alt="" hidden><span id="brand"></span><button id="sound" hidden></button></header><section id="stage" aria-live="polite"></section><footer></footer></main>';
-const templateCss = '<style>' +
-  '*{box-sizing:border-box}body{margin:0;display:grid;place-items:center;background:#100e16;color:#fff;font:16px/1.45 system-ui,sans-serif;min-height:100dvh}' +
-  'main{position:relative;isolation:isolate;overflow:hidden;width:min(100%,56.25dvh);height:100dvh;background:radial-gradient(ellipse at 50% 23%,var(--color),#100e16 65%);display:grid;grid-template-rows:auto minmax(0,1fr) auto}' +
-  '#art{position:absolute;z-index:-2;inset:0;background:center 28%/cover no-repeat var(--art)}#art video{width:100%;height:100%;object-fit:cover}main:before{content:"";z-index:-1;position:absolute;inset:0;background:linear-gradient(#110e1677,transparent 20%,#110e1699 51%,#110e16ef)}' +
-  'header{display:flex;align-items:center;gap:9px;padding:17px 16px 8px;min-height:56px;font-weight:700;font-size:14px;overflow-wrap:anywhere}header img{width:30px;height:30px;object-fit:contain;border-radius:7px}#sound{margin-left:auto;border-radius:22px;white-space:nowrap;width:auto;font-size:12px;min-height:36px}' +
-  'section{align-self:end;max-height:100%;overflow-y:auto;overscroll-behavior:contain;padding:16px;scroll-padding:16px;display:grid;gap:9px}section>*{margin:0;overflow-wrap:anywhere}h1{font-size:clamp(19px,5vw,29px);line-height:1.2}p{white-space:pre-wrap;background:#151323ec;border:1px solid #ffffff34;padding:12px;border-radius:14px}' +
-  'button{cursor:pointer;touch-action:manipulation;min-height:44px;text-align:left;font:inherit;color:inherit;font-weight:650;background:#292439;border:1px solid #ffffff40;border-radius:13px;padding:10px 13px;white-space:pre-wrap;overflow-wrap:anywhere}button:focus-visible{outline:2px solid white;outline-offset:2px}button:disabled{opacity:.78;cursor:default}.primary{background:var(--color);box-shadow:inset 0 0 0 600px #0004}.reject{background:#8c3153}.minor{display:block;font-size:12px;color:#fae8ff;opacity:.9}.call{font-size:30px;margin-bottom:3px}.progress{font-size:13px;font-variant-numeric:tabular-nums}.reply{text-align:right;margin-left:12%;background:#43376b}.cta-status{font-size:13px;display:block}.cta-status:empty{display:none}footer{font-size:11px;text-align:center;padding:6px 8px max(12px,env(safe-area-inset-bottom));overflow-wrap:anywhere}[hidden]{display:none!important}' +
-  '@media(max-height:510px) and (orientation:landscape){main{width:min(100%,520px)}section{justify-content:stretch;padding:8px 16px}header{min-height:36px;padding-block:4px}}' +
-  '</style>';
+// The authored story and CTA are never translated automatically. Only player UI is localized.
+const chrome = {
+  "zh-CN": { back: "返回", preview: "预览不会跳转", link: "暂未配置下载链接", logo: "品牌标志", cards: "线索进度", right: "回答正确", wrong: "回答不对", from: "来自", accept: "通话已接通", missed: "语音留言", play: "播放背景", pause: "暂停背景" },
+  "ja-JP": { back: "戻る", preview: "プレビューでは移動しません", link: "ダウンロード先が未設定です", logo: "ブランドロゴ", cards: "手がかりの進み具合", right: "正解", wrong: "不正解", from: "差出人", accept: "通話中", missed: "留守番電話", play: "背景を再生", pause: "背景を一時停止" },
+  "ko-KR": { back: "뒤로", preview: "미리보기에서는 이동하지 않아요", link: "다운로드 링크가 설정되지 않았어요", logo: "브랜드 로고", cards: "단서 진행률", right: "정답", wrong: "오답", from: "보낸 사람", accept: "통화 연결됨", missed: "음성 메시지", play: "배경 재생", pause: "배경 일시정지" },
+  en: { back: "Back", preview: "Preview does not open the store", link: "No download link is configured", logo: "Brand logo", cards: "Clue progress", right: "Correct", wrong: "Not quite", from: "From", accept: "Call connected", missed: "Voicemail", play: "Play background", pause: "Pause background" },
+};
+
+export function playableLocale(c) {
+  const explicit = String(c.locale || c.lang || "").trim().toLowerCase();
+  const aliases = { zh: "zh-CN", "zh-cn": "zh-CN", ja: "ja-JP", "ja-jp": "ja-JP", ko: "ko-KR", "ko-kr": "ko-KR", en: "en", "en-us": "en", "en-gb": "en" };
+  if (Object.hasOwn(aliases, explicit)) return aliases[explicit];
+  // The opening is a better locale indicator than secondary content which may retain starter text.
+  const sample = String(c.opening || c.question || c.character || "").trim();
+  if (/[\u3040-\u30ff\uff66-\uff9d]/u.test(sample)) return "ja-JP";
+  if (/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/u.test(sample)) return "ko-KR";
+  if (/\p{Script=Han}/u.test(sample)) return "zh-CN";
+  if (/[a-z]{2}/i.test(sample)) return "en";
+  return "zh-CN";
+}
+
+const templateShell = '<main><div id="art" aria-hidden="true"></div><header><img id="logo" alt="" hidden><span id="brand"></span><div class="media-controls"><button id="motion" hidden></button><button id="sound" hidden></button></div></header><section id="stage" aria-labelledby="scene-title"></section><aside id="scene-status" class="sr-only" role="status"></aside><footer></footer></main>';
+const templateCss = `<style>
+*{box-sizing:border-box}
+body{margin:0;display:grid;place-items:center;background:#100e16;color:#fff;font:16px/1.45 system-ui,sans-serif;min-height:100vh;min-height:100dvh}
+main{position:relative;isolation:isolate;overflow:hidden;width:min(100%,56.25vh);width:min(100%,56.25dvh);height:100vh;height:100dvh;background:radial-gradient(ellipse at 50% 23%,var(--color),#100e16 65%);display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+#art{position:absolute;z-index:-2;inset:0;background:center 28%/cover no-repeat var(--art)}#art video{width:100%;height:100%;object-fit:cover;object-position:center 28%}
+main:before{content:"";z-index:-1;position:absolute;inset:0;background:linear-gradient(#110e1677,transparent 20%,#110e1699 51%,#110e16ef)}
+header{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 16px;padding-top:max(8px,env(safe-area-inset-top));font-weight:700;font-size:14px;overflow-wrap:anywhere;min-width:0}
+header img{width:30px;height:30px;object-fit:contain;border-radius:7px;flex:none}
+#brand{min-width:0;flex:1}
+.media-controls{display:flex;flex-wrap:wrap;gap:6px;margin-inline-start:auto}.media-controls button{border-radius:22px;font-size:12px;min-block-size:44px}
+section{align-self:end;max-height:100%;min-width:0;overflow-y:auto;overscroll-behavior:contain;padding:16px;scroll-padding:16px;display:grid;gap:9px}
+section>*{margin:0;overflow-wrap:anywhere}h1{font-size:clamp(19px,5vw,29px);line-height:1.2}
+p{white-space:pre-wrap;background:#151323ec;border:1px solid #ffffff34;padding:12px;border-radius:14px}
+button{cursor:pointer;touch-action:manipulation;min-height:44px;min-width:0;text-align:start;font:inherit;color:inherit;font-weight:650;background:#292439;border:1px solid #ffffff40;border-radius:13px;padding:10px 13px;white-space:pre-wrap;overflow-wrap:anywhere}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}button:disabled{opacity:.78;cursor:default}
+.primary{background:var(--color);box-shadow:inset 0 0 0 600px #0004}.reject{background:#8c3153}
+.minor{display:block;font-size:12px;color:#fae8ff;opacity:.9}.call{font-size:26px;width:44px;height:44px;display:grid;place-items:center;background:#fff2;border:1px solid #fff4;border-radius:50%}
+.call-indicator{display:flex;align-items:center;gap:9px}.call-state,.verdict{font-size:13px;font-weight:650;color:#efe7ff}
+.progress{font-size:13px;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:9px}.progress progress{flex:1;accent-color:#c3b0ff;height:6px}
+.reply{text-align:end;margin-inline-start:12%;background:#43376b}
+.clue-list{list-style:none;padding:0;display:grid;gap:7px}.clue-list li{padding:9px 12px;background:#261f31;border:1px solid #fff3;border-radius:12px;white-space:pre-wrap}.clue-list strong{display:block;font-size:13px;color:#f5eaff}
+.cta-status{font-size:13px;display:block}.cta-status:empty,.media-controls:not(:has(button:not([hidden]))){display:none}
+.back{background:transparent;border-color:#ffffff30;color:#f1e8ff}.inbox{background:#25233a}.result-actions{display:grid;gap:8px}.result-actions button{text-align:center}
+footer{min-height:12px;font-size:11px;text-align:center;padding:6px 8px max(12px,env(safe-area-inset-bottom));overflow-wrap:anywhere}
+footer:empty{padding-top:0}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[hidden]{display:none!important}
+@media(max-width:359px){header,section{padding-inline:12px}}
+@media (orientation:landscape){main{width:min(100%,560px)}section{padding-block:9px}header{padding-block-end:4px}footer{padding-block-start:3px}}
+@media (prefers-reduced-motion:no-preference){#stage[data-step]:not([data-step=""]) > h1{animation:arrive .18s ease-out}.call{animation:call-nudge .34s ease-out .15s 2}@keyframes arrive{from{opacity:.6;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}@keyframes call-nudge{0%,100%{transform:rotate(0)}30%{transform:rotate(-8deg)}70%{transform:rotate(8deg)}}}
+</style>`;
 
 function mountTemplate(c) {
   const $ = (id) => document.getElementById(id);
   const stage = $("stage");
-  document.title = c.character;
+  const status = $("scene-status");
+  const motionPreference = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  document.title = c.character || c.brand || "Playable";
   document.querySelector("main").style.setProperty("--color", c.color);
   document.querySelector("footer").textContent = c.footer;
   $("brand").textContent = c.brand;
   $("brand").hidden = !c.brand;
   if (c.logo) {
-    $("logo").src = c.logo;
-    $("logo").hidden = false;
+    const logo = $("logo");
+    logo.src = c.logo;
+    logo.alt = c.brand ? "" : c.chrome.logo;
+    logo.hidden = false;
   }
-  let video, music;
+  let video, music, managedMotion = false;
   if (c.art && c.video) {
     video = document.createElement("video");
     $("art").append(video);
-    api.loopVideo(video, c.art, c.poster, c.animation);
+    if (motionPreference?.matches) {
+      // A visible play control allows optional motion for viewers who suppress autoplay.
+      const motion = $("motion");
+      const still = c.poster;
+      if (still) $("art").style.setProperty("--art", 'url("' + still + '")');
+      video.muted = video.defaultMuted = video.loop = video.playsInline = true;
+      video.preload = still ? "none" : "metadata";
+      if (still) video.poster = still;
+      else video.src = c.art;
+      api.track(video);
+      motion.hidden = false;
+      const updateMotion = () => {
+        motion.textContent = video.paused ? c.chrome.play : c.chrome.pause;
+        motion.setAttribute("aria-pressed", String(!video.paused));
+      };
+      for (const event of ["play", "pause", "ended", "error"]) video.addEventListener(event, updateMotion);
+      updateMotion();
+      motion.addEventListener("click", async () => {
+        if (!api.interacted) return;
+        if (video.paused) {
+          if (!video.getAttribute("src")) video.src = c.art;
+          await video.play().catch(() => {});
+        } else video.pause();
+        updateMotion();
+      });
+    } else {
+      managedMotion = true;
+      api.loopVideo(video, c.art, c.poster, c.animation);
+    }
   } else if (c.art) $("art").style.setProperty("--art", 'url("' + c.art + '")');
   if (c.music) {
     music = new Audio(c.music);
+    music.preload = "none";
     music.loop = true;
     music.volume = .35;
     const sound = $("sound");
+    const updateSound = () => {
+      sound.textContent = music.paused ? c.soundOn : c.soundOff;
+      sound.setAttribute("aria-pressed", String(!music.paused));
+    };
     sound.hidden = false;
-    sound.textContent = c.soundOn;
-    sound.setAttribute("aria-pressed", "false");
+    for (const event of ["play", "pause", "ended", "error"]) music.addEventListener(event, updateSound);
+    updateSound();
     sound.onclick = async () => {
       if (!api.interacted) return;
       if (music.paused) await music.play().catch(() => {});
       else music.pause();
-      sound.textContent = music.paused ? c.soundOn : c.soundOff;
-      sound.setAttribute("aria-pressed", String(!music.paused));
+      updateSound();
     };
-    // Muting explicitly pauses only music without affecting the portrait loop.
     api.track(music);
   }
-  function add(tag, text, cls = "") {
+  $("brand").parentElement.hidden = !c.brand && !c.logo && !c.music && $("motion").hidden;
+  function add(tag, text, cls = "", parent = stage) {
     const e = document.createElement(tag);
     e.className = cls;
     e.textContent = text;
-    stage.append(e);
+    parent.append(e);
     return e;
   }
-  function button(text, action, cls, sub) {
-    const e = add("button", text, cls);
+  function button(text, action, cls, sub, parent = stage) {
+    const e = add("button", text, cls, parent);
     e.type = "button";
-    if (sub) {
-      const hint = document.createElement("span");
-      hint.className = "minor";
-      hint.textContent = sub;
-      e.append(hint);
-    }
+    if (sub) add("span", sub, "minor", e);
     e.onclick = action;
     return e;
   }
-  function reset(heading, moveFocus = false) {
+  function reset(heading, step, moveFocus = false) {
+    status.textContent = "";
     stage.replaceChildren();
+    stage.dataset.step = step;
     const h = add("h1", heading);
+    h.id = "scene-title";
     if (moveFocus) {
       h.tabIndex = -1;
       h.focus({ preventScroll: true });
     }
     stage.scrollTop = 0;
-    api.wakeVideo();
+    if (managedMotion) api.wakeVideo();
   }
-  function finish(heading, message, selected = "") {
-    reset(heading, true);
-    if (selected) add("p", selected, "reply");
+  function replay() {
+    for (const el of [music, video]) {
+      if (el && el.readyState > 0) {
+        try { el.currentTime = 0; } catch {}
+      }
+    }
+    initial(true);
+  }
+  function finish(heading, message, options = {}) {
+    reset(heading, "result", true);
+    if (options.eyebrow) add("p", options.eyebrow, "verdict");
+    if (options.selected) add("p", options.selected, "reply");
     add("p", message, "result");
     const feedback = add("span", "", "cta-status");
+    const controls = add("div", "", "result-actions");
     button(c.cta, () => {
-      if (c.preview) { feedback.textContent = "预览不会跳转"; return; }
-      const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-      const target = ios && c.ios ? c.ios : c.android;
-      try { if (new URL(target).protocol === "https:") api.open(target); } catch {}
-    }, "primary");
-    button(c.replay, () => initial(true));
+      let note;
+      if (c.preview) note = c.chrome.preview;
+      else {
+        const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+          (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+        const target = ios && c.ios ? c.ios : c.android;
+        let url;
+        try { url = new URL(target); } catch {}
+        if (url?.protocol === "https:") api.open(url.href);
+        else note = c.chrome.link;
+      }
+      if (note) {
+        feedback.textContent = note;
+        status.textContent = note;
+      }
+    }, "primary", "", controls);
+    button(c.replay, replay, "", "", controls);
   }
   function cards(index) {
-    reset(c.character, true);
-    add("span", (index + 1) + " / 3", "progress");
-    add("p", [c.clueA, c.clueB, c.clueC][index]);
+    reset(c.character, "card-" + index, true);
+    const progress = add("div", (index + 1) + " / 3", "progress");
+    const meter = add("progress", "", "", progress);
+    meter.max = 3;
+    meter.value = index + 1;
+    meter.setAttribute("aria-label", c.chrome.cards);
+    const evidence = add("ol", "", "clue-list");
+    for (let i = 0; i <= index; i++) {
+      const letter = "ABC"[i];
+      const card = add("li", "", "", evidence);
+      add("strong", c["choice" + letter], "", card);
+      add("span", c["clue" + letter], "", card);
+    }
     if (index < 2) button([c.choiceB, c.choiceC][index], () => cards(index + 1));
     else button(c.next, () => finish(c.end, c.resultA), "primary");
+    button(c.chrome.back, () => index > 0 ? cards(index - 1) : initial(true), "back");
   }
   function initial(focus = false) {
-    reset(c.character, focus);
+    reset(c.character, focus ? "replay" : "", focus);
     if (c.mode === "incoming-call") add("div", "☎", "call").setAttribute("aria-hidden", "true");
     add("p", c.opening);
     switch (c.mode) {
       case "incoming-call":
-        button(c.choiceA, () => finish(c.choiceA, c.resultA), "primary");
-        button(c.choiceB, () => finish(c.choiceB, c.resultB), "reject");
+        button(c.choiceA, () => finish(c.choiceA, c.resultA, { eyebrow: c.chrome.accept }), "primary");
+        button(c.choiceB, () => finish(c.choiceB, c.resultB, { eyebrow: c.chrome.missed }), "reject");
         break;
       case "character-inbox":
-        button(c.choiceA, () => finish(c.choiceA, c.resultA), "", c.clueA);
-        button(c.choiceB, () => finish(c.choiceB, c.resultB), "", c.clueB);
+        button(c.choiceA, () => finish(c.choiceA, c.resultA, { eyebrow: c.chrome.from + " · " + c.choiceA }), "inbox", c.clueA);
+        button(c.choiceB, () => finish(c.choiceB, c.resultB, { eyebrow: c.chrome.from + " · " + c.choiceB }), "inbox", c.clueB);
         break;
       case "clue-cards":
         button(c.choiceA, () => cards(0), "primary");
         break;
       case "memory-check":
         button(c.next, () => {
-          reset(c.question, true);
-          button(c.choiceA, () => finish(c.end, c.resultA, c.choiceA));
-          button(c.choiceB, () => finish(c.end, c.resultB, c.choiceB));
+          reset(c.question, "question", true);
+          button(c.choiceA, () => finish(c.end, c.resultA, { selected: c.choiceA, eyebrow: c.chrome.right }));
+          button(c.choiceB, () => finish(c.end, c.resultB, { selected: c.choiceB, eyebrow: c.chrome.wrong }));
+          button(c.chrome.back, () => initial(true), "back");
         }, "primary");
         break;
       default:
-        button(c.choiceA, () => finish(c.end, c.resultA, c.choiceA));
-        button(c.choiceB, () => finish(c.end, c.resultB, c.choiceB));
+        button(c.choiceA, () => finish(c.end, c.resultA, { selected: c.choiceA }));
+        button(c.choiceB, () => finish(c.end, c.resultB, { selected: c.choiceB }));
     }
   }
   initial();
@@ -194,7 +303,7 @@ function mountTemplate(c) {
 
 export function buildPlayableTemplate(c) {
   if (!Object.hasOwn(playableTemplates, c.mode)) throw new TypeError("Unknown playable template");
-  const data = JSON.stringify({ ...c, color: playableTemplates[c.mode].color }).replaceAll("<", "\\u003c");
-  return playableDocument('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' + templateCss + templateShell, "(" + mountTemplate.toString() + ")(" + data + ")");
+  const locale = playableLocale(c);
+  const data = JSON.stringify({ ...c, color: playableTemplates[c.mode].color, chrome: chrome[locale] }).replaceAll("<", "\\u003c");
+  return playableDocument('<!doctype html><html lang="' + locale + '"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' + templateCss + templateShell, "(" + mountTemplate.toString() + ")(" + data + ")");
 }
-

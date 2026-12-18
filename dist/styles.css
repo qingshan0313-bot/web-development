@@ -3111,3 +3111,75 @@ dialog.ec::backdrop{background:#13182080}
 .ec-shot strong{overflow-wrap:anywhere}
 .ec #ec-materials{display:grid;gap:5px}
 .ec #ec-materials button{overflow-wrap:anywhere}
+
+
+/* H5 editor controls: do not apply to the exported creative. */
+.ad-template-bar, .ad-preview-controls, .ad-preview-size-picker {
+  display: flex; gap: 7px; flex-wrap: wrap; align-items: center;
+}
+.ad-template-bar { margin: -4px 0 8px; }
+.ad-template-bar .button, .ad-preview-controls .button { margin: 0; min-height: 38px; }
+.ad-editor-hint { color: #49566f; margin: 0 0 12px; font-size: 12px; line-height: 1.55; }
+.ad-template-dialog {
+  box-sizing: border-box; color: #232734; width: min(680px, calc(100vw - 24px));
+  max-height: min(82dvh, 710px); overflow: auto; border: 1px solid var(--line);
+  border-radius: 16px; padding: clamp(13px, 3vw, 23px); margin: auto;
+  box-shadow: 0 16px 55px #17234a33;
+}
+.ad-template-dialog::backdrop { background: #141c3590; }
+.ad-template-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ad-template-dialog-head h2 { margin: 0; font-size: 19px; }
+.ad-template-dialog-head .button { margin: 0; }
+.ad-template-search {
+  box-sizing: border-box; display: block; width: 100%; margin-top: 12px; padding: 8px 10px;
+  min-height: 41px; border-radius: 8px; border: 1px solid #b6c2d7; color: #191f31; background: #fff;
+}
+.ad-template-results { font-size: 12px; color: #506078; margin: 10px 0; }
+.ad-template-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 9px; }
+.ad-template-card {
+  display: flex; flex-direction: column; justify-content: start; gap: 5px; text-align: left;
+  background: #f7f9fd; border: 1px solid #d9e2f1; border-radius: 10px;
+  min-height: 96px; padding: 12px; color: #25334a; overflow-wrap: anywhere;
+}
+.ad-template-card:hover { background: #edf4ff; }
+.ad-template-card[aria-pressed="true"] { border-color: #306dc1; background: #edf4ff; }
+.ad-template-tag { color: #214f88; font-size: 11px; }
+.ad-template-card small { color: #52617a; line-height: 1.5; }
+.ad-template-search:focus-visible, .ad-template-card:focus-visible,
+.ad-template-bar button:focus-visible, .ad-preview-toolbar :focus-visible {
+  outline: 2px solid #175ebe; outline-offset: 2px;
+}
+.playable-stage:has(.ad-preview-toolbar) { gap: 11px; padding: 15px; }
+.playable-stage:has(.ad-preview-toolbar) iframe {
+  width: min(100%, 360px, 39dvh); display: block; border-radius: 19px;
+}
+.playable-stage[data-viewport="large"] iframe { width: min(100%, 422px); }
+.ad-preview-toolbar {
+  width: min(100%, 550px); padding: 10px 12px; background: #fff; border: 1px solid #dce3ef; border-radius: 10px;
+}
+.ad-preview-controls { justify-content: space-between; }
+.ad-preview-size-picker [aria-pressed="true"] { color: #1e5192; border-color: #95b4dc; background: #eff5ff; }
+.ad-live-control {
+  display: inline-flex; align-items: center; gap: 7px; margin-top: 7px;
+  min-height: 29px; color: #2d4768; font-size: 12px; cursor: pointer;
+}
+.ad-preview-state, .ad-preview-note { margin: 5px 0 0; font-size: 12px; line-height: 1.45; }
+.ad-preview-state { color: #38576e; font-weight: 550; }
+.ad-preview-state[data-state="stale"] { color: #754707; }
+.ad-preview-state[data-state="ready"] { color: #24563e; }
+.ad-preview-note { color: #56627b; }
+.ad-preview-budget { width: min(100%, 340px); color: #415675; }
+.ad-preview-budget-label { margin: 0; text-align: center; font-size: 12px; }
+.ad-preview-meter { width: 100%; height: 8px; accent-color: #3876d1; }
+.ad-preview-budget[data-weight="near"] .ad-preview-meter,
+.ad-preview-budget[data-weight="over"] .ad-preview-meter { accent-color: #9e5c12; }
+.ad-preview-budget[data-weight="over"], #ad-status[data-tone="warning"] { color: #813d14; }
+#ad-status[data-tone="success"] { color: #24563e; }
+.editor-layout:has(.ad-preview-toolbar) .panel-heading { scroll-margin-top: 80px; }
+@media (max-width: 680px) {
+  .playable-stage:has(.ad-preview-toolbar) { padding: 10px; }
+  .playable-stage:has(.ad-preview-toolbar) iframe { width: min(100%, 345px); }
+  .ad-template-bar .button, .ad-preview-controls .button { min-height: 44px; }
+  .ad-template-card { min-height: 76px; }
+}
+.preview-panel:has(.playable-stage[data-viewport="large"]) { position: static; }

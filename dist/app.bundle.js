@@ -4823,223 +4823,391 @@ return { setupChoiceEditor };
 const playable_runtimeModule = (() => {
 // Serialized into each ad. The host supplies the MRAID bridge, never fetch it.
 function runPlayable(mount) {
-  let ready = false,
-    mounted = false,
-    active = false,
-    hidden = false,
-    visible = true,
-    away = false;
-  const sdk = window.mraid,
-    timers = new Set(),
-    media = new Set(),
-    resume = new Set();
-  let interacted = false,
-    wakeVideo,
-    onVisible,
-    onHidden;
+  let ready = false, mounted = false, active = false, disposed = false;
+  let pageHidden = false, frozen = false, hostHidden = false;
+  let viewable = true, exposure = null, interacted = false, openAfter = 0;
+  let readinessCheck;
+  const sdk = window.mraid;
+  const timers = new Set(), plainMedia = new Map(), loops = new Map(), resume = new Map();
+  const listeners = [];
+
+  function bind(target, event, fn, options) {
+    if (typeof target?.addEventListener !== "function") return false;
+    try {
+      target.addEventListener(event, fn, options);
+      listeners.push(() => target.removeEventListener?.(event, fn, options));
+      return true;
+    } catch {
+      // Older bridge implementations can reject event names they do not support.
+      return false;
+    }
+  }
+  function stateOf(bridge = sdk) {
+    try { return bridge?.getState?.(); } catch { return undefined; }
+  }
+  function pause(el) {
+    try { el.pause(); } catch {}
+  }
+  function play(el, fail = () => {}) {
+    try {
+      const result = el.play();
+      if (result && typeof result.then === "function") result.then(undefined, fail);
+    } catch (error) { fail(error); }
+  }
+  function sourceOf(el) { return el.getAttribute?.("src") || el.currentSrc || el.src || ""; }
   function schedule(job) {
+    if (!active || job.id != null) return;
+    const version = ++job.version;
     job.since = performance.now();
     job.id = window.setTimeout(() => {
+      if (job.version !== version) return;
+      job.id = null;
       if (active && timers.delete(job)) job.fn();
     }, job.ms);
   }
+  function stopTimer(job, keepRemaining) {
+    if (job.id == null) return;
+    window.clearTimeout(job.id);
+    job.id = null;
+    job.version++;
+    if (keepRemaining)
+      job.ms = Math.max(0, job.ms - Math.max(0, performance.now() - job.since));
+  }
+  function stop() {
+    for (const job of timers) stopTimer(job, true);
+    for (const [el] of plainMedia) {
+      if (!el.paused && !el.ended) resume.set(el, sourceOf(el));
+      pause(el);
+    }
+    for (const loop of loops.values()) loop.hide();
+  }
+  function dispose() {
+    disposed = true;
+    window.clearTimeout(readinessCheck);
+    for (const fn of listeners.splice(0)) {
+      try { fn(); } catch {}
+    }
+    for (const job of timers) stopTimer(job, false);
+    timers.clear();
+    for (const [el, cleanup] of plainMedia) {
+      cleanup();
+      pause(el);
+    }
+    for (const loop of loops.values()) loop.dispose();
+    plainMedia.clear();
+    loops.clear();
+    resume.clear();
+  }
   function sync() {
-    const show = ready && !hidden && visible && !document.hidden && !away;
+    const show = !disposed && ready && !hostHidden && (exposure ?? viewable)
+      && !document.hidden && !pageHidden && !frozen;
     if (show === active) return;
     active = show;
     if (!active) {
-      onHidden?.();
-      for (const job of timers) {
-        window.clearTimeout(job.id);
-        job.ms = Math.max(0, job.ms - (performance.now() - job.since));
-      }
-      for (const el of media) {
-        if (!el.paused && !el.ended) resume.add(el);
-        el.pause();
-      }
+      stop();
       return;
     }
     if (!mounted) {
       mounted = true;
       const template = document.getElementById("creative");
+      if (!template) return;
       template.replaceWith(template.content);
       mount(api);
-      return;
+    } else {
+      const pausedMedia = [...resume];
+      resume.clear();
+      for (const [el, src] of pausedMedia)
+        if (src && sourceOf(el) === src && !el.ended && plainMedia.has(el)) play(el);
+      for (const loop of loops.values()) loop.show();
     }
-    for (const el of resume) if (el.src && !el.ended) el.play().catch(() => {});
-    resume.clear();
-    onVisible?.();
     for (const job of timers) schedule(job);
   }
+  function track(el) {
+    if (!el || plainMedia.has(el) || loops.has(el)) return;
+    // A pending play promise can still dispatch playing after the ad was hidden.
+    const guard = () => { if (!active || disposed) pause(el); };
+    el.addEventListener?.("playing", guard);
+    plainMedia.set(el, () => el.removeEventListener?.("playing", guard));
+    if (!active) {
+      if (!el.paused && !el.ended) resume.set(el, sourceOf(el));
+      pause(el);
+    }
+  }
+  function loopVideo(video, source, poster, animation) {
+    if (!video?.parentElement || !source || loops.has(video)) return;
+    const cleanup = plainMedia.get(video);
+    if (cleanup) {
+      cleanup();
+      plainMedia.delete(video);
+      resume.delete(video);
+    }
+    const art = video.parentElement;
+    const cover = document.createElement("img");
+    cover.alt = "";
+    cover.style.cssText =
+      "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:inherit;pointer-events:none";
+    if (poster) {
+      cover.src = poster;
+      art.append(cover);
+      video.poster = poster;
+    }
+    let usingAnimation = false, waitingForTap = false, held = false;
+    let watch, paint, version = 0, retries = 0;
+    let last = 0, lastMotion = 0, steadySince = 0, pending = false;
+
+    function cancelWork() {
+      ++version;
+      if (watch != null) window.clearTimeout(watch);
+      if (paint != null) video.cancelVideoFrameCallback?.(paint);
+      watch = paint = undefined;
+      pending = false;
+    }
+    function setCover(src) {
+      if (!src) {
+        cover.hidden = true;
+        cover.removeAttribute("src");
+        return;
+      }
+      if (cover.getAttribute?.("src") !== src) cover.src = src;
+      if (!cover.isConnected) art.append(cover);
+      cover.hidden = false;
+    }
+    function markMovement() {
+      if (Math.abs(video.currentTime - last) > .012) {
+        last = video.currentTime;
+        lastMotion = performance.now();
+        if (lastMotion - steadySince >= 1200) retries = 0;
+      }
+    }
+    function check(token) {
+      if (token !== version || !active || usingAnimation) return;
+      markMovement();
+      if (video.error || performance.now() - lastMotion >= 2800) {
+        recover(token);
+      } else {
+        watch = window.setTimeout(() => check(token), 800);
+      }
+    }
+    function start(reload = false) {
+      if (!active || usingAnimation || waitingForTap || held || pending) return;
+      cancelWork();
+      const token = version;
+      pending = true;
+      last = video.currentTime;
+      lastMotion = steadySince = performance.now();
+      video.hidden = false;
+      if (poster) setCover(poster);
+      if (reload) {
+        try { video.load(); } catch {}
+      }
+      watch = window.setTimeout(() => check(token), 1500);
+      play(video, (error) => {
+        if (token !== version) return;
+        pending = false;
+        if (error?.name === "AbortError") return;
+        recover(token, error?.name === "NotAllowedError");
+      });
+    }
+    function recover(token, needTap = false) {
+      if (token !== version || !active || usingAnimation) return;
+      cancelWork();
+      if (animation) {
+        usingAnimation = true;
+        setCover(animation);
+        pause(video);
+        video.hidden = true;
+      } else if (needTap) {
+        // Reloading does not grant autoplay permission. Retry on the next trusted touch.
+        waitingForTap = true;
+        setCover(poster);
+      } else if (retries++ < 2) {
+        start(true);
+      } else {
+        held = true;
+        setCover(poster);
+        pause(video);
+        video.hidden = true;
+      }
+    }
+    function wake(fromGesture = false) {
+      if (usingAnimation || pending || !active || ((waitingForTap || held) && !fromGesture)) return;
+      const reload = held;
+      if (fromGesture) {
+        waitingForTap = false;
+        held = false;
+      }
+      if (reload || video.paused || video.ended) start(reload);
+    }
+    video.onplaying = () => {
+      if (!active || usingAnimation || held) {
+        pause(video);
+        return;
+      }
+      pending = false;
+      const token = version;
+      const reveal = () => {
+        if (active && token === version && !usingAnimation && !video.paused) cover.hidden = true;
+      };
+      if (typeof video.requestVideoFrameCallback === "function") {
+        if (paint != null) video.cancelVideoFrameCallback?.(paint);
+        paint = video.requestVideoFrameCallback(reveal);
+      } else reveal();
+    };
+    video.ontimeupdate = () => {
+      if (active && !usingAnimation) markMovement();
+    };
+    video.onerror = () => {
+      // Ignore delayed errors from superseded loads or from a deliberate still fallback.
+      if (!held && (video.error || pending)) recover(version);
+    };
+    video.onended = () => {
+      if (!active || usingAnimation || held) return;
+      try { video.currentTime = 0; } catch {}
+      start();
+    };
+    video.muted = video.defaultMuted = video.loop = video.playsInline = true;
+    video.setAttribute("webkit-playsinline", "");
+    video.preload = "auto";
+    video.src = source;
+    const controller = {
+      wake,
+      show() {
+        if (usingAnimation) setCover(animation);
+        else wake();
+      },
+      hide() {
+        cancelWork();
+        pause(video);
+        if (usingAnimation) setCover(poster);
+      },
+      dispose() {
+        this.hide();
+        video.onplaying = video.ontimeupdate = video.onerror = video.onended = null;
+        cover.remove?.();
+      },
+    };
+    loops.set(video, controller);
+    start();
+  }
+  function httpsTarget(value) {
+    if (typeof value !== "string" || !/^https:\/\//i.test(value.trim())) return null;
+    if (typeof URL === "function") {
+      try {
+        const url = new URL(value);
+        if (url.protocol !== "https:" || url.username || url.password) return null;
+        const device = typeof navigator === "object" ? navigator : {};
+        const agent = device.userAgent || "";
+        const apple = /iPhone|iPad|iPod/i.test(agent)
+          || (device.platform === "MacIntel" && device.maxTouchPoints > 1);
+        const android = /Android/i.test(agent);
+        if ((apple && url.hostname === "play.google.com")
+          || (android && ["apps.apple.com", "itunes.apple.com"].includes(url.hostname))) return null;
+        return url.href;
+      } catch { return null; }
+    }
+    return /^https:\/\/[^@\s/]+(?:[/?#]\S*)?$/i.test(value) ? value : null;
+  }
   const api = {
-    loopVideo(video, source, poster, animation) {
-      media.add(video);
-      const art = video.parentElement;
-      const cover = document.createElement("img");
-      cover.alt = "";
-      cover.style.cssText =
-        "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:inherit;pointer-events:none";
-      if (poster) {
-        cover.src = poster;
-        art.append(cover);
-        video.poster = poster;
-      }
-      let failed = false,
-        last = -1,
-        watch,
-        attempts = 0;
-      function fallback() {
-        if (!active || failed) return;
-        if (animation) {
-          failed = true;
-          window.clearTimeout(watch);
-          cover.src = animation;
-          if (!cover.isConnected) art.append(cover);
-          cover.hidden = false;
-          video.pause();
-          video.hidden = true;
-          return;
-        }
-        if (poster) cover.hidden = false;
-        if (attempts++ < 2) {
-          video.load();
-          play();
-        }
-      }
-      function check() {
-        if (!active || failed) return;
-        if (video.error || video.paused || video.currentTime === last) {
-          fallback();
-          return;
-        }
-        last = video.currentTime;
-        watch = window.setTimeout(check, 1500);
-      }
-      function play() {
-        if (!active || failed) return;
-        window.clearTimeout(watch);
-        last = video.currentTime;
-        watch = window.setTimeout(check, 1800);
-        video.play().catch((e) => {
-          if (e.name !== "AbortError") fallback();
-        });
-      }
-      video.onplaying = () => {
-        if (!active || failed) {
-          video.pause();
-          return;
-        }
-        attempts = 0;
-        const reveal = () => {
-          if (active && !failed && !video.paused) cover.hidden = true;
-        };
-        if (video.requestVideoFrameCallback)
-          video.requestVideoFrameCallback(reveal);
-        else reveal();
-      };
-      video.onerror = fallback;
-      video.onended = () => {
-        if (active && !failed) {
-          video.currentTime = 0;
-          play();
-        }
-      };
-      video.muted = video.defaultMuted = video.loop = video.playsInline = true;
-      video.setAttribute("webkit-playsinline", "");
-      video.preload = "auto";
-      video.src = source;
-      wakeVideo = () => {
-        if (!failed && (video.paused || video.ended)) play();
-      };
-      onVisible = () => {
-        if (failed) {
-          cover.src = animation;
-          return;
-        }
-        play();
-      };
-      onHidden = () => {
-        window.clearTimeout(watch);
-        if (failed && poster) cover.src = poster;
-      };
-      play();
-    },
+    loopVideo,
     wakeVideo() {
-      wakeVideo?.();
+      for (const loop of loops.values()) loop.wake(interacted && active);
     },
-    track(...elements) {
-      for (const el of elements) if (el) media.add(el);
-    },
-    get interacted() {
-      return interacted && active;
-    },
+    track(...elements) { for (const el of elements) track(el); },
+    get interacted() { return interacted && active; },
     setTimeout(fn, ms) {
-      const job = { fn, ms };
-      timers.add(job);
-      if (active) schedule(job);
+      const job = { fn, ms: Math.max(0, Number(ms) || 0), version: 0, id: null };
+      if (!disposed) {
+        timers.add(job);
+        schedule(job);
+      }
       return job;
     },
     clearTimeout(job) {
-      if (timers.delete(job)) window.clearTimeout(job.id);
+      if (timers.delete(job)) stopTimer(job, false);
     },
     open(url) {
-      if (!active || !interacted) return;
+      if (!active || !interacted || performance.now() < openAfter) return false;
+      const target = httpsTarget(url);
+      if (!target) return false;
       const bridge = window.mraid;
-      if (bridge) {
-        if (
-          bridge.getState?.() === "loading" ||
-          typeof bridge.open !== "function"
-        )
-          return;
-        bridge.open(url);
-      } else if (
-        location.protocol === "file:" ||
-        ["localhost", "127.0.0.1"].includes(location.hostname)
-      )
-        location.href = url;
+      try {
+        if (bridge) {
+          const state = stateOf(bridge);
+          if (state === "loading" || state === "hidden" || typeof bridge.open !== "function") return false;
+          bridge.open(target);
+        } else if (location.protocol === "file:"
+          || ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+          location.href = target;
+        } else return false;
+        openAfter = performance.now() + 600;
+        return true;
+      } catch { return false; }
     },
   };
   function init() {
-    if (ready) return;
-    if (sdk?.addEventListener) {
-      hidden = sdk.getState?.() === "hidden";
-      visible = sdk.isViewable?.() !== false;
-      sdk.addEventListener("viewableChange", (v) => {
-        visible = v;
+    if (ready || disposed) return;
+    window.clearTimeout(readinessCheck);
+    hostHidden = stateOf() === "hidden";
+    if (sdk) {
+      try { viewable = sdk.isViewable?.() !== false; } catch {}
+      bind(sdk, "viewableChange", (value) => {
+        if (typeof value !== "boolean") return;
+        viewable = value;
+        // viewableChange(false) remains a hard stop until the next positive signal.
+        if (!value) exposure = false;
+        else exposure = null;
         sync();
       });
-      sdk.addEventListener("stateChange", (state) => {
-        hidden = state === "hidden";
+      bind(sdk, "exposureChange", (value) => {
+        if (typeof value !== "number" || !Number.isFinite(value)) return;
+        exposure = value > 0;
+        sync();
+      });
+      bind(sdk, "stateChange", (state) => {
+        if (typeof state !== "string") return;
+        hostHidden = state === "hidden" || state === "loading";
         sync();
       });
     }
     ready = true;
     sync();
   }
-  for (const name of ["pointerdown", "touchstart", "keydown", "click"])
-    document.addEventListener(
-      name,
-      (e) => {
-        if (!active) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          return;
+  for (const name of ["pointerdown", "touchstart", "keydown", "click", "touchend"]) {
+    bind(document, name, (event) => {
+      if (!active) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (event.isTrusted) {
+        interacted = true;
+        if (name === "click" || name === "touchend" || name === "keydown") {
+          for (const loop of loops.values()) loop.wake(true);
         }
-        if (e.isTrusted) interacted = true;
-      },
-      { capture: true, passive: false },
-    );
-  document.addEventListener("visibilitychange", sync);
-  window.addEventListener("pagehide", () => {
-    away = true;
+      }
+    }, { capture: true, passive: false });
+  }
+  bind(document, "visibilitychange", sync);
+  bind(document, "freeze", () => { frozen = true; sync(); });
+  bind(document, "resume", () => { frozen = false; sync(); });
+  bind(window, "pagehide", (event) => {
+    pageHidden = true;
     sync();
+    if (event?.persisted === false) dispose();
   });
-  window.addEventListener("pageshow", () => {
-    away = false;
-    sync();
-  });
-  if (sdk?.getState?.() === "loading") sdk.addEventListener("ready", init);
-  else init();
+  bind(window, "pageshow", () => { pageHidden = false; frozen = false; sync(); });
+  if (stateOf() === "loading") {
+    bind(sdk, "ready", init);
+    // Some embedded bridges transition state but miss the ready callback.
+    let polls = 0;
+    function checkReady() {
+      if (ready || disposed) return;
+      const state = stateOf();
+      if (state && state !== "loading") init();
+      else if (++polls < 20) readinessCheck = window.setTimeout(checkReady, 250);
+    }
+    readinessCheck = window.setTimeout(checkReady, 250);
+  } else init();
 }
 function playableDocument(html, code) {
   const start = html.indexOf("<style>");
@@ -5072,6 +5240,7 @@ const keyboardCss = `.keys{display:grid;gap:5px;background:#201a23ed;border-radi
 
 .keys .jp-row{display:grid;grid-template-columns:1fr 1.25fr 1.25fr 1.25fr 1fr}
 .keys .jp-row .wide{font-size:clamp(9px,2.8cqw,13px)}
+.keys button:focus-visible{outline:2px solid #c8aaff;outline-offset:1px}
 .keys .kana{touch-action:none;user-select:none;-webkit-touch-callout:none}
 .flick{position:fixed;transform:translate(-50%,-50%);pointer-events:none;display:grid;grid-template-columns:repeat(3,34px);grid-template-rows:repeat(3,34px);z-index:5}
 .flick span{background:#322934;color:white;border-radius:7px;display:grid;place-items:center}
@@ -5086,24 +5255,37 @@ function keyboard(input, keys, update, start) {
     return el;
   }
   let mode = 0;
+  let discard = () => {};
+  const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("ja", { granularity: "grapheme" }) : null;
+  function graphemes(value) {
+    return segmenter ? Array.from(segmenter.segment(value), p => p.segment) : Array.from(value);
+  }
+  const labels = { "⌫": "削除", "←": "左へ移動", "→": "右へ移動", "小゛゜": "小文字・濁点・半濁点", "ABC": "英字キーボード", "123": "数字と記号のキーボード" };
+  function clearIfHidden() {
+    if (document.hidden) discard();
+  }
+  const cancelFlick = () => discard();
+  document.addEventListener("visibilitychange", clearIfHidden);
+  window.addEventListener("blur", cancelFlick);
   const rows = [
     ["あいうえお", "かきくけこ", "さしすせそ"],
     ["たちつてと", "なにぬねの", "はひふへほ"],
-    ["まみむめも", "や（ゆ）よ", "らりるれろ"],
+    ["まみむめも", ["や", "", "ゆ", "", "よ"], "らりるれろ"],
     ["小゛゜", "わをんー〜", "、。？！…"],
   ];
   const marks =
     "あぁ いぃ うぅゔ えぇ おぉ かが きぎ くぐ けげ こご さざ しじ すず せぜ そぞ ただ ちぢ つっづ てで とど はばぱ ひびぴ ふぶぷ へべぺ ほぼぽ やゃ ゆゅ よょ わゎ".split(
       " ",
     );
-  function press(k) {
+  function press(k, preserveFocus = false) {
+    if (!k) return;
     start();
     let a = input.selectionStart,
       b = input.selectionEnd;
-    const last = Array.from(input.value.slice(0, a)).pop() || "";
+    const last = graphemes(input.value.slice(0, a)).pop() || "";
     if (k === "←" || k === "→") {
-      const right = Array.from(input.value.slice(b))[0] || "";
-      const pos = k === "←" ? a - last.length : b + right.length;
+      const right = graphemes(input.value.slice(b))[0] || "";
+      const pos = a !== b ? (k === "←" ? a : b) : (k === "←" ? a - last.length : b + right.length);
       input.setSelectionRange(pos, pos);
     } else {
       if (k === "⌫") {
@@ -5111,23 +5293,26 @@ function keyboard(input, keys, update, start) {
         k = "";
       }
       if (k === "小゛゜") {
+        if (a !== b) return;
         const group = marks.find((s) => last && s.includes(last));
         if (!group) return;
         k = group[(group.indexOf(last) + 1) % group.length];
-        a--;
+        a -= last.length;
       }
       if (k === "スペース") k = " ";
       if (input.value.length - b + a + k.length <= input.maxLength)
         input.setRangeText(k, a, b, "end");
     }
-    input.focus({ preventScroll: true });
+    if (!preserveFocus) input.focus({ preventScroll: true });
     update();
   }
   function render() {
+    discard();
     keys.replaceChildren();
     function key(row, label, fn, cls = "") {
       const el = add("button", label, cls, row);
       el.type = "button";
+      if (labels[label]) el.setAttribute("aria-label", labels[label]);
       el.onmousedown = (e) => e.preventDefault();
       el.onclick = fn;
       return el;
@@ -5137,10 +5322,11 @@ function keyboard(input, keys, update, start) {
         row,
         chars[0],
         (e) => {
-          if (!e.detail) press(chars[0]);
+          if (!e.detail) press(chars[0], true);
         },
         "kana",
       );
+      el.setAttribute("aria-label", Array.from(chars).filter(Boolean).join("・"));
       let origin, tip;
       function index(e) {
         const dx = e.clientX - origin.x,
@@ -5156,7 +5342,7 @@ function keyboard(input, keys, update, start) {
               : 4;
       }
       function move(e) {
-        if (!origin) return;
+        if (!origin || origin.id !== e.pointerId) return;
         const i = index(e);
         Array.from(tip.children).forEach((node, j) =>
           node.classList.toggle("hit", i === j),
@@ -5165,24 +5351,32 @@ function keyboard(input, keys, update, start) {
       function clear() {
         origin = null;
         tip?.remove();
+        tip = null;
+        if (discard === clear) discard = () => {};
       }
       el.onpointerdown = (e) => {
         if (!e.isPrimary || e.button !== 0) return;
         e.preventDefault();
+        discard();
         el.setPointerCapture(e.pointerId);
-        origin = { x: e.clientX, y: e.clientY };
+        origin = { x: e.clientX, y: e.clientY, id: e.pointerId };
+        discard = clear;
         const r = el.getBoundingClientRect();
         tip = add("div", "", "flick", document.body);
         tip.style.left =
           Math.max(54, Math.min(innerWidth - 54, r.left + r.width / 2)) + "px";
         tip.style.top =
           Math.max(54, Math.min(innerHeight - 54, r.top + r.height / 2)) + "px";
-        for (const c of chars) add("span", c, "", tip);
+        tip.setAttribute("aria-hidden", "true");
+        for (const c of chars) {
+          const cell = add("span", c, "", tip);
+          if (!c) cell.style.visibility = "hidden";
+        }
         move(e);
       };
       el.onpointermove = move;
       el.onpointerup = (e) => {
-        if (origin) {
+        if (origin?.id === e.pointerId) {
           const c = chars[index(e)];
           clear();
           press(c);
@@ -5194,9 +5388,10 @@ function keyboard(input, keys, update, start) {
       key(
         row,
         label,
-        () => {
+        e => {
           mode = next;
           render();
+          if (!e.detail) keys.querySelector("button")?.focus({ preventScroll: true });
         },
         "wide",
       );
@@ -5205,46 +5400,51 @@ function keyboard(input, keys, update, start) {
         const row = add("div", "", "jp-row", keys);
         if (i === 0) toggle(row, "ABC", 1);
         if (i === 1) toggle(row, "123", 2);
-        if (i === 2) key(row, "←", () => press("←"), "wide");
-        if (i === 3) key(row, "→", () => press("→"), "wide");
+        if (i === 2) key(row, "←", e => press("←", !e.detail), "wide");
+        if (i === 3) key(row, "→", e => press("→", !e.detail), "wide");
         for (const c of chars)
-          c === "小゛゜" ? key(row, c, () => press(c), "kana") : flick(row, c);
+          c === "小゛゜" ? key(row, c, e => press(c, !e.detail), "kana") : flick(row, c);
         const k = ["⌫", "スペース", "？", "！"][i];
-        key(row, k, () => press(k), "wide");
+        key(row, k, e => press(k, !e.detail), "wide");
       });
     } else {
       for (const str of mode === 1
         ? ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
-        : ["1234567890", "@#%&*+-=", "「」〜…、。"]) {
+        : ["1234567890", "@#%&*+-=", "「」（）〜…、。"]) {
         const row = add("div", "", "", keys);
-        for (const k of str) key(row, k, () => press(k));
+        for (const k of str) key(row, k, e => press(k, !e.detail));
       }
       const row = add("div", "", "", keys);
       toggle(row, "あ", 0);
       toggle(row, mode === 1 ? "123" : "ABC", mode === 1 ? 2 : 1);
       for (const k of ["スペース", "？", "！", "⌫"])
-        key(row, k, () => press(k), "wide");
+        key(row, k, e => press(k, !e.detail), "wide");
     }
   }
   render();
+  return () => {
+    discard();
+    document.removeEventListener("visibilitychange", clearIfHidden);
+    window.removeEventListener("blur", cancelFlick);
+  };
 }
 const shell = `<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><title></title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#110e15;color:#fff;font:16px/1.55 -apple-system,"Hiragino Sans","Yu Gothic",sans-serif;display:grid;place-items:center;height:100vh;height:100dvh}main{position:relative;isolation:isolate;width:min(100%,56.25vh);height:100%;overflow:hidden;background:#17141a;--color:#754bfa;--light:#d1beff;--grad:linear-gradient(115deg,#8557ff,#5031df);container-type:inline-size}
 main.rin{--light:#ffd9aa;--color:#c56549;--grad:linear-gradient(110deg,#d97451,#ab493e)}
-#art{position:absolute;inset:0;z-index:-2;background:center 25%/cover no-repeat var(--image);transition:transform .9s}
+#art{pointer-events:none;position:absolute;inset:0;z-index:-2;background:center 25%/cover no-repeat var(--image);transition:transform .9s}
 main:before{content:"";position:absolute;inset:0;background:linear-gradient(#0d061655,transparent 20%,transparent 38%,#100c1c66 57%,#100b19ef 98%);z-index:-1}
 header{display:flex;align-items:center;gap:8px;padding:max(16px,env(safe-area-inset-top)) 5% 0;text-shadow:0 1px 8px #1007}header strong{margin-left:auto;letter-spacing:-1px;font:900 26px/1 Arial;letter-spacing:-1px}.rin strong{font-size:21px}
 button,input{font:inherit;color:inherit;border:none}button{cursor:pointer;touch-action:manipulation;font-weight:650;background:transparent;transition:transform .15s}button:active{transform:scale(.97)}button:focus-visible{outline:2px solid white;outline-offset:2px}header button{width:38px;height:38px;display:grid;place-items:center;border-radius:100%;background:#130f1c93;border:1px solid #fff4}svg{width:20px;height:20px;stroke:white;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
 section{position:absolute;bottom:max(7%,calc(env(safe-area-inset-bottom) + 17px));width:90%;left:5%;max-height:80%;overflow:auto;scrollbar-width:none;font-size:clamp(14px,4cqw,18px)}
 .card{border:1px solid #ffffff29;background:linear-gradient(135deg,#282434f5,#15121df5);border-radius:22px;padding:6% 5%;text-align:center;box-shadow:0 12px 32px #08051140}.intro{margin:0 3% 15%}.kicker{font-size:.72em;color:var(--light);font-weight:700;letter-spacing:.13em}h1{font-size:1.43em;line-height:1.4;margin:9px 0;text-wrap:balance}p{margin:8px 0 18px;font-size:.88em;color:#f4edf5df;text-wrap:pretty}
 .primary,.option{width:100%;padding:13px 5px;border-radius:14px;background:var(--grad);box-shadow:inset 0 1px #fff4,0 3px #16083355;font-size:.98em}
-.option{margin-top:9px;text-align:left;background:#fcfaff;color:#271d39;display:flex;align-items:center;gap:12px;padding:11px 12px}.option small{background:#ede7ff;color:#653ce5;font-weight:bold;border-radius:10px;padding:4px 10px}.option:after{content:"›";margin-left:auto;color:#8f81ae;font-size:22px}
+.option{margin-top:9px;text-align:left;background:#fcfaff;color:#271d39;display:flex;align-items:center;gap:12px;padding:11px 12px}.option small{background:#ede7ff;color:#653ce5;font-weight:bold;border-radius:10px;padding:4px 10px}.option span{min-width:0;overflow-wrap:anywhere}.option small,.option:after{flex-shrink:0}.option:after{content:"›";margin-left:auto;color:#8f81ae;font-size:22px}
 .line{background:#191621ed;padding:12px 16px;border-radius:17px 17px 17px 4px;width:fit-content;max-width:92%;margin-top:7px;overflow-wrap:anywhere;white-space:pre-line;border:1px solid #fff2;box-shadow:0 3px 14px #0e061b25}.me{margin-left:auto;background:var(--grad);border-radius:17px 17px 4px 17px}.meta{font-size:.74em;text-shadow:0 1px 4px #000;margin:5px}.right{text-align:right}.hint{display:flex;align-items:center;gap:10px;justify-content:center;margin-top:20px;font-size:.82em;font-weight:bold}.hint:before,.hint:after{content:"";height:1px;background:#fff5;flex:1}
 form{display:flex;gap:6px;background:#fffcf8;border-radius:26px;margin-top:18px;padding:5px}input{background:none;min-width:0;flex:1;outline:none;color:#261927;padding:6px 10px;font-size:16px}form button{background:var(--grad);color:white;font-size:14px;border-radius:24px;padding:9px 16px}form button:disabled{opacity:.55}
 footer{position:absolute;bottom:max(1.3%,env(safe-area-inset-bottom));text-align:center;width:100%;font-size:clamp(8px,2.5cqw,11px);color:#ffffffac}.tags{font-size:.78em;margin:10px 0 18px;color:var(--light)}.line,.card,.option,form,.hint{animation:rise .28s ease-out both}@keyframes rise{from{opacity:0;translate:0 9px}}
 @media(max-height:520px){main{width:min(100%,460px)}#art{background-position:50% 30%}section{bottom:3%;max-height:76%}.intro{margin:0}.card{padding:10px}.line,.option{padding:6px 11px}footer{display:none}form,.hint{margin-top:6px}header{padding-top:6px}}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}#art{transform:none!important}}
 header strong{display:flex;align-items:center;gap:7px;font-size:21px;letter-spacing:-.6px}header img{width:35px;height:35px;object-fit:contain;border-radius:10px;flex-shrink:0}header strong span{min-width:0;overflow-wrap:anywhere}.brand{display:block;width:58px;height:58px;object-fit:contain;margin:0 auto 8px;border-radius:16px} .card .primary{background:linear-gradient(110deg,#8961eb,#643ad7)}
 
 .rin section:has(form){bottom:max(4.7%,calc(env(safe-area-inset-bottom) + 20px));max-height:84%}
@@ -5273,6 +5473,11 @@ ${keyboardCss}
  .rin .thread .me{margin-top:auto}
 }
 @media(max-height:550px){.rin section:has(form){top:max(51px,calc(97% - 288px))}}
+.rin .input-switch{flex:none;align-self:flex-end;padding:3px 10px;min-height:28px;margin:0 0 4px;background:#17131ee8;border:1px solid #fff4;border-radius:14px;font-size:11px}
+.card .replay{margin-top:6px;padding:8px 10px;min-height:44px;color:var(--light)}
+.rin section.native-input{overflow-y:auto}
+.rin section.native-input .thread{flex:1 1 auto}
+@media(max-height:385px){.rin section:has(form){overflow-y:auto}.rin .thread{flex:0 0 72px}}
 .rin .waiting .keys{pointer-events:none;opacity:.7}
 .rin #art video{width:100%;height:100%;object-fit:cover;object-position:center 35%}
 @media(max-height:550px){.rin section:has(form){bottom:3%;max-height:calc(97% - 51px)}.rin section:has(form) form{margin:5px 0}.rin .keys{gap:3px;padding:4px}.rin .keys button{height:clamp(21px,6vh,28px)}}
@@ -5296,13 +5501,13 @@ ${keyboardCss}
  .ghost .card{padding:10px}
 }
 </style>
-<main class=""><div id="art"></div><header><button id="sound" aria-label="音声を切り替える"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z"/><path id="waves" d="M16 9l6 6m0-6-6 6"/></svg></button><button id="restart" aria-label="最初から"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg></button><strong><img hidden alt=""><span></span></strong></header>
+<main class=""><div id="art" aria-hidden="true"></div><header><button id="sound" aria-label="音声を切り替える"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z"/><path id="waves" d="M16 9l6 6m0-6-6 6"/></svg></button><button id="restart" aria-label="最初から"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg></button><strong><img hidden alt=""><span></span></strong></header>
 <section aria-live="polite"></section><footer></footer></main>
 `;
 function scene(c, keyboard) {
   const ghost = c.mode === "branch",
     music = new Audio(),
-    samples = c.voices,
+    samples = Array.isArray(c.voices) ? c.voices : [],
     voice = new Audio(),
     $ = (s) => document.querySelector(s),
     box = $("section");
@@ -5326,6 +5531,7 @@ function scene(c, keyboard) {
   api.track(video, music, voice);
   if (c.music) music.src = c.music;
   if (!c.music && !samples.some(Boolean)) $("#sound").hidden = true;
+  let disposeKeyboard, resetBranch, voiceEpoch = 0;
   let muted = false,
     begun = false,
     step = 0,
@@ -5359,10 +5565,10 @@ function scene(c, keyboard) {
   function speak(i, fn) {
     if (!samples[i]) return wait(1350, fn);
     music.volume = 0.11;
-    let done = false;
+    const epoch = ++voiceEpoch;
     function next() {
-      if (done) return;
-      done = true;
+      if (epoch !== voiceEpoch) return;
+      voiceEpoch++;
       voice.onended = voice.onerror = null;
       music.volume = 0.34;
       fn();
@@ -5386,6 +5592,7 @@ function scene(c, keyboard) {
   }
   function btn(text, fn, parent = box) {
     const b = add("button", text, "primary", parent);
+    b.type = "button";
     b.onclick = fn;
     return b;
   }
@@ -5400,32 +5607,44 @@ function scene(c, keyboard) {
         (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))
         ? c.ios
         : c.android;
-    api.open(url);
+    try { if (new URL(url).protocol === "https:") api.open(url); } catch {}
   }
   function finish() {
+    disposeKeyboard?.();
     box.replaceChildren();
+    box.classList.remove("native-input", "waiting");
     $("#art").style.transform = "scale(1.04)";
     const card = add("div", "", "card");
     const logo = $("header img").cloneNode();
     logo.className = "brand";
     card.append(logo);
     if (c.brand) add("div", c.brand, "kicker", card);
-    add("h1", c.end, "", card);
-    add("p", c.summary, "", card);
-    add("div", c.tags, "tags", card);
+    const heading = add("h1", c.end, "", card);
+    heading.tabIndex = -1;
+    if (c.summary) add("p", c.summary, "", card);
+    if (c.tags) add("div", c.tags, "tags", card);
     btn(c.cta, store, card);
+    btn("もう一度", restart, card).className = "replay";
+    box.scrollTop = 0;
+    heading.focus({ preventScroll: true });
   }
-  $("#restart").onclick = () => {
+  function restart() {
     clearTimeout(timer);
+    voiceEpoch++;
+    disposeKeyboard?.();
+    disposeKeyboard = null;
+    resetBranch?.();
     voice.onended = voice.onerror = null;
     voice.pause();
     voice.removeAttribute("src");
+    voice.load();
     music.currentTime = 0;
     music.volume = 0.34;
     step = 0;
     $("#art").style.transform = "";
     init();
-  };
+  }
+  $("#restart").onclick = restart;
   const init = ghost ? branch() : chat();
   icons();
   init();
@@ -5481,20 +5700,25 @@ function scene(c, keyboard) {
           box.replaceChildren();
           $("#art").style.transform = "scale(1.06)";
           line(c.cry);
-          speak(0, choose);
-          setTimeoutSafe();
+          let questionReady = false, voiceReady = false;
+          const revealChoices = () => {
+            if (questionReady && voiceReady) choose();
+          };
+          second = setTimeout(() => {
+            line(c.ask);
+            questionReady = true;
+            revealChoices();
+          }, 850);
+          speak(0, () => {
+            voiceReady = true;
+            revealChoices();
+          });
         },
         card,
       );
     }
     let second;
-    function setTimeoutSafe() {
-      const first = box.firstChild;
-      clearTimeout(second);
-      second = setTimeout(() => {
-        if (first.isConnected) line(c.ask);
-      }, 850);
-    }
+    resetBranch = () => clearTimeout(second);
 
     return init;
   }
@@ -5509,6 +5733,8 @@ function scene(c, keyboard) {
       const f = add("form", ""),
         input = add("input", "", "", f),
         send = add("button", "送信", "", f);
+      let composing = false;
+      send.type = "submit";
       input.placeholder = c.hint;
       input.autocomplete = "off";
       input.maxLength = 90;
@@ -5517,26 +5743,45 @@ function scene(c, keyboard) {
       input.setAttribute("aria-label", "メッセージ");
       const keys = add("div", "", "keys");
       keys.setAttribute("aria-label", "日本語キーボード");
+      keys.setAttribute("role", "group");
+      const toggle = add("button", "端末のキーボード", "input-switch");
+      toggle.type = "button";
+      toggle.setAttribute("aria-pressed", "false");
+      toggle.onclick = () => {
+        const native = box.classList.toggle("native-input");
+        keys.hidden = native;
+        input.blur();
+        input.inputMode = native ? "text" : "none";
+        toggle.textContent = native ? "かなキーに戻る" : "端末のキーボード";
+        toggle.setAttribute("aria-pressed", String(native));
+        input.focus({ preventScroll: true });
+      };
+      box.insertBefore(toggle, f);
 
       function update() {
-        send.disabled = !input.value.trim();
+        send.disabled = composing || !input.value.trim();
       }
       input.oninput = update;
+      input.addEventListener("compositionstart", () => { composing = true; update(); });
+      input.addEventListener("compositionend", () => { composing = false; update(); });
+      input.onkeydown = (e) => {
+        if (e.key === "Enter" && (e.isComposing || e.keyCode === 229)) e.preventDefault();
+      };
       update();
       input.onfocus = start;
       input.onclick = start;
-      keyboard(input, keys, update, start);
+      disposeKeyboard = keyboard(input, keys, update, start);
       thread.scrollTop = thread.scrollHeight;
       f.onsubmit = (e) => {
         e.preventDefault();
         const t = input.value.trim();
-        if (!t || !f.isConnected) return;
+        if (!t || composing || !f.isConnected) return;
         start();
         if (input.disabled) return;
         if (step++) return finish();
         input.blur();
         input.value = "";
-        input.disabled = send.disabled = keys.inert = true;
+        input.disabled = send.disabled = toggle.disabled = keys.inert = true;
         box.classList.add("waiting");
         message("あなた", "meta right");
         message(t, "line me");
@@ -5546,13 +5791,13 @@ function scene(c, keyboard) {
           status.remove();
           message(c.reply);
           box.classList.remove("waiting");
-          input.disabled = keys.inert = false;
+          input.disabled = toggle.disabled = keys.inert = false;
         });
       };
     }
     function init() {
       box.replaceChildren();
-      box.classList.remove("waiting");
+      box.classList.remove("waiting", "native-input");
       thread = add("div", "", "thread");
       message(c.who, "meta");
       message(c.hello);
@@ -5679,129 +5924,238 @@ const playableTemplates = {
   },
 };
 
-const templateShell = '<main><div id="art"></div><header><img id="logo" alt="" hidden><span id="brand"></span><button id="sound" hidden></button></header><section id="stage" aria-live="polite"></section><footer></footer></main>';
-const templateCss = '<style>' +
-  '*{box-sizing:border-box}body{margin:0;display:grid;place-items:center;background:#100e16;color:#fff;font:16px/1.45 system-ui,sans-serif;min-height:100dvh}' +
-  'main{position:relative;isolation:isolate;overflow:hidden;width:min(100%,56.25dvh);height:100dvh;background:radial-gradient(ellipse at 50% 23%,var(--color),#100e16 65%);display:grid;grid-template-rows:auto minmax(0,1fr) auto}' +
-  '#art{position:absolute;z-index:-2;inset:0;background:center 28%/cover no-repeat var(--art)}#art video{width:100%;height:100%;object-fit:cover}main:before{content:"";z-index:-1;position:absolute;inset:0;background:linear-gradient(#110e1677,transparent 20%,#110e1699 51%,#110e16ef)}' +
-  'header{display:flex;align-items:center;gap:9px;padding:17px 16px 8px;min-height:56px;font-weight:700;font-size:14px;overflow-wrap:anywhere}header img{width:30px;height:30px;object-fit:contain;border-radius:7px}#sound{margin-left:auto;border-radius:22px;white-space:nowrap;width:auto;font-size:12px;min-height:36px}' +
-  'section{align-self:end;max-height:100%;overflow-y:auto;overscroll-behavior:contain;padding:16px;scroll-padding:16px;display:grid;gap:9px}section>*{margin:0;overflow-wrap:anywhere}h1{font-size:clamp(19px,5vw,29px);line-height:1.2}p{white-space:pre-wrap;background:#151323ec;border:1px solid #ffffff34;padding:12px;border-radius:14px}' +
-  'button{cursor:pointer;touch-action:manipulation;min-height:44px;text-align:left;font:inherit;color:inherit;font-weight:650;background:#292439;border:1px solid #ffffff40;border-radius:13px;padding:10px 13px;white-space:pre-wrap;overflow-wrap:anywhere}button:focus-visible{outline:2px solid white;outline-offset:2px}button:disabled{opacity:.78;cursor:default}.primary{background:var(--color);box-shadow:inset 0 0 0 600px #0004}.reject{background:#8c3153}.minor{display:block;font-size:12px;color:#fae8ff;opacity:.9}.call{font-size:30px;margin-bottom:3px}.progress{font-size:13px;font-variant-numeric:tabular-nums}.reply{text-align:right;margin-left:12%;background:#43376b}.cta-status{font-size:13px;display:block}.cta-status:empty{display:none}footer{font-size:11px;text-align:center;padding:6px 8px max(12px,env(safe-area-inset-bottom));overflow-wrap:anywhere}[hidden]{display:none!important}' +
-  '@media(max-height:510px) and (orientation:landscape){main{width:min(100%,520px)}section{justify-content:stretch;padding:8px 16px}header{min-height:36px;padding-block:4px}}' +
-  '</style>';
+// The authored story and CTA are never translated automatically. Only player UI is localized.
+const chrome = {
+  "zh-CN": { back: "返回", preview: "预览不会跳转", link: "暂未配置下载链接", logo: "品牌标志", cards: "线索进度", right: "回答正确", wrong: "回答不对", from: "来自", accept: "通话已接通", missed: "语音留言", play: "播放背景", pause: "暂停背景" },
+  "ja-JP": { back: "戻る", preview: "プレビューでは移動しません", link: "ダウンロード先が未設定です", logo: "ブランドロゴ", cards: "手がかりの進み具合", right: "正解", wrong: "不正解", from: "差出人", accept: "通話中", missed: "留守番電話", play: "背景を再生", pause: "背景を一時停止" },
+  "ko-KR": { back: "뒤로", preview: "미리보기에서는 이동하지 않아요", link: "다운로드 링크가 설정되지 않았어요", logo: "브랜드 로고", cards: "단서 진행률", right: "정답", wrong: "오답", from: "보낸 사람", accept: "통화 연결됨", missed: "음성 메시지", play: "배경 재생", pause: "배경 일시정지" },
+  en: { back: "Back", preview: "Preview does not open the store", link: "No download link is configured", logo: "Brand logo", cards: "Clue progress", right: "Correct", wrong: "Not quite", from: "From", accept: "Call connected", missed: "Voicemail", play: "Play background", pause: "Pause background" },
+};
+
+function playableLocale(c) {
+  const explicit = String(c.locale || c.lang || "").trim().toLowerCase();
+  const aliases = { zh: "zh-CN", "zh-cn": "zh-CN", ja: "ja-JP", "ja-jp": "ja-JP", ko: "ko-KR", "ko-kr": "ko-KR", en: "en", "en-us": "en", "en-gb": "en" };
+  if (Object.hasOwn(aliases, explicit)) return aliases[explicit];
+  // The opening is a better locale indicator than secondary content which may retain starter text.
+  const sample = String(c.opening || c.question || c.character || "").trim();
+  if (/[\u3040-\u30ff\uff66-\uff9d]/u.test(sample)) return "ja-JP";
+  if (/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/u.test(sample)) return "ko-KR";
+  if (/\p{Script=Han}/u.test(sample)) return "zh-CN";
+  if (/[a-z]{2}/i.test(sample)) return "en";
+  return "zh-CN";
+}
+
+const templateShell = '<main><div id="art" aria-hidden="true"></div><header><img id="logo" alt="" hidden><span id="brand"></span><div class="media-controls"><button id="motion" hidden></button><button id="sound" hidden></button></div></header><section id="stage" aria-labelledby="scene-title"></section><aside id="scene-status" class="sr-only" role="status"></aside><footer></footer></main>';
+const templateCss = `<style>
+*{box-sizing:border-box}
+body{margin:0;display:grid;place-items:center;background:#100e16;color:#fff;font:16px/1.45 system-ui,sans-serif;min-height:100vh;min-height:100dvh}
+main{position:relative;isolation:isolate;overflow:hidden;width:min(100%,56.25vh);width:min(100%,56.25dvh);height:100vh;height:100dvh;background:radial-gradient(ellipse at 50% 23%,var(--color),#100e16 65%);display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+#art{position:absolute;z-index:-2;inset:0;background:center 28%/cover no-repeat var(--art)}#art video{width:100%;height:100%;object-fit:cover;object-position:center 28%}
+main:before{content:"";z-index:-1;position:absolute;inset:0;background:linear-gradient(#110e1677,transparent 20%,#110e1699 51%,#110e16ef)}
+header{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 16px;padding-top:max(8px,env(safe-area-inset-top));font-weight:700;font-size:14px;overflow-wrap:anywhere;min-width:0}
+header img{width:30px;height:30px;object-fit:contain;border-radius:7px;flex:none}
+#brand{min-width:0;flex:1}
+.media-controls{display:flex;flex-wrap:wrap;gap:6px;margin-inline-start:auto}.media-controls button{border-radius:22px;font-size:12px;min-block-size:44px}
+section{align-self:end;max-height:100%;min-width:0;overflow-y:auto;overscroll-behavior:contain;padding:16px;scroll-padding:16px;display:grid;gap:9px}
+section>*{margin:0;overflow-wrap:anywhere}h1{font-size:clamp(19px,5vw,29px);line-height:1.2}
+p{white-space:pre-wrap;background:#151323ec;border:1px solid #ffffff34;padding:12px;border-radius:14px}
+button{cursor:pointer;touch-action:manipulation;min-height:44px;min-width:0;text-align:start;font:inherit;color:inherit;font-weight:650;background:#292439;border:1px solid #ffffff40;border-radius:13px;padding:10px 13px;white-space:pre-wrap;overflow-wrap:anywhere}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}button:disabled{opacity:.78;cursor:default}
+.primary{background:var(--color);box-shadow:inset 0 0 0 600px #0004}.reject{background:#8c3153}
+.minor{display:block;font-size:12px;color:#fae8ff;opacity:.9}.call{font-size:26px;width:44px;height:44px;display:grid;place-items:center;background:#fff2;border:1px solid #fff4;border-radius:50%}
+.call-indicator{display:flex;align-items:center;gap:9px}.call-state,.verdict{font-size:13px;font-weight:650;color:#efe7ff}
+.progress{font-size:13px;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:9px}.progress progress{flex:1;accent-color:#c3b0ff;height:6px}
+.reply{text-align:end;margin-inline-start:12%;background:#43376b}
+.clue-list{list-style:none;padding:0;display:grid;gap:7px}.clue-list li{padding:9px 12px;background:#261f31;border:1px solid #fff3;border-radius:12px;white-space:pre-wrap}.clue-list strong{display:block;font-size:13px;color:#f5eaff}
+.cta-status{font-size:13px;display:block}.cta-status:empty,.media-controls:not(:has(button:not([hidden]))){display:none}
+.back{background:transparent;border-color:#ffffff30;color:#f1e8ff}.inbox{background:#25233a}.result-actions{display:grid;gap:8px}.result-actions button{text-align:center}
+footer{min-height:12px;font-size:11px;text-align:center;padding:6px 8px max(12px,env(safe-area-inset-bottom));overflow-wrap:anywhere}
+footer:empty{padding-top:0}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[hidden]{display:none!important}
+@media(max-width:359px){header,section{padding-inline:12px}}
+@media (orientation:landscape){main{width:min(100%,560px)}section{padding-block:9px}header{padding-block-end:4px}footer{padding-block-start:3px}}
+@media (prefers-reduced-motion:no-preference){#stage[data-step]:not([data-step=""]) > h1{animation:arrive .18s ease-out}.call{animation:call-nudge .34s ease-out .15s 2}@keyframes arrive{from{opacity:.6;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}@keyframes call-nudge{0%,100%{transform:rotate(0)}30%{transform:rotate(-8deg)}70%{transform:rotate(8deg)}}}
+</style>`;
 
 function mountTemplate(c) {
   const $ = (id) => document.getElementById(id);
   const stage = $("stage");
-  document.title = c.character;
+  const status = $("scene-status");
+  const motionPreference = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  document.title = c.character || c.brand || "Playable";
   document.querySelector("main").style.setProperty("--color", c.color);
   document.querySelector("footer").textContent = c.footer;
   $("brand").textContent = c.brand;
   $("brand").hidden = !c.brand;
   if (c.logo) {
-    $("logo").src = c.logo;
-    $("logo").hidden = false;
+    const logo = $("logo");
+    logo.src = c.logo;
+    logo.alt = c.brand ? "" : c.chrome.logo;
+    logo.hidden = false;
   }
-  let video, music;
+  let video, music, managedMotion = false;
   if (c.art && c.video) {
     video = document.createElement("video");
     $("art").append(video);
-    api.loopVideo(video, c.art, c.poster, c.animation);
+    if (motionPreference?.matches) {
+      // A visible play control allows optional motion for viewers who suppress autoplay.
+      const motion = $("motion");
+      const still = c.poster;
+      if (still) $("art").style.setProperty("--art", 'url("' + still + '")');
+      video.muted = video.defaultMuted = video.loop = video.playsInline = true;
+      video.preload = still ? "none" : "metadata";
+      if (still) video.poster = still;
+      else video.src = c.art;
+      api.track(video);
+      motion.hidden = false;
+      const updateMotion = () => {
+        motion.textContent = video.paused ? c.chrome.play : c.chrome.pause;
+        motion.setAttribute("aria-pressed", String(!video.paused));
+      };
+      for (const event of ["play", "pause", "ended", "error"]) video.addEventListener(event, updateMotion);
+      updateMotion();
+      motion.addEventListener("click", async () => {
+        if (!api.interacted) return;
+        if (video.paused) {
+          if (!video.getAttribute("src")) video.src = c.art;
+          await video.play().catch(() => {});
+        } else video.pause();
+        updateMotion();
+      });
+    } else {
+      managedMotion = true;
+      api.loopVideo(video, c.art, c.poster, c.animation);
+    }
   } else if (c.art) $("art").style.setProperty("--art", 'url("' + c.art + '")');
   if (c.music) {
     music = new Audio(c.music);
+    music.preload = "none";
     music.loop = true;
     music.volume = .35;
     const sound = $("sound");
+    const updateSound = () => {
+      sound.textContent = music.paused ? c.soundOn : c.soundOff;
+      sound.setAttribute("aria-pressed", String(!music.paused));
+    };
     sound.hidden = false;
-    sound.textContent = c.soundOn;
-    sound.setAttribute("aria-pressed", "false");
+    for (const event of ["play", "pause", "ended", "error"]) music.addEventListener(event, updateSound);
+    updateSound();
     sound.onclick = async () => {
       if (!api.interacted) return;
       if (music.paused) await music.play().catch(() => {});
       else music.pause();
-      sound.textContent = music.paused ? c.soundOn : c.soundOff;
-      sound.setAttribute("aria-pressed", String(!music.paused));
+      updateSound();
     };
-    // Muting explicitly pauses only music without affecting the portrait loop.
     api.track(music);
   }
-  function add(tag, text, cls = "") {
+  $("brand").parentElement.hidden = !c.brand && !c.logo && !c.music && $("motion").hidden;
+  function add(tag, text, cls = "", parent = stage) {
     const e = document.createElement(tag);
     e.className = cls;
     e.textContent = text;
-    stage.append(e);
+    parent.append(e);
     return e;
   }
-  function button(text, action, cls, sub) {
-    const e = add("button", text, cls);
+  function button(text, action, cls, sub, parent = stage) {
+    const e = add("button", text, cls, parent);
     e.type = "button";
-    if (sub) {
-      const hint = document.createElement("span");
-      hint.className = "minor";
-      hint.textContent = sub;
-      e.append(hint);
-    }
+    if (sub) add("span", sub, "minor", e);
     e.onclick = action;
     return e;
   }
-  function reset(heading, moveFocus = false) {
+  function reset(heading, step, moveFocus = false) {
+    status.textContent = "";
     stage.replaceChildren();
+    stage.dataset.step = step;
     const h = add("h1", heading);
+    h.id = "scene-title";
     if (moveFocus) {
       h.tabIndex = -1;
       h.focus({ preventScroll: true });
     }
     stage.scrollTop = 0;
-    api.wakeVideo();
+    if (managedMotion) api.wakeVideo();
   }
-  function finish(heading, message, selected = "") {
-    reset(heading, true);
-    if (selected) add("p", selected, "reply");
+  function replay() {
+    for (const el of [music, video]) {
+      if (el && el.readyState > 0) {
+        try { el.currentTime = 0; } catch {}
+      }
+    }
+    initial(true);
+  }
+  function finish(heading, message, options = {}) {
+    reset(heading, "result", true);
+    if (options.eyebrow) add("p", options.eyebrow, "verdict");
+    if (options.selected) add("p", options.selected, "reply");
     add("p", message, "result");
     const feedback = add("span", "", "cta-status");
+    const controls = add("div", "", "result-actions");
     button(c.cta, () => {
-      if (c.preview) { feedback.textContent = "预览不会跳转"; return; }
-      const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-      const target = ios && c.ios ? c.ios : c.android;
-      try { if (new URL(target).protocol === "https:") api.open(target); } catch {}
-    }, "primary");
-    button(c.replay, () => initial(true));
+      let note;
+      if (c.preview) note = c.chrome.preview;
+      else {
+        const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+          (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+        const target = ios && c.ios ? c.ios : c.android;
+        let url;
+        try { url = new URL(target); } catch {}
+        if (url?.protocol === "https:") api.open(url.href);
+        else note = c.chrome.link;
+      }
+      if (note) {
+        feedback.textContent = note;
+        status.textContent = note;
+      }
+    }, "primary", "", controls);
+    button(c.replay, replay, "", "", controls);
   }
   function cards(index) {
-    reset(c.character, true);
-    add("span", (index + 1) + " / 3", "progress");
-    add("p", [c.clueA, c.clueB, c.clueC][index]);
+    reset(c.character, "card-" + index, true);
+    const progress = add("div", (index + 1) + " / 3", "progress");
+    const meter = add("progress", "", "", progress);
+    meter.max = 3;
+    meter.value = index + 1;
+    meter.setAttribute("aria-label", c.chrome.cards);
+    const evidence = add("ol", "", "clue-list");
+    for (let i = 0; i <= index; i++) {
+      const letter = "ABC"[i];
+      const card = add("li", "", "", evidence);
+      add("strong", c["choice" + letter], "", card);
+      add("span", c["clue" + letter], "", card);
+    }
     if (index < 2) button([c.choiceB, c.choiceC][index], () => cards(index + 1));
     else button(c.next, () => finish(c.end, c.resultA), "primary");
+    button(c.chrome.back, () => index > 0 ? cards(index - 1) : initial(true), "back");
   }
   function initial(focus = false) {
-    reset(c.character, focus);
+    reset(c.character, focus ? "replay" : "", focus);
     if (c.mode === "incoming-call") add("div", "☎", "call").setAttribute("aria-hidden", "true");
     add("p", c.opening);
     switch (c.mode) {
       case "incoming-call":
-        button(c.choiceA, () => finish(c.choiceA, c.resultA), "primary");
-        button(c.choiceB, () => finish(c.choiceB, c.resultB), "reject");
+        button(c.choiceA, () => finish(c.choiceA, c.resultA, { eyebrow: c.chrome.accept }), "primary");
+        button(c.choiceB, () => finish(c.choiceB, c.resultB, { eyebrow: c.chrome.missed }), "reject");
         break;
       case "character-inbox":
-        button(c.choiceA, () => finish(c.choiceA, c.resultA), "", c.clueA);
-        button(c.choiceB, () => finish(c.choiceB, c.resultB), "", c.clueB);
+        button(c.choiceA, () => finish(c.choiceA, c.resultA, { eyebrow: c.chrome.from + " · " + c.choiceA }), "inbox", c.clueA);
+        button(c.choiceB, () => finish(c.choiceB, c.resultB, { eyebrow: c.chrome.from + " · " + c.choiceB }), "inbox", c.clueB);
         break;
       case "clue-cards":
         button(c.choiceA, () => cards(0), "primary");
         break;
       case "memory-check":
         button(c.next, () => {
-          reset(c.question, true);
-          button(c.choiceA, () => finish(c.end, c.resultA, c.choiceA));
-          button(c.choiceB, () => finish(c.end, c.resultB, c.choiceB));
+          reset(c.question, "question", true);
+          button(c.choiceA, () => finish(c.end, c.resultA, { selected: c.choiceA, eyebrow: c.chrome.right }));
+          button(c.choiceB, () => finish(c.end, c.resultB, { selected: c.choiceB, eyebrow: c.chrome.wrong }));
+          button(c.chrome.back, () => initial(true), "back");
         }, "primary");
         break;
       default:
-        button(c.choiceA, () => finish(c.end, c.resultA, c.choiceA));
-        button(c.choiceB, () => finish(c.end, c.resultB, c.choiceB));
+        button(c.choiceA, () => finish(c.end, c.resultA, { selected: c.choiceA }));
+        button(c.choiceB, () => finish(c.end, c.resultB, { selected: c.choiceB }));
     }
   }
   initial();
@@ -5809,14 +6163,961 @@ function mountTemplate(c) {
 
 function buildPlayableTemplate(c) {
   if (!Object.hasOwn(playableTemplates, c.mode)) throw new TypeError("Unknown playable template");
-  const data = JSON.stringify({ ...c, color: playableTemplates[c.mode].color }).replaceAll("<", "\\u003c");
-  return playableDocument('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' + templateCss + templateShell, "(" + mountTemplate.toString() + ")(" + data + ")");
+  const locale = playableLocale(c);
+  const data = JSON.stringify({ ...c, color: playableTemplates[c.mode].color, chrome: chrome[locale] }).replaceAll("<", "\\u003c");
+  return playableDocument('<!doctype html><html lang="' + locale + '"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' + templateCss + templateShell, "(" + mountTemplate.toString() + ")(" + data + ")");
+}
+
+return { playableTemplates, playableLocale, buildPlayableTemplate };
+})();
+const playable_draftsModule = (() => {
+// Local H5 drafts are separate from downloadable HTML ads. No draft data is sent
+// to a server; a project JSON only transfers known editable fields, not media.
+const DRAFT_FORMAT = "frame.playable.draft";
+const PROJECT_FORMAT = "frame.playable.project";
+const VERSION = 1;
+const MAX_PROJECT_BYTES = 256 * 1024;
+const MAX_MEDIA_BYTES = 48 * 1024 * 1024;
+const MAX_SINGLE_MEDIA_BYTES = 24 * 1024 * 1024;
+const DEFAULT_KEY = "frame:playable:draft:v1";
+
+const isRecord = value => value !== null && typeof value === "object" &&
+  !Array.isArray(value) &&
+  (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+const byteSize = text => new TextEncoder().encode(text).byteLength;
+const isHttps = value => {
+  try { return new URL(value).protocol === "https:"; }
+  catch { return false; }
+};
+
+function pickFields(fields, rules, strict = false) {
+  if (!isRecord(fields)) throw new Error("项目设置格式不正确");
+  const result = Object.create(null);
+  for (const [key, value] of Object.entries(fields)) {
+    if (!Object.hasOwn(rules, key)) {
+      if (strict) throw new Error("项目含有未知设置");
+      continue;
+    }
+    const rule = rules[key] ?? {};
+    const valid = (typeof value === "string" && value.length <= (rule.maxLength ?? 2048)) ||
+      (rule.boolean && typeof value === "boolean");
+    if (!valid || (rule.values && !rule.values.includes(value)) ||
+        (strict && rule.https && value !== "" && !isHttps(value))) {
+      if (strict) throw new Error("项目有无效设置，请检查文字、选项或下载链接");
+      if (rule.https || rule.values) continue;
+      if (typeof value === "string" && value.length <= 4096)
+        result[key] = value.slice(0, rule.maxLength ?? 2048);
+      continue;
+    }
+    result[key] = value;
+  }
+  return result;
+}
+
+function normalizeProject(value, modes, rules, strict, format) {
+  if (!isRecord(value) || value.format !== format || value.version !== VERSION)
+    throw new Error("仅支持 Frame H5 试玩项目 JSON（版本 1）");
+  if (!modes.has(value.mode)) throw new Error("这个试玩模板当前不可用");
+  if (strict && Object.keys(value).some(k => !["format", "version", "mode", "fields"].includes(k)))
+    throw new Error("项目 JSON 只能包含编辑设置，不支持附带文件或代码");
+  return { mode: value.mode, fields: pickFields(value.fields, rules, strict) };
+}
+
+function getGlobal(key) {
+  try { return globalThis[key]; }
+  catch { return undefined; }
+}
+
+function createMediaStore(idb, name) {
+  let opening;
+  function open() {
+    if (!idb) return Promise.reject(new Error("IndexedDB unavailable"));
+    if (!opening) opening = new Promise((resolve, reject) => {
+      let request;
+      try { request = idb.open(name, 1); }
+      catch (error) { reject(error); return; }
+      request.onupgradeneeded = () => request.result.createObjectStore("media");
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error("IndexedDB blocked"));
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => { db.close(); opening = null; };
+        resolve(db);
+      };
+    }).catch(error => { opening = null; throw error; });
+    return opening;
+  }
+  async function transaction(type, action) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("media", type);
+      const store = tx.objectStore("media");
+      const value = action(store);
+      tx.oncomplete = () => resolve(value?.result);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
+    });
+  }
+  return {
+    read: () => transaction("readonly", store => store.get("recent")),
+    write: (version, assets) => transaction("readwrite", store => {
+      const old = store.get("recent");
+      old.onsuccess = () => {
+        const previous = (old.result ?? []).filter(item => item.version !== version);
+        store.put([{ version, assets }, ...previous.slice(0, 1)], "recent");
+      };
+    }),
+    clear: () => transaction("readwrite", store => store.delete("recent")),
+  };
+}
+
+function mimeAllowed(type, accept) {
+  return typeof type === "string" && !!type && accept.split(",").some(token => {
+    const value = token.trim();
+    return value.endsWith("/*") ? type.startsWith(value.slice(0, -1)) : type === value;
+  });
+}
+
+function limitAssets(files, rules) {
+  const accepted = Object.create(null);
+  const omitted = [];
+  let bytes = 0;
+  for (const [key, accept] of Object.entries(rules)) {
+    const file = files?.[key];
+    if (!file) continue;
+    if (!(file instanceof Blob) || !mimeAllowed(file.type, accept) ||
+        file.size > MAX_SINGLE_MEDIA_BYTES || bytes + file.size > MAX_MEDIA_BYTES) {
+      omitted.push(key);
+      continue;
+    }
+    accepted[key] = file;
+    bytes += file.size;
+  }
+  return { accepted, omitted };
+}
+
+/** Browser-local persistence. Storage/media adapters are injectable for tests. */
+function createPlayableDrafts({
+  modes, fieldRules, assetRules = {}, capture, onStatus = () => {},
+  key = DEFAULT_KEY, storage = getGlobal("localStorage"),
+  mediaStore = createMediaStore(getGlobal("indexedDB"), key),
+  delay = 350,
+}) {
+  const supported = new Set(modes);
+  const backupKey = key + ":previous";
+  const instance = globalThis.crypto?.randomUUID?.() ??
+    Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+  let serial = 0;
+  let timer;
+  let currentSignature;
+  let currentVersion;
+  let previousAssets;
+  let pending = Promise.resolve();
+  let stored;
+  let writable = !!storage;
+  const notify = (kind, details = {}) => onStatus({ kind, ...details });
+
+  try { stored = storage?.getItem(key) ?? null; }
+  catch { writable = false; stored = null; }
+
+  function parseSaved(raw) {
+    if (!raw || byteSize(raw) > MAX_PROJECT_BYTES) return null;
+    try {
+      const value = JSON.parse(raw);
+      const normalized = normalizeProject(value, supported, fieldRules, false, DRAFT_FORMAT);
+      return {
+        ...normalized,
+        savedAt: Number.isFinite(value.savedAt) ? value.savedAt : null,
+        mediaVersion: typeof value.mediaVersion === "string" ? value.mediaVersion : null,
+        assets: Array.isArray(value.assets) ? [...new Set(value.assets.filter(k => Object.hasOwn(assetRules, k)))] : [],
+        omitted: Array.isArray(value.omitted) ? [...new Set(value.omitted.filter(k => Object.hasOwn(assetRules, k)))] : [],
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function restore() {
+    let value = parseSaved(stored);
+    let recovered = false;
+    if (!value && stored !== null) {
+      try {
+        value = parseSaved(storage?.getItem(backupKey));
+        recovered = !!value;
+      } catch {}
+    }
+    if (!value) {
+      if (stored !== null) notify("unreadable");
+      return null;
+    }
+    const { mode, fields, mediaVersion, assets, omitted, savedAt } = value;
+    const media = (async () => {
+      const files = Object.create(null);
+      if (assets.length && mediaVersion) {
+        try {
+          const recent = await mediaStore.read();
+          const record = recent?.find(item => item.version === mediaVersion);
+          for (const key of assets) {
+            const saved = record?.assets?.[key];
+            if (saved?.blob instanceof Blob && mimeAllowed(saved.blob.type, assetRules[key])) {
+              files[key] = new File([saved.blob], String(saved.name || "素材").slice(0, 180), {
+                type: saved.blob.type,
+                lastModified: Number.isFinite(saved.lastModified) ? saved.lastModified : 0,
+              });
+            }
+          }
+        } catch {}
+      }
+      const missing = assets.filter(key => !Object.hasOwn(files, key));
+      notify(recovered ? "recovered" : "restored", { missing, omitted, savedAt });
+      return { files, missing, omitted };
+    })();
+    return { mode, fields, media, recovered, savedAt };
+  }
+
+  function snapshot(raw) {
+    if (!raw || !supported.has(raw.mode)) throw new Error("未找到可保存的试玩模板");
+    return { mode: raw.mode, fields: pickFields(raw.fields, fieldRules) };
+  }
+
+  function flush() {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    if (!writable) {
+      notify("unavailable");
+      return pending;
+    }
+    let normalized;
+    let selected;
+    try {
+      const raw = capture();
+      normalized = snapshot(raw);
+      selected = limitAssets(raw.files, assetRules);
+    } catch {
+      notify("invalid");
+      return pending;
+    }
+    const { accepted, omitted } = selected;
+    const assets = Object.keys(accepted);
+    const sameMedia = previousAssets && assets.length === Object.keys(previousAssets).length &&
+      assets.every(key => previousAssets[key] === accepted[key]);
+    const mediaVersion = sameMedia ? currentVersion : (assets.length ? instance + ":" + ++serial : null);
+    const signature = JSON.stringify({ ...normalized, mediaVersion, assets, omitted });
+    if (signature === currentSignature) return pending;
+    const savedAt = Date.now();
+    const json = JSON.stringify({ format: DRAFT_FORMAT, version: VERSION,
+      ...normalized, mediaVersion, assets, omitted, savedAt });
+    if (byteSize(json) > MAX_PROJECT_BYTES) {
+      notify("too-large");
+      return pending;
+    }
+    try {
+      if (storage.getItem(key) !== stored) {
+        notify("conflict");
+        return pending;
+      }
+      const last = stored;
+      storage.setItem(key, json);
+      stored = json;
+      if (parseSaved(last)) {
+        // A quota error here never drops the newly saved draft.
+        try { storage.setItem(backupKey, last); } catch {}
+      }
+    } catch {
+      notify("unavailable");
+      return pending;
+    }
+    currentSignature = signature;
+    currentVersion = mediaVersion;
+    previousAssets = accepted;
+    if (!sameMedia && assets.length) {
+      const entries = Object.fromEntries(assets.map(key => {
+        const file = accepted[key];
+        return [key, { blob: file, name: file.name, lastModified: file.lastModified }];
+      }));
+      notify("saving", { omitted, savedAt });
+      pending = pending.then(() => mediaStore.write(mediaVersion, entries)).then(() => {
+        if (stored === json || mediaVersion === currentVersion)
+          notify("saved", { omitted, savedAt });
+      }, () => {
+        if (mediaVersion === currentVersion) {
+          // Unchanged files can be retried by the next edit or flush.
+          previousAssets = undefined;
+          currentSignature = undefined;
+          notify("media-unavailable", { missing: assets, omitted, savedAt });
+        }
+      });
+    } else {
+      pending = pending.then(() => {
+        if (stored === json && currentSignature === signature)
+          notify("saved", { omitted, savedAt });
+      });
+    }
+    return pending;
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(flush, delay);
+  }
+
+  function clear() {
+    clearTimeout(timer);
+    timer = undefined;
+    try {
+      if (!writable) throw new Error("Storage unavailable");
+      if (storage.getItem(key) !== stored) {
+        notify("conflict");
+        return false;
+      }
+      // Remove fallback before primary so interrupted clears won't revive it.
+      storage.removeItem(backupKey);
+      storage.removeItem(key);
+      stored = null;
+      currentSignature = undefined;
+      previousAssets = undefined;
+      currentVersion = null;
+      pending = pending.then(() => mediaStore.clear()).catch(() => {});
+      notify("cleared");
+      return true;
+    } catch {
+      notify("unavailable");
+      return false;
+    }
+  }
+
+  function toProject(raw = capture()) {
+    const state = snapshot(raw);
+    // Text projects are portable across brands; invalid or in-progress links
+    // stay in the local draft, not a project that another editor cannot open.
+    for (const [key, rule] of Object.entries(fieldRules)) {
+      if (rule?.https && state.fields[key] && !isHttps(state.fields[key]))
+        delete state.fields[key];
+    }
+    const json = JSON.stringify({ format: PROJECT_FORMAT, version: VERSION, ...state }, null, 2);
+    if (byteSize(json) > MAX_PROJECT_BYTES) throw new Error("项目设置太大，无法导出");
+    return json;
+  }
+
+  async function readProject(file) {
+    if (!file || !/\.json$/i.test(file.name || "") || typeof file.text !== "function")
+      throw new Error("请选择 Frame 试玩项目 .json 文件，不是导出的 HTML");
+    if (file.size > MAX_PROJECT_BYTES) throw new Error("项目 JSON 超过 256 KB");
+    const text = await file.text();
+    if (byteSize(text) > MAX_PROJECT_BYTES) throw new Error("项目 JSON 超过 256 KB");
+    let value;
+    try { value = JSON.parse(text.trimStart()); }
+    catch { throw new Error("这个文件不是有效的项目 JSON"); }
+    return normalizeProject(value, supported, fieldRules, true, PROJECT_FORMAT);
+  }
+  return { schedule, flush, restore, clear, toProject, readProject };
+}
+
+return { createPlayableDrafts };
+})();
+const playable_editorModule = (() => {
+/**
+ * H5 editor controls, kept out of the embedded creative and standalone exports.
+ * The native mode selector is still the source of truth for settings and undo.
+ */
+const groups = new Map([
+  ["短对话与来电", ["first-reply", "incoming-call", "character-inbox"]],
+  ["线索与挑战", ["clue-cards", "memory-check"]],
+  ["日文剧情", ["rin", "branch"]],
+  ["视频互动", ["story", "chat"]],
+]);
+const descriptions = {
+  "first-reply": "一条开场消息，两种回应和结局。适合快速开场。",
+  "incoming-call": "接听和拒接走不同片段。适合悬念和来电钩子。",
+  "character-inbox": "两位角色同时发来消息，挑一个进入专属剧情。",
+  "clue-cards": "按顺序翻开三张卡片，最后揭晓真相。",
+  "memory-check": "先读线索，再回答角色的问题。答错也能继续。",
+  rin: "日文假名键支持滑动输入，两次输入推动对话。需添加背景。",
+  branch: "两轮选择，四条路径。支持角色分段配音，需添加背景。",
+  story: "第一段视频结束后选择继续，再切换到第二段。需两段视频。",
+  chat: "循环视频上叠加可输入对话。可选日文假名键或系统键盘。",
+};
+const keywords = {
+  "first-reply": "消息 聊天 开场 回复 分支 reply chat",
+  "incoming-call": "接听 电话 来电 拒接 call",
+  "character-inbox": "未读 收件箱 角色 联系人 inbox chat",
+  "clue-cards": "卡片 翻牌 解谜 线索 puzzle clue",
+  "memory-check": "记忆 测验 问答 quiz",
+  rin: "日本 日语 假名 键盘 输入 kana japan",
+  branch: "日本 日语 选择 配音 分支 japan branch",
+  story: "剧情 两段 选项 story video",
+  chat: "自由输入 聊天 键盘 video chat",
+};
+const tidy = (s) => s.normalize("NFKC").toLowerCase().trim();
+function playableTemplateMatches(query, name, group, id) {
+  const haystack = tidy([name, group, id, descriptions[id], keywords[id]].filter(Boolean).join(" "));
+  return tidy(query).split(/\s+/u).every((word) => haystack.includes(word));
+}
+
+function decoratePlayableEditor({ preview, cleanups }) {
+  const mode = document.getElementById("ad-mode");
+  const frame = document.getElementById("ad-preview");
+  const settings = mode?.closest("#settings");
+  const stage = frame?.closest(".playable-stage");
+  const exportButton = document.getElementById("export");
+  const sourceSize = document.getElementById("ad-size");
+  const sourceStatus = document.getElementById("ad-status");
+  const rerun = document.getElementById("ad-run");
+  if (!mode || !settings || !frame || !stage || !rerun || !sourceSize || !sourceStatus || !exportButton) return;
+  const controller = new AbortController();
+  const on = (node, type, fn, opts) => node.addEventListener(type, fn, { ...opts, signal: controller.signal });
+  function node(tag, cls, content) {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (content != null) el.textContent = content;
+    return el;
+  }
+  function button(label, fn, cls = "button secondary mini") {
+    const b = node("button", cls, label);
+    b.type = "button";
+    on(b, "click", fn);
+    return b;
+  }
+  const settingsTitle = settings.parentElement.querySelector(".panel-heading");
+  const previewTitle = stage.parentElement.querySelector(".panel-heading");
+  function jump(el) {
+    if (!el) return;
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+    el.scrollIntoView({ behavior: "instant", block: "start" });
+  }
+
+  const options = new Map(Array.from(mode.options, (opt) => [opt.value, opt]));
+  const selected = mode.value;
+  const catalog = [];
+  for (const [label, ids] of groups) {
+    const group = node("optgroup");
+    group.label = label;
+    for (const id of ids) {
+      const opt = options.get(id);
+      if (!opt) continue;
+      group.append(opt);
+      catalog.push({ value: id, group: label, label: opt.textContent.trim() });
+      options.delete(id);
+    }
+    if (group.childElementCount) mode.append(group);
+  }
+  if (options.size) {
+    const group = node("optgroup");
+    group.label = "其他模板";
+    for (const opt of options.values()) {
+      group.append(opt);
+      catalog.push({ value: opt.value, group: group.label, label: opt.textContent.trim() });
+    }
+    mode.append(group);
+  }
+  mode.value = selected;
+
+  const dialog = node("dialog", "ad-template-dialog");
+  dialog.setAttribute("aria-label", "试玩模板库");
+  const dialogHead = node("div", "ad-template-dialog-head");
+  const dialogTitle = node("h2", "", "试玩模板库");
+  const closer = button("关闭", () => dialog.close());
+  dialogHead.append(dialogTitle, closer);
+  const search = node("input", "ad-template-search");
+  search.type = "search";
+  search.placeholder = "搜玩法、关键词或语言";
+  search.setAttribute("aria-label", "搜索试玩模板");
+  const results = node("p", "ad-template-results");
+  results.setAttribute("role", "status");
+  const cards = node("div", "ad-template-cards");
+  dialog.append(dialogHead, search, results, cards);
+  settings.parentElement.append(dialog);
+  const modeHint = node("p", "ad-editor-hint");
+  modeHint.id = "ad-editor-mode-hint";
+  mode.setAttribute("aria-describedby", [mode.getAttribute("aria-describedby"), modeHint.id].filter(Boolean).join(" "));
+  const chooser = node("div", "ad-template-bar");
+  const browse = button("浏览模板", () => {
+    search.value = "";
+    renderCards();
+    if (typeof dialog.showModal === "function") {
+      dialog.showModal();
+      search.focus();
+    } else mode.focus();
+  });
+  browse.setAttribute("aria-haspopup", "dialog");
+  const toPreview = button("跳到预览", () => jump(previewTitle));
+  chooser.append(browse, toPreview);
+  (mode.closest("label") || mode).after(chooser, modeHint);
+
+  function renderCards() {
+    const query = search.value;
+    cards.replaceChildren();
+    const matches = catalog.filter((item) => playableTemplateMatches(query, item.label, item.group, item.value));
+    for (const item of matches) {
+      const card = button("", () => {
+        if (mode.value !== item.value) {
+          mode.value = item.value;
+          mode.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        dialog.close();
+      }, "ad-template-card");
+      card.dataset.mode = item.value;
+      card.setAttribute("aria-pressed", String(item.value === mode.value));
+      const title = node("strong", "", item.label);
+      const tag = node("span", "ad-template-tag", item.group + (item.value === mode.value ? " · 当前模板" : ""));
+      card.append(title, tag, node("small", "", descriptions[item.value] ?? "从模板开始编辑试玩。"));
+      cards.append(card);
+    }
+    results.textContent = matches.length ? "找到 " + matches.length + " 个模板" : "没有匹配的模板。试试「来电」「日文」或「视频」。";
+  }
+  on(search, "input", renderCards);
+  on(search, "keydown", (e) => {
+    if (e.key !== "ArrowDown") return;
+    const first = cards.querySelector("button");
+    if (first) { e.preventDefault(); first.focus(); }
+  });
+  on(dialog, "keydown", (e) => {
+    if (!e.target.matches(".ad-template-card") || !["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+    const list = [...cards.querySelectorAll("button")];
+    const i = list.indexOf(e.target);
+    const target = e.key === "Home" ? list[0] : e.key === "End" ? list.at(-1) : e.key === "ArrowUp" ? list[i - 1] || search : list[i + 1] || list[0];
+    e.preventDefault();
+    target?.focus();
+  });
+  on(dialog, "close", () => { if (browse.isConnected) browse.focus(); });
+  function syncMode() { modeHint.textContent = descriptions[mode.value] ?? ""; }
+  on(mode, "change", syncMode);
+  syncMode();
+
+  const toolbar = node("div", "ad-preview-toolbar");
+  const buttonRow = node("div", "ad-preview-controls");
+  const toSettings = button("返回设置", () => jump(settingsTitle));
+  const sizeGroup = node("div", "ad-preview-size-picker");
+  sizeGroup.setAttribute("role", "group");
+  sizeGroup.setAttribute("aria-label", "预览大小（不影响导出）");
+  const sizes = [
+    ["fit", "适应屏幕"],
+    ["large", "放大检查"],
+  ].map(([key, label]) => {
+    const choice = button(label, () => {
+      stage.dataset.viewport = key;
+      for (const [value, el] of sizes) el.setAttribute("aria-pressed", String(value === key));
+    });
+    choice.setAttribute("aria-pressed", String(key === "fit"));
+    return [key, choice];
+  });
+  sizeGroup.append(...sizes.map(([, el]) => el));
+  buttonRow.append(sizeGroup, toSettings);
+  const liveControl = node("label", "ad-live-control");
+  const live = node("input");
+  live.type = "checkbox";
+  liveControl.append(live, node("span", "", "输入后自动预览"));
+  const state = node("p", "ad-preview-state", "正在准备预览…");
+  state.setAttribute("role", "status");
+  const error = node("p", "ad-preview-note", "预览不会跳转商店；已导出的 HTML 不受这里的缩放设置影响。");
+  toolbar.append(buttonRow, liveControl, state, error);
+  frame.before(toolbar);
+  stage.dataset.viewport = "fit";
+  const oldHelp = [...stage.children].filter(el => el.tagName === "SMALL" && el !== sourceSize).at(-1);
+  if (oldHelp) oldHelp.hidden = true;
+
+  const budget = node("div", "ad-preview-budget");
+  const budgetText = node("p", "ad-preview-budget-label");
+  const meter = node("progress", "ad-preview-meter");
+  meter.max = 5;
+  meter.value = 0;
+  meter.setAttribute("aria-label", "预计 HTML 体积，单位 MB");
+  budget.hidden = true;
+  budget.append(budgetText, meter);
+  sourceSize.after(budget);
+  function updateBudget() {
+    const raw = sourceSize.dataset.estimatedBytes;
+    const amount = sourceSize.textContent.match(/预计导出\s+(\d+(?:\.\d+)?)\s*MB/i);
+    const n = raw !== undefined ? Number(raw) / 1000000 : amount ? Number(amount[1]) : NaN;
+    budget.hidden = !Number.isFinite(n);
+    sourceSize.hidden = Number.isFinite(n);
+    if (!Number.isFinite(n)) return;
+    budget.dataset.weight = n > 5 ? "over" : n >= 4 ? "near" : "ok";
+    meter.value = Math.min(n, 5);
+    meter.setAttribute("aria-valuetext", n.toFixed(2) + " MB，参考预算 5 MB");
+    budgetText.textContent = raw !== undefined ? sourceSize.textContent :
+      n.toFixed(2) + " / 5 MB · 预计体积" + (n > 5 ? "（建议压缩素材）" : n >= 4 ? "（接近参考预算）" : "");
+  }
+
+  let timer, busyTimer, stale = false, composing = false;
+  function isEditingPreviewText(el) {
+    return el?.matches("input[id], textarea[id]") && el.id.startsWith("ad-") &&
+      (el.type === "text" || el.tagName === "TEXTAREA") &&
+      !/-(?:ios|android)$/.test(el.id);
+  }
+  function markStale(message = "文案已修改，预览尚未更新。") {
+    stale = true;
+    state.textContent = message;
+    state.dataset.state = "stale";
+  }
+  function schedulePreview() {
+    clearTimeout(timer);
+    markStale();
+    if (!live.checked || composing) return;
+    timer = setTimeout(() => {
+      if (!frame.isConnected) return;
+      if (document.hidden || document.activeElement === frame) {
+        markStale("文案待更新。为避免打断试玩，请手动重新预览。");
+        return;
+      }
+      preview();
+    }, 550);
+  }
+  on(settings, "compositionstart", (e) => {
+    if (!isEditingPreviewText(e.target)) return;
+    composing = true;
+    clearTimeout(timer);
+  });
+  on(settings, "compositionend", (e) => {
+    if (!isEditingPreviewText(e.target)) return;
+    composing = false;
+    schedulePreview();
+  });
+  on(settings, "input", (e) => {
+    if (isEditingPreviewText(e.target) && !e.isComposing && !composing) schedulePreview();
+  });
+  on(live, "change", () => {
+    if (live.checked && stale) schedulePreview();
+    else clearTimeout(timer);
+  });
+  on(rerun, "click", () => clearTimeout(timer), { capture: true });
+  on(settings, "change", (e) => {
+    if (e.target === mode || e.target.type === "file" || e.target.id === "ad-keyboard") {
+      clearTimeout(timer);
+      composing = false;
+    }
+  });
+
+  function frameBusy(busy) {
+    frame.setAttribute("aria-busy", String(busy));
+    clearTimeout(busyTimer);
+    if (busy) {
+      state.dataset.state = "loading";
+      state.textContent = "正在加载预览…";
+      busyTimer = setTimeout(() => {
+        frame.setAttribute("aria-busy", "false");
+        state.dataset.state = "stale";
+        state.textContent = "预览尚未加载，请试试重新预览。";
+      }, 8000);
+    }
+  }
+  on(frame, "load", () => {
+    if (!frame.hasAttribute("srcdoc")) return;
+    frameBusy(false);
+    if (!stale) {
+      state.dataset.state = "ready";
+      state.textContent = "预览已更新，可以开始试玩。";
+    }
+  });
+
+  function exportState() {
+    exportButton.setAttribute("aria-busy", String(exportButton.disabled));
+    const message = sourceStatus.textContent;
+    if (/^(请|文件超过|读取失败|文件读取失败)/.test(message))
+      sourceStatus.dataset.tone = "warning";
+    else if (/^已生成/.test(message))
+      sourceStatus.dataset.tone = "success";
+    else sourceStatus.dataset.tone = "";
+  }
+
+  const observer = new MutationObserver((changes) => {
+    const parents = new Set(changes.map(change => change.target.nodeType === 3 ? change.target.parentElement : change.target));
+    if (parents.has(frame)) {
+      syncMode();
+      clearTimeout(timer);
+      stale = false;
+      frameBusy(true);
+    }
+    if (parents.has(sourceSize)) updateBudget();
+    if (parents.has(sourceStatus) || parents.has(exportButton)) exportState();
+  });
+  observer.observe(frame, { attributes: true, attributeFilter: ["srcdoc"] });
+  observer.observe(sourceSize, { childList: true, characterData: true, subtree: true });
+  observer.observe(sourceStatus, { childList: true, characterData: true, subtree: true });
+  observer.observe(exportButton, { attributes: true, attributeFilter: ["disabled"] });
+  exportState();
+  updateBudget();
+  cleanups.push(() => {
+    clearTimeout(timer);
+    clearTimeout(busyTimer);
+    observer.disconnect();
+    controller.abort();
+    for (const el of [dialog, chooser, modeHint, toolbar, budget]) el.remove();
+  });
+}
+
+return { playableTemplateMatches, decoratePlayableEditor };
+})();
+const playable_export_checksModule = (() => {
+// Generic standalone playable HTML preflight. No ad-network SDK or link requests here.
+const PLAYABLE_BUDGET_BYTES = 5_000_000;
+const PLAYABLE_MAX_EXPORT_BYTES = 24_000_000;
+const utf8 = new TextEncoder();
+
+function playableSize(bytes) {
+  if (!Number.isSafeInteger(bytes) || bytes < 0) return "未知";
+  if (bytes < 1_000) return bytes + " B";
+  if (bytes < 1_000_000) return (bytes / 1_000).toFixed(1) + " KB";
+  return (bytes / 1_000_000).toFixed(2) + " MB";
+}
+
+const base64Length = (bytes) => 4 * Math.ceil(bytes / 3);
+
+function estimatePlayableExport(assets, build, { budget = PLAYABLE_BUDGET_BYTES } = {}) {
+  // Include the actual UTF-8 renderer, JSON escaping, repeated assets and data-URL prefixes
+  // without encoding media just to count it. Tokens are JSON/HTML-safe ASCII.
+  const used = assets.filter(({ file }) => file);
+  const shell = build({});
+  let tokenPrefix = "FRAME_PLAYABLE_ASSET_";
+  while (shell.includes(tokenPrefix)) tokenPrefix += "_";
+  const placeholders = Object.fromEntries(
+    used.map(({ key }, i) => [key, tokenPrefix + i + "_END"]),
+  );
+  const html = build(placeholders);
+  let shellBytes = utf8.encode(html).length;
+  const breakdown = [];
+  let exact = true;
+  for (const { key, file, label = key, mime } of used) {
+    const token = placeholders[key];
+    const count = html.split(token).length - 1;
+    shellBytes -= count * token.length;
+    const mimeType = mime || inferPlayableMime(file) || "application/octet-stream";
+    exact &&= Boolean(mime);
+    if (!count) continue;
+    const bytes = count * (base64Length(file.size) + ("data:" + mimeType + ";base64,").length);
+    breakdown.push({ key, label, bytes, rawBytes: file.size });
+  }
+  const assetBytes = breakdown.reduce((sum, item) => sum + item.bytes, 0);
+  const totalBytes = shellBytes + assetBytes;
+  const availableBytes = budget - totalBytes;
+  breakdown.sort((a, b) => b.bytes - a.bytes);
+  return {
+    totalBytes,
+    budget,
+    shellBytes,
+    assetBytes,
+    availableBytes,
+    overBudget: availableBytes < 0,
+    exact,
+    breakdown,
+  };
+}
+
+function playableBudgetMessage(estimate, { final = false } = {}) {
+  const prefix = final ? "实际导出 " : "预计导出 ";
+  const { totalBytes, availableBytes, breakdown, budget = PLAYABLE_BUDGET_BYTES } = estimate;
+  const size = Number.isInteger(budget / 1_000_000) ? budget / 1_000_000 + " MB" : playableSize(budget);
+  if (availableBytes >= 0)
+    return prefix + playableSize(totalBytes) + " · 距 " + size + " 预算还有 " + playableSize(availableBytes);
+  const largest = breakdown?.[0];
+  return prefix + playableSize(totalBytes) + " · 超 " + size + " 预算 " + playableSize(-availableBytes)
+    + (largest ? " · 优先压缩「" + largest.label + "」(" + playableSize(largest.bytes) + ")" : "")
+    + " · 仍可导出独立 HTML";
+}
+
+const knownExtensions = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp",
+  mp4: "video/mp4", m4a: "audio/mp4", m4b: "audio/mp4", wav: "audio/wav",
+  mp3: "audio/mpeg", aac: "audio/aac", ogg: "audio/ogg", oga: "audio/ogg",
+  opus: "audio/ogg", flac: "audio/flac", webm: "audio/webm",
+};
+const mimeAliases = { "image/jpg": "image/jpeg", "audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/x-m4a": "audio/mp4", "audio/mp3": "audio/mpeg", "audio/x-flac": "audio/flac" };
+function inferPlayableMime(file) {
+  const type = String(file.type || "").toLowerCase().split(";")[0];
+  if (type && type !== "application/octet-stream") return mimeAliases[type] || type;
+  return knownExtensions[String(file.name || "").toLowerCase().split(".").pop()] || "";
+}
+
+function isExpectedMime(mime, kind) {
+  if (kind === "video") return mime === "video/mp4";
+  if (kind === "image") return ["image/png", "image/jpeg", "image/webp"].includes(mime);
+  if (kind === "audio") return ["audio/mp4", "audio/mpeg", "audio/wav", "audio/aac", "audio/ogg", "audio/flac", "audio/webm"].includes(mime);
+  if (kind === "background") return isExpectedMime(mime, "image") || isExpectedMime(mime, "video");
+  return false;
+}
+
+function sniffPlayableMime(head, file, kind) {
+  const at = (offset, chars) => [...chars].every((char, i) => head[offset + i] === char.charCodeAt(0));
+  const bytes = (...values) => values.every((byte, i) => head[i] === byte);
+  if (bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) && at(12, "IHDR")) return "image/png";
+  if (bytes(0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (at(0, "RIFF") && at(8, "WEBP")) return "image/webp";
+  if (at(4, "ftyp") && head.length >= 16 && !at(8, "qt  "))
+    return kind === "audio" ? "audio/mp4" : "video/mp4";
+  if (at(0, "RIFF") && at(8, "WAVE")) return "audio/wav";
+  if (at(0, "OggS")) return "audio/ogg";
+  if (at(0, "fLaC")) return "audio/flac";
+  if (bytes(0x1a, 0x45, 0xdf, 0xa3) && inferPlayableMime(file) === "audio/webm") return "audio/webm";
+  if (head[0] === 0xff && (head[1] & 0xf6) === 0xf0) return "audio/aac";
+  if (at(0, "ID3") || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0 && (head[1] & 0x06) !== 0)) return "audio/mpeg";
+  return "";
+}
+
+async function inspectPlayableAsset(file, { key = "", label = key || "素材", kind } = {}) {
+  if (!file) return null;
+  if (!Number.isSafeInteger(file.size) || file.size < 12)
+    throw new Error("「" + label + "」是空文件或不完整，请重新选择");
+  try {
+    const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+    const mime = sniffPlayableMime(head, file, kind);
+    if (!isExpectedMime(mime, kind)) {
+      const help = { video: "MP4（不支持改后缀的 MOV）", background: "PNG / JPG / WebP / MP4", image: "PNG / JPG / WebP", audio: "MP3 / M4A / WAV / AAC / Ogg / FLAC / WebM" };
+      throw new Error("「" + label + "」格式不符，请选 " + (help[kind] || "受支持的格式"));
+    }
+    return { key, label, kind, file, mime };
+  } catch (error) {
+    if (error?.message?.startsWith("「" + label + "」")) throw error;
+    throw new Error("无法读取「" + label + "」，请重新选择文件", { cause: error });
+  }
+}
+
+function stopExport() {
+  return new DOMException("导出已取消；编辑内容没有改动", "AbortError");
+}
+
+async function readPlayableAssets(assets, { signal, onProgress, isCurrent, Reader = globalThis.FileReader } = {}) {
+  const active = () => {
+    if (signal?.aborted || (isCurrent && !isCurrent())) throw stopExport();
+  };
+  const data = {};
+  const cache = new Map();
+  const list = assets.filter(Boolean);
+  for (let i = 0; i < list.length; i++) {
+    active();
+    const { key, file, mime, label } = list[i];
+    onProgress?.({ finished: i, count: list.length, label });
+    let dataUrl = cache.get(file)?.get(mime);
+    if (!dataUrl) {
+      if (!Reader) throw new Error("浏览器不支持读取素材");
+      dataUrl = await new Promise((resolve, reject) => {
+        const reader = new Reader();
+        const abort = () => reader.abort();
+        const cleanup = () => signal?.removeEventListener("abort", abort);
+        reader.onload = () => {
+          cleanup();
+          const match = typeof reader.result === "string" && /^data:[^,]*;base64,([A-Za-z0-9+/=]*)$/.exec(reader.result);
+          if (!match || match[1].length !== base64Length(file.size))
+            return reject(new Error("「" + label + "」读取不完整，请重新选择"));
+          resolve("data:" + mime + ";base64," + match[1]);
+        };
+        reader.onerror = () => { cleanup(); reject(new Error("读取「" + label + "」失败，请重新选择")); };
+        reader.onabort = () => { cleanup(); reject(stopExport()); };
+        signal?.addEventListener("abort", abort, { once: true });
+        if (signal?.aborted) { cleanup(); reject(stopExport()); return; }
+        try { reader.readAsDataURL(file); } catch (error) {
+          cleanup();
+          reject(new Error("读取「" + label + "」失败，请重新选择", { cause: error }));
+        }
+      });
+      if (!cache.has(file)) cache.set(file, new Map());
+      cache.get(file).set(mime, dataUrl);
+    }
+    active();
+    data[key] = dataUrl;
+  }
+  return data;
+}
+
+const reservedName = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:[.]|$)/i;
+function playableFilename(title, fallback = "frame-playable") {
+  const clean = (value) => Array.from(String(value || "").normalize("NFC")
+    .replace(/\.html?$/i, "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/[/\\<>:"|?*]+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[. ]+|[. ]+$/g, "")).slice(0, 56).join("").replace(/[. ]+$/g, "");
+  let name = clean(title) || clean(fallback) || "frame-playable";
+  if (reservedName.test(name)) name = "Frame-" + name;
+  return name + ".html";
+}
+
+function exitFor(raw) {
+  if (!raw) return null;
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (url.protocol !== "https:" || url.username || url.password || !host.includes(".")
+    || /(?:^|[.])(?:localhost|local)$/.test(host)
+    || /^(?:0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host))
+    return null;
+  return {
+    url: url.href,
+    target: host === "play.google.com" ? "android"
+      : ["apps.apple.com", "itunes.apple.com"].includes(host) ? "ios"
+      : "web",
+  };
+}
+
+function validatePlayableDestinations({ android, ios }) {
+  const a = exitFor(String(android || "").trim());
+  const i = exitFor(String(ios || "").trim());
+  if (!a || a.target === "ios")
+    return { ok: false, field: "android", message: "请填自己的 Android 或通用 HTTPS 落地页，不能填 iOS App Store 链接" };
+  if (ios?.trim() && (!i || i.target === "android"))
+    return { ok: false, field: "ios", message: "iOS 链接须为 HTTPS，不能填 Google Play 链接；没有 iOS 链接可留空" };
+  const destinations = { android: a.url, ios: i?.url || (a.target === "web" ? a.url : "") };
+  return { ok: true, destinations, note: !destinations.ios ? "未填 iOS 链接；iPhone 上不会跳到 Google Play" : "" };
+}
+
+function lintPlayableDocument(html, { Parser = globalThis.DOMParser } = {}) {
+  if (!Parser) throw new Error("浏览器不支持导出包检查");
+  const doc = new Parser().parseFromString(html, "text/html");
+  const found = [];
+  const embedded = (value) => /^data:(?:image|video|audio|font)\//i.test(value);
+  function inspect(root) {
+    for (const el of root.querySelectorAll("*")) {
+      const name = el.localName;
+      if (name === "template") { inspect(el.content); continue; }
+      if (["base", "iframe", "object", "embed"].includes(name)) found.push(name);
+      if (name === "script" && el.hasAttribute("src")) found.push("外部脚本");
+      if (name === "link" && /\b(?:stylesheet|preload|prefetch|preconnect|modulepreload|dns-prefetch)\b/i.test(el.rel))
+        found.push("外部样式或预加载");
+      if (name === "meta" && el.httpEquiv?.toLowerCase() === "refresh") found.push("自动跳转");
+      for (const attr of ["src", "poster", "srcset", "data"]) {
+        const value = el.getAttribute(attr)?.trim();
+        if (value && (attr === "srcset" || attr === "data" || !embedded(value))) found.push(name + " " + attr);
+      }
+      if (name === "svg" || name === "use" || name === "image") {
+        const href = (el.getAttribute("href") || el.getAttribute("xlink:href") || "").trim();
+        if (href && !href.startsWith("#") && !embedded(href)) found.push(name + " href");
+      }
+      const css = name === "style" ? el.textContent : el.getAttribute("style");
+      if (css) {
+        const externalCss = /@import/i.test(css) || [...css.matchAll(/url\s*\(\s*(['"]?)(.*?)\1\s*\)/gi)]
+          .some((match) => !embedded(match[2]) && !match[2].startsWith("#"));
+        if (externalCss) found.push("外部 CSS 素材");
+      }
+    }
+  }
+  inspect(doc);
+  return [...new Set(found)];
+}
+
+function triggerPlayableDownload(blob, filename, { document = globalThis.document, url = globalThis.URL, defer = globalThis.setTimeout } = {}) {
+  const href = url.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = href;
+  anchor.download = filename;
+  anchor.hidden = true;
+  document.body.append(anchor);
+  try { anchor.click(); }
+  catch (error) { url.revokeObjectURL(href); throw error; }
+  finally { anchor.remove(); }
+  // Safari can consume the object URL after the synchronous click has returned.
+  defer(() => url.revokeObjectURL(href), 60_000);
 }
 
 
-return { playableTemplates, buildPlayableTemplate };
+return { PLAYABLE_BUDGET_BYTES, PLAYABLE_MAX_EXPORT_BYTES, playableSize, estimatePlayableExport, playableBudgetMessage, inferPlayableMime, inspectPlayableAsset, readPlayableAssets, playableFilename, validatePlayableDestinations, lintPlayableDocument, triggerPlayableDownload };
 })();
 const playableModule = (() => {
+const { PLAYABLE_MAX_EXPORT_BYTES, estimatePlayableExport, inferPlayableMime,
+  inspectPlayableAsset, lintPlayableDocument, playableBudgetMessage, playableFilename,
+  readPlayableAssets, triggerPlayableDownload, validatePlayableDestinations,
+} = playable_export_checksModule;
+const { decoratePlayableEditor } = playable_editorModule;
+const { createPlayableDrafts } = playable_draftsModule;
 const { playableTemplates, buildPlayableTemplate } = playable_templatesModule;
 const { playableDocument } = playable_runtimeModule;
 const {
@@ -5828,10 +7129,10 @@ const {
 const markup = `
 <style>
 *{box-sizing:border-box}body{margin:0;background:#11111c;color:white;font:16px system-ui}video{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}#sound{position:absolute;right:14px;top:16px;background:#161628aa;font-size:14px;padding:10px}button,input{font:inherit;border:0;border-radius:22px;padding:12px 18px}button{background:#7455ed;color:white;font-weight:bold;cursor:pointer}#panel{position:absolute;bottom:max(10%,env(safe-area-inset-bottom));left:6%;width:88%;display:grid;gap:10px;overflow-wrap:anywhere}#messages{display:grid;gap:8px;max-height:52vh;overflow:auto}#go{width:100%;box-shadow:0 5px 15px #120e3533}form{display:flex;gap:6px}input{min-width:0;flex:1}p{margin:0;padding:11px 15px;background:#171729df;border-radius:16px;width:fit-content;max-width:90%}.me{margin-left:auto;background:#6045cb}#empty{position:absolute;top:39%;width:100%;text-align:center;color:#c5c3e0;line-height:2}b{font-size:40px;color:#ac9dff}[hidden]{display:none!important}
-#ad-brand-overlay{position:absolute;top:max(14px,env(safe-area-inset-top));left:5%;right:72px;display:flex;align-items:center;gap:8px;pointer-events:none;font-weight:750;text-shadow:0 1px 8px #000}#ad-brand-overlay img{width:34px;height:34px;object-fit:contain;border-radius:8px}#ad-brand-overlay span{overflow-wrap:anywhere;line-height:1.15}
+#classic-replay{position:absolute;right:14px;top:max(60px,calc(env(safe-area-inset-top) + 49px));background:#161628cc;min-width:44px;min-height:44px;padding:8px}#sound{top:max(13px,env(safe-area-inset-top));min-height:44px}#ad-brand-overlay{position:absolute;top:max(14px,env(safe-area-inset-top));left:5%;right:72px;display:flex;align-items:center;gap:8px;pointer-events:none;font-weight:750;text-shadow:0 1px 8px #000}#ad-brand-overlay img{width:34px;height:34px;object-fit:contain;border-radius:8px}#ad-brand-overlay span{overflow-wrap:anywhere;line-height:1.15}
 </style>
-<video playsinline muted></video><button id="sound" hidden>🔇</button><div id="empty"><b>▷</b><br>选择主视频开始预览</div><header id="ad-brand-overlay" hidden><img hidden alt=""><span hidden></span></header>
-<div id="panel"><div id="messages"></div><form hidden><input maxlength="80" required autocomplete="off"><button aria-label="发送">➤</button></form><button id="go" hidden></button></div>
+<video playsinline muted></video><button id="sound" type="button" hidden>🔇</button><button id="classic-replay" type="button" hidden aria-label="重玩">↻</button><div id="empty" role="status"><b aria-hidden="true">▷</b><br>添加主视频后可试玩</div><header id="ad-brand-overlay" hidden><img hidden alt=""><span hidden></span></header>
+<div id="panel"><div id="messages" role="log" aria-live="polite"></div><form hidden><input aria-label="回复角色" maxlength="80" required autocomplete="off"><button aria-label="发送">➤</button></form><button id="go" type="button" hidden></button></div>
 `;
 function play(c, keyboard) {
   const q = (s) => document.querySelector(s),
@@ -5845,99 +7146,133 @@ function play(c, keyboard) {
   brand.hidden = !(c.brand || c.logo);
   if (c.brand) { q("#ad-brand-overlay span").textContent = c.brand; q("#ad-brand-overlay span").hidden = false; }
   if (c.logo) { q("#ad-brand-overlay img").src = c.logo; q("#ad-brand-overlay img").hidden = false; }
-  function button(label, fn) {
+  const messages = q("#messages"), replay = q("#classic-replay");
+  const defaultTitle = c.who || c.brand || "互动试玩";
+  document.title = defaultTitle;
+  if (!c.a) return;
+  let generation = 0, response, keys;
+  api.track(v);
+  empty.hidden = true;
+  sound.hidden = false;
+  function updateSound() {
+    sound.textContent = v.muted ? "🔇" : "🔊";
+    sound.setAttribute("aria-label", v.muted ? "打开声音" : "关闭声音");
+    sound.setAttribute("aria-pressed", String(!v.muted));
+  }
+  updateSound();
+  sound.onclick = () => {
+    v.muted = !v.muted;
+    updateSound();
+  };
+  function button(label, fn, focus = false) {
     go.hidden = false;
     go.textContent = label;
     go.onclick = fn;
+    if (focus) go.focus({ preventScroll: true });
   }
-  function download() {
+  function download(focus = false) {
+    replay.hidden = false;
     button(c.cta, () => {
       if (c.preview) {
         go.textContent = "预览结束 · 已模拟跳转";
         return;
       }
-      const url =
-        /iphone|ipad|ipod/i.test(navigator.userAgent) ||
-        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
-          ? c.ios || c.android
-          : c.android;
-      api.open(url);
-    });
+      const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      const url = ios && c.ios ? c.ios : c.android;
+      if (url) api.open(url);
+    }, focus);
   }
-  if (!c.a) return;
-  api.track(v);
-  empty.hidden = true;
-  sound.hidden = false;
-  sound.onclick = () => {
-    v.muted = !v.muted;
-    sound.textContent = v.muted ? "🔇" : "🔊";
-  };
-  v.onerror = () => {
+  function mediaError() {
     empty.hidden = false;
-    empty.textContent = "视频无法播放，请检查 MP4 编码";
-  };
-  function start() {
+    empty.textContent = "视频无法播放。请检查 MP4 编码，或重试。";
+    button("重试播放", () => reset(true));
+  }
+  v.onerror = mediaError;
+  function start(activeGeneration) {
     v.play().catch((e) => {
+      if (activeGeneration !== generation || e.name === "AbortError") return;
       if (e.name === "NotAllowedError")
-        button("▶", () => {
+        button("播放视频", () => {
           go.hidden = true;
-          start();
+          start(activeGeneration);
         });
+      else mediaError();
     });
   }
-  function load(src) {
+  function load(src, activeGeneration) {
+    empty.hidden = true;
     go.hidden = true;
     v.src = src;
-    start();
+    start(activeGeneration);
   }
-  if (c.chat) {
-    v.loop = true;
-    function msg(s, me) {
-      const p = document.createElement("p");
-      p.textContent = s;
-      if (me) p.className = "me";
-      q("#messages").append(p);
-      return p;
+  function msg(text, me = false) {
+    const p = document.createElement("p");
+    p.textContent = text;
+    if (me) p.className = "me";
+    messages.append(p);
+    messages.scrollTop = messages.scrollHeight;
+    return p;
+  }
+  function reset(focus = false) {
+    const activeGeneration = ++generation;
+    if (response) clearTimeout(response);
+    response = null;
+    replay.hidden = true;
+    empty.hidden = true;
+    messages.replaceChildren();
+    keys?.remove();
+    entry.value = "";
+    form.hidden = !c.chat;
+    v.loop = Boolean(c.chat);
+    v.onended = null;
+    if (c.chat) {
+      msg(c.who + " · " + c.hello);
+      entry.placeholder = c.hint;
+      if (keyboard) {
+        keys = document.createElement("div");
+        keys.className = "keys";
+        entry.inputMode = "none";
+        form.after(keys);
+        keyboard(entry, keys, () => {}, () => {});
+      }
+      if (focus) entry.focus({ preventScroll: true });
+    } else if (c.b) {
+      v.onended = () => {
+        if (activeGeneration !== generation) return;
+        button(c.choice, () => {
+          v.onended = () => {
+            if (activeGeneration === generation) download();
+          };
+          load(c.b, activeGeneration);
+        });
+      };
     }
-    msg(c.who + " · " + c.hello);
-    form.hidden = false;
-    entry.placeholder = c.hint;
-    const keys = document.createElement("div");
-    if (keyboard) {
-      keys.className = "keys";
-      entry.inputMode = "none";
-      form.after(keys);
-      keyboard(
-        entry,
-        keys,
-        () => {},
-        () => {},
-      );
-    }
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      if (!entry.value.trim() || form.hidden) return;
-      keys.remove();
-      entry.blur();
-      form.hidden = true;
-      msg(entry.value, true);
-      const wait = msg("…");
-      setTimeout(() => {
-        wait.textContent = c.reply;
-        download();
-      }, 900);
-    };
-  } else if (c.b)
-    v.onended = () =>
-      button(c.choice, () => {
-        v.onended = download;
-        load(c.b);
-      });
-  load(c.a);
+    load(c.a, activeGeneration);
+  }
+  replay.onclick = () => reset(true);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const value = entry.value.trim();
+    if (!value || form.hidden) return;
+    keys?.remove();
+    entry.blur();
+    form.hidden = true;
+    msg(value, true);
+    const wait = msg("…");
+    const activeGeneration = generation;
+    response = setTimeout(() => {
+      if (activeGeneration !== generation) return;
+      wait.textContent = c.reply;
+      messages.scrollTop = messages.scrollHeight;
+      download(true);
+    }, 900);
+  };
+  reset();
 }
 function build(c) {
   const html =
-    '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
     markup +
     (c.chat && c.kana
       ? "<style>" +
@@ -5955,15 +7290,6 @@ function build(c) {
       ")",
   );
 }
-const defaultStore =
-  "https://play.google.com/store/apps/details?id=live.musetale.story";
-const maxSize = 5000000;
-function tooLarge(blob, status) {
-  if (blob.size <= maxSize) return false;
-  status.textContent = "文件超过 AppLovin 5 MB 上限，请压缩素材后重试";
-  return true;
-}
-const mb = (n) => (n / 1000000).toFixed(2) + " MB";
 function setupPlayable({
   mountTool,
   field,
@@ -5985,7 +7311,7 @@ function setupPlayable({
     ["hint", "输入提示", "メッセージを入力"],
     ["cta", "下载按钮", "無料ダウンロード"],
     ["ios", "iOS 专用链接（选填）", ""],
-    ["android", "默认下载链接 · Google Play", defaultStore],
+    ["android", "默认下载链接（HTTPS）", ""],
   ];
   const controls = fields.map(([key, title, value]) =>
     field(
@@ -5994,14 +7320,15 @@ function setupPlayable({
         "ad-" + key,
         value,
         "text",
-        value ? 'maxlength="80"' : 'placeholder="https://"',
+        key === "ios" || key === "android" ? 'maxlength="2048" inputmode="url" placeholder="https://"' : 'maxlength="140"',
       ),
     ),
   );
   const frameTools = id =>
     `<button type="button" class="button secondary mini ad-frame-tools" data-frame-slot="${id}">转 9:16 · 画面生视频</button>`;
   const fileBox = (id, title) =>
-    upload("ad-" + id, title, "竖屏 MP4 · 建议 720p", "video/mp4", false, true) + frameTools(id);
+    '<div class="ad-picker">' + upload("ad-" + id, title, "竖屏 MP4 · 建议 720p", "video/mp4", false, true)
+      + '<button type="button" hidden id="ad-' + id + '-remove" aria-label="移除' + title + '">×</button></div>' + frameTools(id);
   const presets = {
     branch: [
       "秘密の約束",
@@ -6066,7 +7393,7 @@ function setupPlayable({
     brand: "品牌名",
     footer: "底部说明",
     ios: "iOS 专用链接（选填）",
-    android: "默认下载链接 · Google Play",
+    android: "默认下载链接（HTTPS）",
   });
   const prefix = (m, k) => m + "-" + k;
 
@@ -6120,17 +7447,15 @@ function setupPlayable({
         title,
         input(
           "ad-" + prefix(m, k),
-          k === "android"
-            ? defaultStore
-            : (presets[m][i] ??
+          presets[m][i] ??
                 (k === "brand"
                   ? "AI Chat"
                   : k === "footer"
                     ? "このコンテンツは生成AIを活用して作成されています"
-                    : "")),
+                    : ""),
           "text",
           k === "ios" || k === "android"
-            ? 'placeholder="https://"'
+            ? 'maxlength="2048" inputmode="url" placeholder="https://"'
             : 'maxlength="120"',
         ),
       ),
@@ -6160,8 +7485,7 @@ function setupPlayable({
       '<p class="ad-help">9 个内置模板 · 5 个新玩法无需素材就能预览；导出前请填写自己的商店链接。</p>' +
       modes.map(panel).join("") +
       '<div id="ad-classic">' + brandPanel("story") + brandPanel("chat") +
-      fileBox("a", "主视频") +
-      `<div id="ad-story">${fileBox("b", "后续视频")}${controls[0]}</div><div id="ad-chat" hidden>${field(
+      `<div id="ad-story">${fileBox("a", "主视频")}${fileBox("b", "后续视频")}${controls[0]}</div><div id="ad-chat" hidden>${fileBox("chat-a", "循环背景视频")}${field(
         "键盘",
         select(
           "ad-keyboard",
@@ -6174,9 +7498,11 @@ function setupPlayable({
       )}${controls.slice(1, 5).join("")}</div>` +
       controls.slice(5).join("") +
       "</div>" +
+      '<details id="ad-project"><summary>本机草稿与工程</summary><p class="ad-help">当前浏览器自动保存编辑内容和可用素材。工程 JSON 只含文案与设置，换电脑后需重新添加图片、视频和音频。</p><div class="ad-draft-actions"><button type="button" class="button secondary mini" id="ad-project-save">保存工程 JSON</button><button type="button" class="button secondary mini" id="ad-project-open">导入工程 JSON</button><input id="ad-project-file" type="file" accept=".json,application/json" hidden></div></details><p id="ad-draft-status" class="ad-help" role="status"></p>' +
       exportButton("导出 HTML") +
+      '<button type="button" class="button secondary mini" id="ad-export-cancel" hidden>取消导出</button>' +
       '<p id="ad-status" role="status"></p>',
-    `<div class="playable-stage"><iframe id="ad-preview" title="试玩预览"></iframe><button class="button secondary" id="ad-run">重新预览</button><small id="ad-size"></small><small>修改文案后重新预览 · 仅模拟商店跳转</small></div>`,
+    `<div class="playable-stage"><iframe id="ad-preview" title="试玩预览" referrerpolicy="no-referrer" allow="autoplay"></iframe><button class="button secondary" id="ad-run">重新预览</button><small id="ad-size"></small><small>修改文案后重新预览 · 仅模拟商店跳转</small></div>`,
   );
   const save = document.getElementById("export");
   let files = {},
@@ -6196,6 +7522,7 @@ function setupPlayable({
           if (files[id] !== original && !confirm("素材已更新，确认替换当前素材？")) return false;
           recordEdit(() => {
             files[id] = file;
+            markDraft(id);
             preview();
           });
           return true;
@@ -6206,6 +7533,133 @@ function setupPlayable({
   const pending = new Map();
   const backgrounds = new WeakMap();
   const mode = () => $("mode").value;
+  const settings = document.getElementById("settings");
+  const draftFields = [...settings.querySelectorAll('input[id]:not([type=file]),textarea[id],select[id]')]
+    .filter(el => el.id.startsWith("ad-") && el.id !== "ad-mode");
+  const draftControls = Object.fromEntries(draftFields.map(el => [el.id.slice(3), el]));
+  const fileInputs = [...settings.querySelectorAll('input[type=file][id^="ad-"]')]
+    .filter(el => el.id !== "ad-project-file");
+  const fieldRules = Object.fromEntries(Object.entries(draftControls).map(([key, el]) => [key, {
+    maxLength: el.maxLength > 0 ? el.maxLength : 2048,
+    ...(el.tagName === "SELECT" ? { values: [...el.options].map(option => option.value) } : {}),
+    ...(el.type === "checkbox" ? { boolean: true } : {}),
+    ...(/(?:^|-)(?:ios|android)$/.test(key) ? { https: true } : {}),
+  }]));
+  const assetRules = Object.fromEntries(fileInputs.map(el => [el.id.slice(3), el.accept]));
+  const draftStatus = $("draft-status");
+  const abortSetup = new AbortController();
+  let restoringMedia = false, draftDirty = false, activePack = null;
+  let draftEditedDuringRestore = false;
+  const editsBeforeRestore = new Set();
+  const statusLabels = {
+    saving: "正在保存本机草稿…",
+    saved: "本机草稿已保存",
+    restored: "已恢复本机草稿",
+    recovered: "已恢复上一次可用草稿",
+    unreadable: "草稿无法读取，当前编辑未清除",
+    unavailable: "浏览器未允许保存；建议保存工程 JSON",
+    invalid: "有设置不能写入草稿，请检查或保存工程 JSON",
+    "too-large": "草稿过大，部分素材可能需重新添加",
+    conflict: "另一窗口保存了更新的草稿；当前编辑未覆盖它",
+    "media-unavailable": "设置已保留；部分素材未能写入或恢复",
+    cleared: "本机草稿已清除",
+  };
+  const drafts = createPlayableDrafts({
+    modes: ["story", "chat", ...modes],
+    fieldRules, assetRules,
+    onStatus(info) {
+      if (!draftStatus.isConnected) return;
+      const count = value => Array.isArray(value) ? value.length : (+value || 0);
+      const missing = count(info.missing), omitted = count(info.omitted);
+      const msg = statusLabels[info.kind] || "";
+      draftStatus.textContent = msg + (missing || omitted ? " · 部分素材需重新添加" : "");
+    },
+    capture: () => ({
+      mode: mode(),
+      fields: Object.fromEntries(Object.entries(draftControls).map(([key, el]) => [
+        key, el.type === "checkbox" ? el.checked : el.value,
+      ])),
+      files,
+    }),
+  });
+  function applyProject(state) {
+    if (!state) return;
+    for (const [key, value] of Object.entries(state.fields || {})) {
+      const el = draftControls[key];
+      if (!el) continue;
+      if (el.type === "checkbox") el.checked = value;
+      else el.value = value;
+    }
+    if (state.mode) $("mode").value = state.mode;
+    // Do not let a localhost demo override an explicitly restored/imported project.
+    files.rinLoaded = files.branchLoaded = true;
+  }
+  function markDraft(fileKey) {
+    activePack?.abort();
+    draftDirty = true;
+    if (restoringMedia) {
+      draftEditedDuringRestore = true;
+      if (fileKey) editsBeforeRestore.add(fileKey);
+      return;
+    }
+    drafts.schedule();
+  }
+  function flushDraft() {
+    if (draftDirty && !restoringMedia) drafts.flush();
+  }
+  const savedDraft = drafts.restore();
+  if (savedDraft?.mode) {
+    applyProject(savedDraft);
+    restoringMedia = true;
+    Promise.resolve(savedDraft.media).then(media => {
+      if (!save.isConnected) return;
+      for (const [key, file] of Object.entries(media?.files || {}))
+        if (!editsBeforeRestore.has(key) && !Object.hasOwn(files, key)) files[key] = file;
+      register();
+      preview();
+    }).catch(() => {
+      if (save.isConnected) draftStatus.textContent = "设置已恢复；本机素材需重新添加";
+    }).finally(() => {
+      restoringMedia = false;
+      if (save.isConnected && draftEditedDuringRestore) markDraft();
+    });
+  } else {
+    draftStatus.textContent = "编辑后自动保存在此浏览器";
+  }
+  const handleDraftActivity = event => {
+    const el = event.target;
+    if (el === $("project-file") || !el.id?.startsWith("ad-")) return;
+    markDraft(el.type === "file" ? el.id.slice(3) : undefined);
+  };
+  settings.addEventListener("input", handleDraftActivity, { signal: abortSetup.signal });
+  settings.addEventListener("change", handleDraftActivity, { signal: abortSetup.signal });
+  window.addEventListener("pagehide", flushDraft, { signal: abortSetup.signal });
+  $("project-save").onclick = () => {
+    try {
+      const data = drafts.toProject();
+      const blob = new Blob([data], { type: "application/json" });
+      triggerPlayableDownload(blob, "frame-" + mode() + ".playable.json");
+      draftStatus.textContent = "工程 JSON 已保存 · 不含素材文件";
+    } catch {
+      draftStatus.textContent = "工程 JSON 未保存，请检查链接和文案长度";
+    }
+  };
+  $("project-open").onclick = () => $("project-file").click();
+  $("project-file").onchange = async () => {
+    const input = $("project-file"), file = input.files[0];
+    input.value = "";
+    if (!file) return;
+    try {
+      const state = await drafts.readProject(file);
+      if (!save.isConnected) return;
+      recordEdit(() => applyProject(state));
+      markDraft();
+      preview();
+      draftStatus.textContent = "工程已导入 · 可撤销。本机素材不变；请检查角色图与音频。";
+    } catch {
+      if (save.isConnected) draftStatus.textContent = "未导入：请选择由 Frame 导出的有效工程 JSON";
+    }
+  };
   function loadLocal(m) {
     if (!local || files[m + "Loaded"] || pending.has(m)) return;
 
@@ -6214,7 +7668,7 @@ function setupPlayable({
       $(prefix(m, k)).value,
     ]);
     const root = $("preview");
-    const request = fetch("./local-media/" + m + ".json", { cache: "no-store" })
+    const request = fetch("./local-media/" + m + ".json", { cache: "no-store", signal: abortSetup.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then(async (data) => {
         if (!data) return;
@@ -6274,13 +7728,39 @@ function setupPlayable({
     if (media[k]) c[k] = url;
     else c.voices[+k.slice(1)] = url;
   }
+  function showEstimate(descriptors, renderWithAssets) {
+    const n = estimatePlayableExport(descriptors, renderWithAssets);
+    $("size").dataset.estimatedBytes = String(n.totalBytes);
+    $("size").textContent = playableBudgetMessage(n);
+    return n;
+  }
+  function sceneAssets(m) {
+    return names(m).map(k => ({
+      key: k,
+      label: label(k),
+      kind: k === "art" ? "background" : k === "logo" ? "image" : "audio",
+      file: files[prefix(m, k)],
+    }));
+  }
+  function classicAssets(m) {
+    return [
+      { key: "a", label: m === "chat" ? "循环背景视频" : "主视频", kind: "video", file: files[m === "chat" ? "chat-a" : "a"] },
+      { key: "b", label: "后续视频", kind: "video", file: m === "chat" ? null : files.b },
+      { key: "logo", label: "Logo", kind: "image", file: files[prefix(m, "logo")] },
+    ];
+  }
+  function sceneWithAssets(c, mediaData) {
+    const next = { ...c, voices: [] };
+    for (const [key, asset] of Object.entries(mediaData)) assign(next, key, asset);
+    return render(next);
+  }
   function scenePreview(m) {
     if (!template(m)) loadLocal(m);
     const c = sceneConfig(m);
-    let bytes = 0;
-    for (const k of names(m)) {
-      const id = prefix(m, k),
-        file = files[id];
+    const mediaData = {};
+    const descriptors = sceneAssets(m);
+    for (const {key:k, file} of descriptors) {
+      const id = prefix(m, k);
       $(id + "-remove").hidden = !file;
       $(id).previousElementSibling.textContent =
         file?.name ||
@@ -6292,60 +7772,94 @@ function setupPlayable({
       if (!file) continue;
       const url = URL.createObjectURL(file);
       urls.push(url);
-      assign(c, k, url);
-      bytes += 4 * Math.ceil(file.size / 3) + 30;
+      mediaData[k] = url;
     }
-    const html = render({ ...c, preview: true });
-    $("preview").srcdoc = html;
-    bytes += new Blob([html]).size;
-    $("size").textContent = pending.has(m)
-      ? "正在加载本机素材…"
-      : "预计导出 " + mb(bytes) + (bytes > maxSize ? " · 建议先压缩素材" : "");
-    $("status").textContent = "";
+    $("preview").srcdoc = sceneWithAssets({ ...c, preview: true }, mediaData);
+    if (pending.has(m)) {
+      delete $("size").dataset.estimatedBytes;
+      $("size").textContent = "正在加载本机素材…";
+    } else showEstimate(descriptors, map => sceneWithAssets(c, map));
   }
-  async function exportScene(m) {
+  function setExportError(input, message) {
     const status = $("status");
+    status.textContent = message;
+    if (input?.closest?.("details")) input.closest("details").open = true;
+    input?.focus?.();
+  }
+  function normalizedAsset(file, required) {
+    const mime = inferPlayableMime(file);
+    if (required === "audio" ? !mime.startsWith("audio/") :
+      !required.split(",").includes(mime)) return null;
+    if (file.type === mime) return file;
+    return new File([file], file.name, {type: mime, lastModified: file.lastModified});
+  }
+  async function exportPlayable() {
+    const m = mode(), isScene = modes.includes(m), status = $("status");
+    const cancel = $("export-cancel");
+    activePack?.abort();
+    const controller = new AbortController();
+    activePack = controller;
+    const isCurrent = () => save.isConnected && !controller.signal.aborted &&
+      mode() === m && activePack === controller;
     save.disabled = true;
+    cancel.hidden = false;
     try {
+      status.textContent = "正在检查素材和下载链接…";
       await pending.get(m);
-      if (!save.isConnected || mode() !== m) return;
-      const c = sceneConfig(m);
-      const assets = names(m).map((k) => [k, files[prefix(m, k)]]);
-      if (!assets[0][1] && !template(m)) {
-        status.textContent = "请添加角色背景";
-        return;
+      if (!isCurrent()) throw new DOMException("导出已取消", "AbortError");
+      const configModel = isScene ? sceneConfig(m) : config();
+      const descriptors = isScene ? sceneAssets(m) : classicAssets(m);
+      if (!descriptors[0].file && !template(m))
+        return setExportError($(isScene ? prefix(m, "art") : m === "chat" ? "chat-a" : "a")?.closest("label"), isScene ? "请添加角色背景" : "请添加主视频");
+      if (m === "story" && !descriptors[1].file)
+        return setExportError($("b").closest("label"), "请添加后续视频");
+      const dest = validatePlayableDestinations(configModel);
+      const keyOf = key => isScene ? prefix(m, key) : key;
+      if (!dest.ok) return setExportError($(keyOf(dest.field)), dest.message);
+      Object.assign(configModel, dest.destinations);
+      const speechKeys = isScene ? Object.keys(sceneFields(m)) :
+        m === "chat" ? ["who", "hello", "reply", "hint", "cta"] : ["choice", "cta"];
+      for (const key of speechKeys) {
+        if (["ios", "android", "brand", "footer", "tags", "locale"].includes(key)) continue;
+        if (!configModel[key]) return setExportError($(keyOf(key)), "请补齐「" + (isScene ? sceneFields(m)[key] : fields.find(([id]) => id === key)?.[1] || key) + "」");
       }
-      for (const k of Object.keys(sceneFields(m))) {
-        if (k === "brand" || k === "footer" || k === "tags" || (k === "ios" && !c.ios)) continue;
-        if (
-          !c[k] ||
-          (["ios", "android"].includes(k) &&
-            (!URL.canParse(c[k]) || new URL(c[k]).protocol !== "https:"))
-        ) {
-          const el = $(prefix(m, k)),
-            group = el.closest("details");
-          if (group) group.open = true;
-          el.focus();
-          status.textContent = "请检查" + sceneFields(m)[k];
-          return;
-        }
+      const checked = [];
+      for (const info of descriptors) {
+        if (!isCurrent()) throw new DOMException("导出已取消", "AbortError");
+        const value = await inspectPlayableAsset(info.file, info);
+        if (value) checked.push(value);
       }
-      status.textContent = "正在打包…";
-      for (const [k, file] of assets)
-        if (file) assign(c, k, await encode(file));
-      if (!save.isConnected || mode() !== m) return;
-      const blob = new Blob([render(c)], { type: "text/html" });
-      if (tooLarge(blob, status)) return;
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = template(m) ? m + ".html" : (m === "branch" ? "2a250" : "ef01") + "_JP.html";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-      status.textContent = "已生成 " + link.download + " · " + mb(blob.size);
-    } catch {
-      status.textContent = "文件读取失败，请重新选择素材";
+      const renderWithAssets = map => isScene ? sceneWithAssets(configModel, map) : build({ ...configModel, ...map });
+      const estimate = estimatePlayableExport(checked, renderWithAssets);
+      if (estimate.totalBytes > PLAYABLE_MAX_EXPORT_BYTES)
+        throw new Error("预计超过 24 MB 浏览器打包保护值。请压缩素材再导出。");
+      const packed = await readPlayableAssets(checked, {
+        signal:controller.signal, isCurrent,
+        onProgress:({finished,count,label}) => {
+          status.textContent = "正在打包 " + (finished + 1) + "/" + count + " · " + label;
+        },
+      });
+      if (!isCurrent()) throw new DOMException("导出已取消", "AbortError");
+      const html = renderWithAssets(packed);
+      const issues = lintPlayableDocument(html);
+      if (issues.length) throw new Error("未导出：发现不能离线使用的素材或脚本（" + issues.join("、") + "）");
+      const blob = new Blob([html], { type: "text/html" });
+      if (blob.size > PLAYABLE_MAX_EXPORT_BYTES)
+        throw new Error("实际包体超过 24 MB，请压缩素材再导出。");
+      const filename = playableFilename(configModel.title || configModel.character || configModel.brand, m);
+      triggerPlayableDownload(blob, filename);
+      const final = { ...estimate, totalBytes: blob.size, availableBytes: estimate.budget - blob.size };
+      status.textContent = "已生成 " + filename + " · " + playableBudgetMessage(final, {final: true}) + (dest.note ? " · " + dest.note : "");
+    } catch (error) {
+      if (save.isConnected) status.textContent = error?.name === "AbortError"
+        ? "已取消导出；编辑内容和素材保留"
+        : error?.message || "导出失败，请重试";
     } finally {
-      save.disabled = false;
+      if (activePack === controller) {
+        activePack = null;
+        save.disabled = false;
+        cancel.hidden = true;
+      }
     }
   }
   for (const m of modes) {
@@ -6355,23 +7869,20 @@ function setupPlayable({
         const f = $(id).files[0];
         $(id).value = "";
         if (!f) return;
-        if (
-          !(accept(k) === "audio/*"
-            ? f.type.startsWith("audio/")
-            : accept(k).split(",").includes(f.type)) ||
-          !f.type
-        ) {
+        const asset = normalizedAsset(f, accept(k) === "audio/*" ? "audio" : accept(k));
+        if (!asset) {
           $("status").textContent = "请检查素材格式";
           return;
         }
         recordEdit(() => {
-          files[id] = f;
+          files[id] = asset;
           preview();
         });
       };
       $(id + "-remove").onclick = () =>
         recordEdit(() => {
           files[id] = null;
+          markDraft(id);
           preview();
         });
     }
@@ -6390,17 +7901,19 @@ function setupPlayable({
       const f = $(logo).files[0];
       $(logo).value = "";
       if (!f) return;
-      if (!accept("logo").split(",").includes(f.type)) {
+      const asset = normalizedAsset(f, accept("logo"));
+      if (!asset) {
         $("status").textContent = "请选择 PNG、WebP 或 JPG Logo";
         return;
       }
       recordEdit(() => {
-        files[logo] = f;
+        files[logo] = asset;
         preview();
       });
     };
     $(logo + "-remove").onclick = () => recordEdit(() => {
       files[logo] = null;
+      markDraft(logo);
       preview();
     });
   }
@@ -6413,7 +7926,15 @@ function setupPlayable({
     };
   }
   function preview() {
-    release();
+    const previousUrls = urls;
+    urls = [];
+    try { renderPreview(); }
+    finally {
+      // Keep last preview URLs alive until the replacing srcdoc is assigned.
+      previousUrls.forEach(url => URL.revokeObjectURL(url));
+    }
+  }
+  function renderPreview() {
     for (const m of modes) $(m).hidden = m !== mode();
     $("classic").hidden = modes.includes(mode());
     if (modes.includes(mode())) return scenePreview(mode());
@@ -6425,10 +7946,12 @@ function setupPlayable({
     const logoId = prefix(mode(), "logo");
     $(logoId + "-remove").hidden = !files[logoId];
     $(logoId).previousElementSibling.textContent = files[logoId]?.name || "PNG / WebP / JPG";
-    const list = [files.a, c.chat ? null : files.b, files[logoId]];
-    for (const key of ["a", "b"])
-      $(key).previousElementSibling.textContent =
-        files[key]?.name || "竖屏 MP4 · 建议 720p";
+    const descriptors = classicAssets(mode());
+    const list = descriptors.map(({ file }) => file);
+    for (const key of ["a", "b", "chat-a"]) {
+      $(key).previousElementSibling.textContent = files[key]?.name || "竖屏 MP4 · 建议 720p";
+      $(key + "-remove").hidden = !files[key];
+    }
     const [a, b, logo] = list.map((f) => {
       if (!f) return null;
       const url = URL.createObjectURL(f);
@@ -6436,14 +7959,11 @@ function setupPlayable({
       return url;
     });
     $("preview").srcdoc = build({ ...c, preview: true, a, b, logo });
-    const bytes = list.reduce(
-      (sum, f) => sum + (f ? 4 * Math.ceil(f.size / 3) + 28 : 0),
-      new Blob([build(c)]).size,
-    );
-    $("size").textContent = a
-      ? "预计导出 " + mb(bytes) + (bytes > maxSize ? " · 建议先压缩视频" : "")
-      : "视频仅在本机处理";
-    $("status").textContent = "";
+    if (a) showEstimate(descriptors, map => build({ ...c, ...map }));
+    else {
+      delete $("size").dataset.estimatedBytes;
+      $("size").textContent = "视频仅在本机处理";
+    }
   }
   function register() {
     registerUndo({
@@ -6451,89 +7971,47 @@ function setupPlayable({
       capture: () => ({ ...files }),
       restore: (state) => {
         files = state;
+        markDraft();
         preview();
       },
     });
   }
   register();
-  for (const key of ["a", "b"])
+  for (const key of ["a", "b", "chat-a"]) {
     $(key).onchange = () => {
       const file = $(key).files[0];
       $(key).value = "";
       if (!file) return;
-      if (!/\.mp4$/i.test(file.name)) {
+      const asset = normalizedAsset(file, "video/mp4");
+      if (!asset) {
         $("status").textContent = "请选择 MP4 文件";
         return;
       }
       recordEdit(() => {
-        files[key] = file;
+        files[key] = asset;
         preview();
       });
     };
+    $(key + "-remove").onclick = () => recordEdit(() => {
+      files[key] = null;
+      markDraft(key);
+      preview();
+    });
+  }
   $("keyboard").onchange = () => recordEdit(preview);
   $("mode").onchange = () => recordEdit(preview);
   for (const [key] of fields) $(key).oninput = () => recordEdit(() => {}, key);
   $("run").onclick = preview;
   cleanups.push(() => {
+    flushDraft();
+    activePack?.abort();
+    abortSetup.abort();
     $("preview")?.remove();
     release();
   });
-  function encode(file) {
-    return new Promise((resolve, reject) => {
-      if (!file) return resolve(null);
-      const r = new FileReader();
-      r.onload = () => resolve(r.result);
-      r.onerror = reject;
-      r.readAsDataURL(file);
-    });
-  }
-  save.onclick = async () => {
-    if (modes.includes(mode())) return exportScene(mode());
-    const c = config(),
-      a = files.a,
-      b = c.chat ? null : files.b,
-      status = $("status");
-    if (!a || (!c.chat && !b)) {
-      status.textContent = "请补齐视频";
-      return;
-    }
-    for (const el of document.querySelectorAll("#settings input[type=text]")) {
-      if (
-        el.offsetWidth &&
-        !el.id.endsWith("-brand") &&
-        !(el.id === "ad-ios" && !el.value.trim()) &&
-        (!el.value.trim() ||
-          (el.id.match(/-(ios|android)$/) &&
-            (!URL.canParse(el.value) ||
-              new URL(el.value).protocol !== "https:")))
-      ) {
-        el.focus();
-        status.textContent = "请补齐文案和 HTTPS 商店链接";
-        return;
-      }
-    }
-    save.disabled = true;
-    status.textContent = "正在打包…";
-    try {
-      const logo = files[prefix(c.chat ? "chat" : "story", "logo")];
-      c.a = await encode(a);
-      c.b = await encode(b);
-      c.logo = await encode(logo);
-      if (!save.isConnected) return;
-      const blob = new Blob([build(c)], { type: "text/html" }),
-        link = document.createElement("a");
-      if (tooLarge(blob, status)) return;
-      link.href = URL.createObjectURL(blob);
-      link.download = (c.chat ? "chat" : "story") + ".html";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-      status.textContent = "已生成 " + link.download + " · " + mb(blob.size);
-    } catch {
-      status.textContent = "读取失败，请重新选择视频";
-    } finally {
-      save.disabled = false;
-    }
-  };
+  $("export-cancel").onclick = () => activePack?.abort();
+  save.onclick = exportPlayable;
+  decoratePlayableEditor({ preview, cleanups });
   queueMicrotask(() => {
     if (save.isConnected && !$("preview").hasAttribute("srcdoc")) preview();
   });
