@@ -464,6 +464,25 @@ const CallStudio = (() => {
     CallChrome.render(c, call, point, portrait, paintVideo);
   }
 
+  function connectedUi(at) {
+    const point = position(at);
+    // Export the layout being edited, even during the ringtone or with no
+    // connected segment inserted. Only use the playhead on that same clip.
+    const clip = inspectorType === 'connected' ? inspected()
+      : point.phase === 'connected' ? point
+      : plan().segments.find(clip=>clip.type==='connected');
+    const call = { ...settings(), ...clip?.props };
+    const offset = point.phase === 'connected' && point.id === clip?.id ? point.offset : 0;
+    const video = call.connectedMode === 'video';
+    const label = video
+      ? '视频 · ' + cardOptions.videoLayout.find(([id])=>id===call.videoLayout)[1]
+      : '语音 · ' + cardOptions.voiceLayout.find(([id])=>id===call.voiceLayout)[1];
+    return {
+      label,
+      paint: context => CallChrome.render(context,call,{phase:'connected',offset},null,null,{uiOnly:true}),
+    };
+  }
+
   function stopSound() {
     sound?.pause();
     sound = undefined;
@@ -622,5 +641,5 @@ const CallStudio = (() => {
   }
 
   return { incomingLayouts:cardOptions.incomingLayout, active, reset, editor, refreshSources, selectedType:()=>selected()?.type, hasClip, insertClip, setAsset, attach, timeline, playhead,
-    plan, position, visual, render, stopMedia, syncMedia, seek, guard, ready, exportMovie };
+    plan, position, visual, render, connectedUi, stopMedia, syncMedia, seek, guard, ready, exportMovie };
 })();

@@ -1041,7 +1041,8 @@ function chatUiCanvas(){
  return canvas;
 }
 $('#exportUiPng').onclick=async()=>{
- if(state.module!=='chat'||exporting||bubbleDrag)return;
+ if(!['chat','call'].includes(state.module)||exporting||bubbleDrag)return;
+ const ui=state.module==='call'?CallStudio.connectedUi(time):null;
  stop();
  resetExportResult();
  exporting=true;
@@ -1049,8 +1050,15 @@ $('#exportUiPng').onclick=async()=>{
  button.disabled=true;
  $('#exportBtn').disabled=true;
  try{
-  const name=safeName()+'-UI.png';
-  await window.exportFiles.present(await blobCanvas(chatUiCanvas()),name);
+  let canvas;
+  if(ui){
+   canvas=document.createElement('canvas');
+   canvas.width=1080;
+   canvas.height=1920;
+   ui.paint(canvas.getContext('2d'));
+  }else canvas=chatUiCanvas();
+  const name=safeName()+(ui?'-'+ui.label.replace(' · ','-'):'')+'-UI.png';
+  await window.exportFiles.present(await blobCanvas(canvas),name);
  }catch(error){
   $('#exportStatus').textContent=error.message;
   toast(error.message);

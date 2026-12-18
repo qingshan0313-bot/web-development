@@ -224,30 +224,37 @@ const CallChrome = (() => {
     circle(c, 'end', 540, 1725, 91, red);
   }
 
-  function render(c, config, point, portrait, paintVideo) {
+  function render(c, config, point, portrait, paintVideo, { uiOnly = false } = {}) {
     c.clearRect(0, 0, 1080, 1920);
     c.save();
-    rr(c, 0, 0, 1080, 1920, 0, '#16151c');
-    if (point.phase === 'empty') { c.restore(); return; }
-    const blur = point.phase === 'ended' ? 27 : config.connectedMode === 'voice' && point.phase === 'connected' ? 38 : 0;
-    if (blur) c.filter = 'blur(' + blur + 'px)';
-    if (!paintVideo() && portrait) pic(c, portrait, 0, 0, 1080, 1920, 0);
-    c.filter = 'none';
+    if (!uiOnly) rr(c, 0, 0, 1080, 1920, 0, '#16151c');
+    if (point.phase === 'empty' || (uiOnly && point.phase !== 'connected')) { c.restore(); return; }
     const dark = config.connectedMode === 'voice' && point.phase === 'connected';
-    if (point.phase === 'connected' && config.connectedMode === 'video' && config.videoLayout === 'two-rows') {
-      const shade = c.createLinearGradient(0, 1220, 0, 1920);
-      shade.addColorStop(0, '#0000');
-      shade.addColorStop(1, '#0007');
-      c.fillStyle = shade;
-      c.fillRect(0, 1220, 1080, 700);
+    const twoRows = point.phase === 'connected' && config.connectedMode === 'video' && config.videoLayout === 'two-rows';
+    if (!uiOnly) {
+      const blur = point.phase === 'ended' ? 27 : dark ? 38 : 0;
+      if (blur) c.filter = 'blur(' + blur + 'px)';
+      if (!paintVideo() && portrait) pic(c, portrait, 0, 0, 1080, 1920, 0);
+      c.filter = 'none';
+      if (twoRows) {
+        const shade = c.createLinearGradient(0, 1220, 0, 1920);
+        shade.addColorStop(0, '#0000');
+        shade.addColorStop(1, '#0007');
+        c.fillStyle = shade;
+        c.fillRect(0, 1220, 1080, 700);
+      } else {
+        const messenger = point.phase === 'connected' && config.connectedMode === 'video' && config.videoLayout === 'messenger';
+        if (messenger) fade(c, '#11111763', '#11111824');
+        else fade(c, dark ? '#14131bd9' : '#111117a3', dark ? '#121219fc' : '#111118ed');
+        if (dark) rr(c, 0, 0, 1080, 1920, 0, '#14131b63');
+      }
+    }
+    // This layout has its own controls only; no status or home indicator in the original.
+    if (twoRows) {
       connected(c, config, point);
       c.restore();
       return;
     }
-    const messenger = point.phase === 'connected' && config.connectedMode === 'video' && config.videoLayout === 'messenger';
-    if (messenger) fade(c, '#11111763', '#11111824');
-    else fade(c, dark ? '#14131bd9' : '#111117a3', dark ? '#121219fc' : '#111118ed');
-    if (dark) rr(c, 0, 0, 1080, 1920, 0, '#14131b63');
     status(c);
     if (point.phase === 'incoming') incoming(c, config, point, portrait);
     else if (point.phase === 'connected') connected(c, config, point);

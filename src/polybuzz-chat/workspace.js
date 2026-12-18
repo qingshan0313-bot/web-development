@@ -431,9 +431,13 @@ const Workspace = (() => {
     const chat=state.module==='chat';
     $('#exportScope').previousElementSibling.hidden=$('#exportScope').hidden=!chat;
     $('[data-preset=transparent]').hidden=!chat;
-    $('#exportUiPng').hidden=!chat;
-    $('#crop').closest('label').hidden=!chat;
     const call=state.module==='call';
+    const exportUI=$('#exportUiPng');
+    exportUI.hidden=!chat&&!call;
+    exportUI.querySelector('small').textContent=call
+      ? CallStudio.connectedUi(time).label+' · 1080 × 1920 · 不含背景与人物'
+      : '1080 × 1920 · 保留顶部和输入栏，不含对话气泡';
+    $('#crop').closest('label').hidden=!chat;
     $('#transparent').closest('label').hidden=call;
     $('#format').querySelector('[value=sequence]').hidden=call;
     $('#format').querySelector('[value=mov]').hidden=call;
