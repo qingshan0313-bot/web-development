@@ -1,4 +1,204 @@
 /* Frame Studio · browser-local tools; media library bundled alongside */
+const tool_catalogModule = (() => {
+const categories = [
+  { id: "all", name: "工作台", icon: "grid" },
+  { id: "video", name: "视频与动画", icon: "video" },
+  { id: "batch", name: "批量制作", icon: "layers" },
+  { id: "image", name: "图片与设计", icon: "image" },
+  { id: "files", name: "素材与效率", icon: "folder" },
+];
+const tools = [
+  {
+    id: "compose",
+    keywords: "横竖屏转换 横版 背景填充 视频转横屏",
+    name: "视频居中",
+    category: "video",
+    description: "竖屏变横屏，让画面恰到好处",
+    meta: "视频合成 · MP4 / MOV / WebM",
+    tag: "常用",
+    subtitle: "添加背景，将竖屏视频等比居中，保留原声。",
+    format: "MP4 / MOV / WebM · 本地合成",
+  },
+  {
+    id: "mix",
+    keywords: "剪辑 拼接 片尾 裁剪 批量剪切",
+    name: "批量混剪",
+    category: "batch",
+    description: "一个片头，一个成片，批量组合创意",
+    meta: "裁切拼接 · MP4 / MOV / WebM",
+    tag: "新工具",
+    subtitle: "选择片头与成片，调整截取范围，批量拼接并记录制作进度。",
+    format: "本地拼接 · 保留原声",
+  },
+  {
+    id: "rename",
+    keywords: "改名 文件名 编号 序号",
+    name: "批量重命名",
+    category: "files",
+    description: "一套命名规则，整理所有素材",
+    meta: "批量处理 · ZIP",
+    tag: "常用",
+    subtitle: "选择文件，设定规则，打包下载已重命名的副本。",
+    format: "ZIP · 保留原文件",
+  },
+  {
+    id: "smart",
+    keywords: "AI命名 智能重命名 国家 语言",
+    name: "智能命名",
+    category: "files",
+    description: "用画面补齐字段，让素材命名更省心",
+    meta: "画面识别 · ZIP / CSV",
+    tag: "AI 辅助",
+    subtitle: "本地读取素材信息，按规则命名，也可用 AI 分析画面后逐条校正。",
+    format: "可选 AI 分析 · 原文件保留",
+  },
+  {
+    id: "subtitles",
+    keywords: "时间码 文案 字幕生成",
+    name: "字幕编辑",
+    category: "files",
+    description: "把文字变成时间轴上的字幕",
+    meta: "字幕制作 · SRT",
+    subtitle: "粘贴文案，按行生成字幕，逐条调整时间和内容。",
+    format: "SRT · UTF-8",
+  },
+  {
+    id: "chat",
+    keywords: "打字机 逐字 打字效果",
+    name: "对话打字动画",
+    category: "video",
+    description: "让每一句对话，自然发生",
+    meta: "动态素材 · MP4 / MOV / WebM",
+    subtitle: "写下对话，让文字逐字出现，导出竖屏动画。",
+    format: "MP4 / MOV / WebM · 竖屏动画",
+  },
+  {
+    id: "chat-simulator",
+    keywords: "PolyBuzz 聊天模拟器 对话模拟器 模拟聊天 来电 视频通话 通话计时器 透明 MOV 语音识别 识别字幕 ASR SRT",
+    name: "应用模拟对话",
+    category: "video",
+    description: "聊天、主页双列流、会话列表、角色创建与通话模拟",
+    meta: "多轨编辑 · 竖屏素材",
+    subtitle: "在一个项目内切换五个制作模块，共用素材、手机预览与导出。",
+    format: "视频 · PNG · 项目文件",
+  },
+  {
+    id: "timer",
+    keywords: "倒数 计时动画",
+    name: "数字计时器",
+    category: "video",
+    description: "为重要时刻，留一点期待",
+    meta: "动态素材 · MP4 / MOV / WebM",
+    subtitle: "自定义倒计时、颜色和画幅，制作简洁的计时动画。",
+    format: "MP4 / MOV / WebM · 动画素材",
+  },
+  {
+    id: "choices",
+    keywords: "选择题 选项卡 互动问答 投票",
+    name: "选项动画",
+    category: "video",
+    description: "一个问题，让观众参与进来",
+    meta: "互动素材 · 视频 / PNG 序列",
+    subtitle: "制作带问题的选项动画，或导出透明素材叠加到视频。",
+    format: "MP4 / MOV / WebM / PNG",
+  },
+  {
+    id: "endcard",
+    keywords: "尾板 尾帧 片尾 结束卡 end card",
+    name: "尾版制作",
+    category: "video",
+    description: "把故事留在最后几秒",
+    meta: "单片 / 批量 A/B · MP4",
+    subtitle: "取帧选角，编辑两轮对话，将尾版接到正片或单独导出。",
+    format: "1080 × 1920 · MP4",
+  },
+  {
+    id: "playable",
+    keywords: "试玩广告 交互广告 MRAID AppLovin",
+    name: "H5 试玩",
+    category: "video",
+    description: "让观众点击剧情，或与角色聊天",
+    meta: "互动素材 · HTML",
+    subtitle: "选择模板，导入竖屏视频，预览后导出单文件广告。",
+    format: "9:16 · HTML",
+  },
+  {
+    id: "polaroid",
+    keywords: "拍立得 照片 相框",
+    name: "相纸图",
+    category: "image",
+    description: "给日常片刻，加一层温度",
+    meta: "图片排版 · PNG",
+    subtitle: "选择图片，写一句注释，留住一个值得收藏的瞬间。",
+    format: "1080 × 1280 · PNG",
+  },
+  {
+    id: "bubbles",
+    keywords: "聊天气泡 文字气泡",
+    name: "对话气泡",
+    category: "image",
+    description: "让文字，多一点情绪表达",
+    meta: "透明素材 · PNG",
+    subtitle: "自定义气泡文字与颜色，导出透明背景素材。",
+    format: "1080 × 600 · PNG",
+  },
+  {
+    id: "palette",
+    keywords: "配色 色板 吸色器 颜色提取 取色器",
+    name: "图片取色",
+    category: "image",
+    description: "收藏画面里的每一种好颜色",
+    meta: "色彩灵感 · HEX",
+    subtitle: "上传图片提取代表色，或点击画面精准取色。",
+    format: "HEX · PNG 色卡",
+  },
+];
+
+function normalize(text) {
+  return text.normalize("NFKC").trim().toLowerCase();
+}
+
+const byId = new Map(tools.map((tool) => [tool.id, tool]));
+const searchable = tools.map((tool) => {
+  const name = normalize(tool.name);
+  const fields = [name, tool.id, tool.keywords, tool.description, tool.meta,
+    tool.subtitle, tool.format, tool.tag].filter(Boolean);
+  return { tool, name, text: normalize(fields.join(" ")) };
+});
+
+// Each word can match a different field, e.g. “透明 MOV” or “取色 PNG”.
+function searchTools(query) {
+  const text = normalize(query);
+  if (!text) return tools;
+  const terms = text.split(/\s+/u);
+  const matches = searchable.filter((item) =>
+    terms.every((term) => item.text.includes(term)),
+  );
+  const rank = ({ name, tool }) => {
+    if (name === text || tool.id === text) return 0;
+    if (terms.every((term) => name.includes(term))) return 1;
+    return 2;
+  };
+  return matches.sort((a, b) => rank(a) - rank(b)).map(({ tool }) => tool);
+}
+
+// Never render arbitrary data from browser storage as tool names or attributes.
+function readToolIds(saved) {
+  try {
+    const ids = JSON.parse(saved);
+    return Array.isArray(ids) ? [...new Set(ids.filter((id) => byId.has(id)))] : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberTool(ids, id) {
+  if (!byId.has(id)) return ids;
+  return [id, ...ids.filter((value) => value !== id)].slice(0, 4);
+}
+
+return { categories, tools, searchTools, readToolIds, rememberTool };
+})();
 const undo_historyModule = (() => {
 // Copy editable data while retaining references to files, blobs and decoded images.
 function copyUndoState(value) {
@@ -15770,6 +15970,7 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
 return { setupAccountPresetUI };
 })();
 (() => {
+const { categories, tools, searchTools, readToolIds, rememberTool } = tool_catalogModule;
 const { endcardScenes, addFrameMaterial, sharedFrameMaterials } = endcard_scenesModule;
 const { setupEndcard } = endcard_uiModule;
 const { setupPlayable } = playableModule;
@@ -15836,146 +16037,6 @@ const hydrateIcons = (root = document) =>
   $$("[data-icon]", root).forEach(
     (el) => (el.innerHTML = icon(el.dataset.icon)),
   );
-const categories = [
-  { id: "all", name: "工作台", icon: "grid" },
-  { id: "video", name: "视频与动画", icon: "video" },
-  { id: "batch", name: "批量制作", icon: "layers" },
-  { id: "image", name: "图片与设计", icon: "image" },
-  { id: "files", name: "素材与效率", icon: "folder" },
-];
-const tools = [
-  {
-    id: "compose",
-    name: "视频居中",
-    category: "video",
-    description: "竖屏变横屏，让画面恰到好处",
-    meta: "视频合成 · MP4 / MOV / WebM",
-    tag: "常用",
-    subtitle: "添加背景，将竖屏视频等比居中，保留原声。",
-    format: "MP4 / MOV / WebM · 本地合成",
-  },
-  {
-    id: "mix",
-    name: "批量混剪",
-    category: "batch",
-    description: "一个片头，一个成片，批量组合创意",
-    meta: "裁切拼接 · MP4 / MOV / WebM",
-    tag: "新工具",
-    subtitle: "选择片头与成片，调整截取范围，批量拼接并记录制作进度。",
-    format: "本地拼接 · 保留原声",
-  },
-  {
-    id: "rename",
-    name: "批量重命名",
-    category: "files",
-    description: "一套命名规则，整理所有素材",
-    meta: "批量处理 · ZIP",
-    tag: "常用",
-    subtitle: "选择文件，设定规则，打包下载已重命名的副本。",
-    format: "ZIP · 保留原文件",
-  },
-  {
-    id: "smart",
-    name: "智能命名",
-    category: "files",
-    description: "用画面补齐字段，让素材命名更省心",
-    meta: "画面识别 · ZIP / CSV",
-    tag: "AI 辅助",
-    subtitle: "本地读取素材信息，按规则命名，也可用 AI 分析画面后逐条校正。",
-    format: "可选 AI 分析 · 原文件保留",
-  },
-  {
-    id: "subtitles",
-    name: "字幕编辑",
-    category: "files",
-    description: "把文字变成时间轴上的字幕",
-    meta: "字幕制作 · SRT",
-    subtitle: "粘贴文案，按行生成字幕，逐条调整时间和内容。",
-    format: "SRT · UTF-8",
-  },
-  {
-    id: "chat",
-    name: "对话打字动画",
-    category: "video",
-    description: "让每一句对话，自然发生",
-    meta: "动态素材 · MP4 / MOV / WebM",
-    subtitle: "写下对话，让文字逐字出现，导出竖屏动画。",
-    format: "MP4 / MOV / WebM · 竖屏动画",
-  },
-  {
-    id: "chat-simulator",
-    name: "应用模拟对话",
-    category: "video",
-    description: "聊天、主页双列流、会话列表、角色创建与通话模拟",
-    meta: "多轨编辑 · 竖屏素材",
-    subtitle: "在一个项目内切换五个制作模块，共用素材、手机预览与导出。",
-    format: "视频 · PNG · 项目文件",
-  },
-  {
-    id: "timer",
-    name: "数字计时器",
-    category: "video",
-    description: "为重要时刻，留一点期待",
-    meta: "动态素材 · MP4 / MOV / WebM",
-    subtitle: "自定义倒计时、颜色和画幅，制作简洁的计时动画。",
-    format: "MP4 / MOV / WebM · 动画素材",
-  },
-  {
-    id: "choices",
-    name: "选项动画",
-    category: "video",
-    description: "一个问题，让观众参与进来",
-    meta: "互动素材 · 视频 / PNG 序列",
-    subtitle: "制作带问题的选项动画，或导出透明素材叠加到视频。",
-    format: "MP4 / MOV / WebM / PNG",
-  },
-  {
-    id: "endcard",
-    name: "尾版制作",
-    category: "video",
-    description: "把故事留在最后几秒",
-    meta: "单片 / 批量 A/B · MP4",
-    subtitle: "取帧选角，编辑两轮对话，将尾版接到正片或单独导出。",
-    format: "1080 × 1920 · MP4",
-  },
-  {
-    id: "playable",
-    name: "H5 试玩",
-    category: "video",
-    description: "让观众点击剧情，或与角色聊天",
-    meta: "互动素材 · HTML",
-    subtitle: "选择模板，导入竖屏视频，预览后导出单文件广告。",
-    format: "9:16 · HTML",
-  },
-  {
-    id: "polaroid",
-    name: "相纸图",
-    category: "image",
-    description: "给日常片刻，加一层温度",
-    meta: "图片排版 · PNG",
-    subtitle: "选择图片，写一句注释，留住一个值得收藏的瞬间。",
-    format: "1080 × 1280 · PNG",
-  },
-  {
-    id: "bubbles",
-    name: "对话气泡",
-    category: "image",
-    description: "让文字，多一点情绪表达",
-    meta: "透明素材 · PNG",
-    subtitle: "自定义气泡文字与颜色，导出透明背景素材。",
-    format: "1080 × 600 · PNG",
-  },
-  {
-    id: "palette",
-    name: "图片取色",
-    category: "image",
-    description: "收藏画面里的每一种好颜色",
-    meta: "色彩灵感 · HEX",
-    subtitle: "上传图片提取代表色，或点击画面精准取色。",
-    format: "HEX · PNG 色卡",
-  },
-];
-
 function artwork(id) {
   const files = ["素材_001.mp4", "素材_002.mp4", "素材_003.mp4"];
   return {
@@ -16050,17 +16111,24 @@ function artwork(id) {
   }[id] ?? "";
 }
 
-let favorites;
-try {
-  const saved = JSON.parse(localStorage.getItem("frame-favorites") || "[]");
-  favorites = new Set(
-    Array.isArray(saved)
-      ? saved.filter((id) => tools.some((t) => t.id === id))
-      : [],
-  );
-} catch {
-  favorites = new Set();
+function loadTools(key) {
+  try {
+    return readToolIds(localStorage.getItem(key));
+  } catch {
+    return [];
+  }
 }
+function saveTools(key, ids) {
+  try {
+    if (ids.length) localStorage.setItem(key, JSON.stringify(ids));
+    else localStorage.removeItem(key);
+  } catch {
+    // Keep the in-memory list usable when browser storage is unavailable.
+  }
+}
+const favorites = new Set(loadTools("frame-favorites"));
+const recentKey = "frame-recent-tools";
+let recent = loadTools(recentKey).slice(0, 4);
 let activeCategory = "all",
   expandedCategory = null,
   mobileNavigationOpen = false,
@@ -16208,32 +16276,34 @@ function closeNavigationMenu(restoreFocus = false) {
   renderNavigation();
   if (restoreFocus) $(`#nav-category-${category}`)?.focus();
 }
-function renderTools() {
+function renderTools(updateNavigation = true) {
   $("#tool-total").textContent = String(tools.length);
-  const query = $("#search").value.trim().toLowerCase();
-  const visible = tools.filter(
-    (t) =>
-      (activeCategory === "all" ||
-        activeCategory === t.category ||
-        (activeCategory === "favorites" && favorites.has(t.id))) &&
-      `${t.name} ${t.description} ${t.meta}`.toLowerCase().includes(query),
+  const query = $("#search").value.trim();
+  const matches = searchTools(query);
+  const resultsFor = (category) => matches.filter((tool) =>
+    category === "all" || category === tool.category ||
+    (category === "favorites" && favorites.has(tool.id)),
   );
-  const categoryName =
-    activeCategory === "favorites"
-      ? "我的收藏"
-      : categories.find((c) => c.id === activeCategory).name;
+  const visible = resultsFor(activeCategory);
+  const filters = [...categories, { id: "favorites", name: "我的收藏" }];
+  const categoryName = filters.find((c) => c.id === activeCategory).name;
   $("#section-title").innerHTML =
-    activeCategory === "all"
+    activeCategory === "all" && !query
       ? categoryName
       : `${categoryName} <span id="tool-count">${visible.length}</span>`;
   if (!currentTool) $("#breadcrumb-current").textContent = categoryName;
-  $("#filters").innerHTML = categories
-    .filter((category) => category.id !== "all")
-    .map(
-      (c) =>
-        `<button class="filter ${activeCategory === c.id ? "active" : ""}" data-category="${c.id}" aria-pressed="${activeCategory === c.id}">${c.name}</button>`,
-    )
-    .join("");
+  $("#filters").innerHTML = filters.map(({ id, name }) => {
+    const active = activeCategory === id;
+    const count = query ? ` <span>${resultsFor(id).length}</span>` : "";
+    return `<button type="button" class="filter${active ? " active" : ""}" data-category="${id}" aria-pressed="${active}">${id === "all" ? "全部" : name}${count}</button>`;
+  }).join("");
+  const showRecent = activeCategory === "all" && !query && recent.length > 0;
+  $("#recent-tools").hidden = !showRecent;
+  $("#recent-list").innerHTML = showRecent ? recent.map((id) =>
+    `<button type="button" data-recent-tool="${id}">${tools.find((t) => t.id === id).name}</button>`,
+  ).join("") : "";
+  $("#search-status").textContent = `${categoryName}，找到 ${visible.length} 个工具`;
+  $("#search-shortcut").textContent = query && visible.length ? "↵" : "/";
   $("#tool-grid").innerHTML = visible
     .map(
       (t) =>
@@ -16241,11 +16311,17 @@ function renderTools() {
     )
     .join("");
   $("#empty-state").hidden = visible.length > 0;
-  $("#empty-text").textContent =
-    activeCategory === "favorites" && !query
+  const elsewhere = !visible.length && matches.length > 0 && Boolean(query);
+  $("#empty-title").textContent = query ? "没有匹配的工具" : "这里暂时没有工具";
+  $("#empty-text").textContent = elsewhere
+    ? `其他分类中有 ${matches.length} 个匹配的工具。`
+    : activeCategory === "favorites" && !query
       ? "点击工具卡片右上角的星标，把常用工具留在这里。"
       : "试试其他关键词，或切换分类。";
-  renderNavigation();
+  const reset = $("#empty-state button");
+  reset.textContent = elsewhere ? "查看全部匹配" : query ? "清空搜索" : "返回工作台";
+  reset.dataset.action = elsewhere ? "all-matches" : query ? "clear-query" : "reset-search";
+  if (updateNavigation) renderNavigation();
 }
 const undoHistory = createUndoHistory();
 const toolStates = new Map();
@@ -18104,7 +18180,9 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
   heading.setAttribute("aria-level", "1");
   heading.tabIndex = -1;
   heading.focus({ preventScroll: true });
-  document.title = `${tools.find((t) => t.id === id).name} — Frame`;
+  document.title = `${tool.name} — Frame`;
+  recent = rememberTool(recent, id);
+  saveTools(recentKey, recent);
   history.replaceState(null, "", `#${id}`);
 }
 document.addEventListener("click", (e) => {
@@ -18114,14 +18192,13 @@ document.addEventListener("click", (e) => {
     openTool(target.dataset.navTool, target.dataset.navCategory);
     return;
   }
-  if (target.dataset.open) {
-    openTool(target.dataset.open, target.dataset.navCategory || activeCategory);
+  if (target.dataset.open || target.dataset.recentTool) {
+    openTool(target.dataset.open || target.dataset.recentTool, activeCategory);
     return;
   }
   if (target.dataset.category) {
     const category = target.dataset.category;
     const fromSidebar = Boolean(target.closest("#navigation"));
-    const wasMenuOpen = mobileNavigationOpen;
     const collapse =
       fromSidebar &&
       !currentTool &&
@@ -18130,15 +18207,16 @@ document.addEventListener("click", (e) => {
       (!compactNavigation.matches || mobileNavigationOpen);
     closeWorkspace();
     activeCategory = category;
-    if (category === "all") $("#search").value = "";
-    else expandedCategory = collapse ? null : category;
+    if (category === "all" && fromSidebar) $("#search").value = "";
+    expandedCategory = category === "all" || collapse ? null : category;
     mobileNavigationOpen =
       compactNavigation.matches &&
       fromSidebar &&
-      (category === "all" ? wasMenuOpen : Boolean(expandedCategory));
+      Boolean(expandedCategory);
     renderTools();
     if (fromSidebar)
       $(`#nav-category-${category}`)?.focus({ preventScroll: true });
+    else $(`#filters [data-category="${category}"]`)?.focus({ preventScroll: true });
     document.title = "Frame — 素材工具台";
     history.replaceState(null, "", location.pathname);
     return;
@@ -18147,10 +18225,11 @@ document.addEventListener("click", (e) => {
     const id = target.dataset.favorite;
     if (favorites.has(id)) favorites.delete(id);
     else favorites.add(id);
-    try {
-      localStorage.setItem("frame-favorites", JSON.stringify([...favorites]));
-    } catch {}
+    saveTools("frame-favorites", [...favorites]);
+    const index = $$("#tool-grid .favorite").indexOf(target);
     renderTools();
+    const remaining = $$("#tool-grid .favorite");
+    (remaining[Math.min(index, remaining.length - 1)] || $("#empty-state button")).focus({ preventScroll: true });
     return;
   }
   const action = target.dataset.action;
@@ -18197,15 +18276,62 @@ document.addEventListener("click", (e) => {
   if (action === "undo") undoLastEdit();
   if (action === "help") $("#help-dialog").showModal();
   if (action === "close-help") $("#help-dialog").close();
-  if (action === "reset-search") {
+  if (action === "clear-recent") {
+    recent = [];
+    saveTools(recentKey, recent);
+    renderTools(false);
+    $("#search").focus({ preventScroll: true });
+    toast("已清空最近使用的工具记录。");
+  }
+  if (action === "clear-query") {
+    $("#search").value = "";
+    renderTools(false);
+    $("#search").focus();
+  }
+  if (action === "reset-search" || action === "all-matches") {
     activeCategory = "all";
     expandedCategory = null;
     mobileNavigationOpen = false;
-    $("#search").value = "";
+    if (action === "reset-search") $("#search").value = "";
     renderTools();
+    $("#search").focus();
   }
 });
-$("#search").addEventListener("input", renderTools);
+$("#search").addEventListener("input", () => renderTools(false));
+$("#search").addEventListener("keydown", (event) => {
+  if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
+  const first = $("#tool-grid .card-open");
+  if (event.key === "Escape") {
+    event.preventDefault();
+    if (event.target.value) {
+      event.target.value = "";
+      renderTools(false);
+    } else event.target.blur();
+  } else if (event.key === "ArrowDown" && first) {
+    event.preventDefault();
+    first.focus();
+  } else if (event.key === "Enter" && first && event.target.value.trim()) {
+    event.preventDefault();
+    first.click();
+  }
+});
+$("#tool-grid").addEventListener("keydown", (event) => {
+  if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    $("#search").focus();
+    return;
+  }
+  if (!event.target.matches(".card-open") || !event.key.startsWith("Arrow")) return;
+  const cards = $$("#tool-grid .card-open");
+  const columns = getComputedStyle(event.currentTarget).gridTemplateColumns.split(" ").length;
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const index = cards.indexOf(event.target) + step;
+  if (index < 0 && event.key === "ArrowUp") $("#search").focus();
+  else cards[index]?.focus();
+});
 document.addEventListener("pointerdown", (event) => {
   if (mobileNavigationOpen && !event.target.closest("#navigation"))
     closeNavigationMenu();
@@ -18237,8 +18363,9 @@ document.addEventListener("keydown", (e) => {
   if (
     e.key === "/" &&
     !currentTool &&
-    !e.target.matches("input,textarea,select") &&
-    !$("#help-dialog").open
+    !e.defaultPrevented && !e.isComposing && !e.altKey && !e.metaKey && !e.ctrlKey &&
+    !e.target.isContentEditable && !e.target.matches("input,textarea,select") &&
+    !$("dialog[open]")
   ) {
     e.preventDefault();
     $("#search").focus();
