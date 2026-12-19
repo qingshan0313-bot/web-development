@@ -104,7 +104,7 @@ async function withImage(file, signal, action) {
   }
 }
 
-function seekFrame(video, time, signal) {
+export function seekFrame(video, time, signal) {
   checkAbort(signal);
   const target = Math.max(
     0,

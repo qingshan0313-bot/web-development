@@ -15,6 +15,7 @@ const browserFiles = [
   "choice.css",
   "mix.css",
   "smart.css",
+  "preflight.css",
   "spark.js",
   "spark-request.js",
   "icon.svg",
@@ -22,6 +23,7 @@ const browserFiles = [
 ];
 const modules = [
   "tool-catalog",
+  "subtitle-model",
   "undo-history",
   "media",
   "media-libraries",
@@ -50,12 +52,17 @@ const modules = [
   "endcard-scenes",
   "endcard-ui",
   "mix-preview",
+  "mix-sheet-model",
+  "mix-sheet",
   "mix-ui",
   "smart-model",
   "smart-media",
   "smart-optimize",
   "smart-ai",
   "smart-ui",
+  "preflight-model",
+  "preflight-media",
+  "preflight-ui",
   "account-preset-model",
   "account-preset-ui",
 ];

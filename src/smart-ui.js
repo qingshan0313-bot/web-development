@@ -15,6 +15,8 @@ import {
   previewSmartUniformFields,
   buildSmartNames,
   smartCsv,
+  smartSelection,
+  fileSequence,
 } from "./smart-model.js";
 import { inspectSmartMedia, extractSmartFrames } from "./smart-media.js";
 import { optimizeSmartMedia, smartMediaChecks, smartVideoTarget } from "./smart-optimize.js";
@@ -266,6 +268,13 @@ export function setupSmartEditor(api) {
     </div>`,
     `<div class="smart-output">
       <section class="smart-uniform-section"><div class="smart-section-heading"><h3>统一修改</h3><button type="button" class="smart-text-button" data-smart-action="options">管理字段选项</button></div><p class="smart-note">勾选并填写字段后，待分析素材会自动预填。分析结果优先，逐条手动修改的字段会保留。要批量更改已分析的素材，可点「应用统一修改」。</p><div class="smart-uniform-grid">${uniformMarkup()}</div><div class="smart-uniform-actions"><select id="smart-uniform-scope" aria-label="统一修改范围"><option value="selected">应用到所选素材</option><option value="all">应用到全部素材</option></select><button type="button" class="button secondary" data-smart-action="apply-uniform">应用统一修改</button><button type="button" class="smart-text-button" data-smart-action="clear-uniform">清空统一设置</button><button type="button" class="button secondary" data-smart-action="presets" aria-haspopup="dialog" aria-controls="smart-presets-dialog">保存 / 载入预设</button><button type="button" id="smart-account-btn" class="smart-text-button" data-smart-action="presets">Google 账号登录</button></div></section>
+      <div class="smart-range">
+        <label class="smart-check"><input type="checkbox" id="smart-original-sequence"><span>沿用原文件序号</span></label>
+        <div><input id="smart-range" aria-label="按输出序号选择" placeholder="序号，如 1-10,13,15" maxlength="700">
+          <button data-smart-action="range-only" type="button">仅选</button>
+          <button data-smart-action="range-except" type="button" title="选择指定序号以外的全部素材">排除</button>
+        </div>
+      </div>
       <div class="smart-list-toolbar"><label class="smart-check"><input id="smart-select-all" type="checkbox"><span id="smart-selection-count">已选 0 / 0</span></label><div><button type="button" data-smart-action="unlock-selected">解除所选字段保护</button><button type="button" data-smart-action="remove-selected">移除所选</button></div></div>
       <p id="smart-summary" class="smart-summary" role="status" hidden></p><p id="smart-name-error" class="smart-error" role="alert" hidden></p>
       <div id="smart-assets" class="smart-assets"></div>
@@ -710,8 +719,11 @@ export function setupSmartEditor(api) {
     $("#smart-export-count").textContent = selected.length
       ? `将下载 ${selected.length} 个素材副本`
       : "选择需要下载的素材";
-    $("#smart-sequence-note").textContent =
-      `此日期已记录的下次起始序号：${nextSequence(session.settings.date)}。可手动修改；仅下载素材后续排。`;
+    const useFileSequence = $("#smart-original-sequence").checked;
+    $("#smart-setting-start").disabled = useFileSequence;
+    $("#smart-sequence-note").textContent = useFileSequence
+      ? "沿用原文件序号，语言循环按该序号计算。优先读 Frame 格式，否则取最后一组独立的 1–4 位数字。"
+      : `此日期已记录的下次起始序号：${nextSequence(session.settings.date)}。可手动修改；仅下载素材后续排。`;
     $$("[data-smart-action='analyze-one']", root).forEach((button) => {
       button.disabled =
         analyzing ||
@@ -902,14 +914,22 @@ export function setupSmartEditor(api) {
       : session.assets;
   }
 
+  function namingSettings() {
+    return { ...session.settings, useFileSequence: $("#smart-original-sequence").checked };
+  }
+
   function updateNames(assets = previewAssets()) {
     try {
       if (settingsError) throw new Error(settingsError);
-      names = buildSmartNames(assets, session.settings);
+      names = buildSmartNames(assets, namingSettings());
       nameError = "";
     } catch (error) {
       names = [];
       nameError = error.message || "请检查命名模板。";
+    }
+    for (const [index, asset] of assets.entries()) {
+      const number = document.getElementById(`smart-number-${asset.id}`);
+      if (number) number.textContent = names[index] ? `序号 ${names[index].sequence} / 新文件名` : "新文件名";
     }
     for (const entry of names) {
       const control = document.getElementById(`smart-name-${entry.id}`);
@@ -974,7 +994,7 @@ export function setupSmartEditor(api) {
       if (compress) checks.push("文件 > 32 MB");
       if (asset.sourceFile) checks.push("已本地处理");
       return `<article class="smart-asset" data-smart-id="${asset.id}"><div class="smart-asset-heading"><input type="checkbox" data-smart-selected ${asset.selected ? "checked" : ""} aria-label="选择 ${escape(asset.originalName)}"><button type="button" class="smart-thumbnail" data-smart-action="preview" aria-label="预览 ${escape(asset.originalName)}"><img src="${escape(asset.thumbnail)}" alt="">${asset.metadata.type === "video" ? icon("play") : ""}</button><div class="smart-asset-title"><strong title="${escape(asset.originalName)}">${escape(asset.originalName)}</strong><small>${checks.join(" · ")}</small></div><span class="smart-status smart-status-${asset.status}">${statusLabels[asset.status] || "待分析"}</span><button type="button" class="smart-icon-button" data-smart-action="remove-asset" aria-label="移除 ${escape(asset.originalName)}">${icon("trash")}</button></div>
-        <div class="smart-name-row"><label><span>${String(index + 1).padStart(2, "0")} / 新文件名</span><input id="smart-name-${asset.id}" data-smart-custom-name type="text" value="" maxlength="240" spellcheck="false" aria-label="${escape(asset.originalName)}的新文件名"></label><button type="button" class="smart-text-button" data-smart-action="auto-name" ${asset.customStem ? "" : "hidden"}>恢复模板</button></div>
+        <div class="smart-name-row"><label><span id="smart-number-${asset.id}">新文件名</span><input id="smart-name-${asset.id}" data-smart-custom-name type="text" value="" maxlength="240" spellcheck="false" aria-label="${escape(asset.originalName)}的新文件名"></label><button type="button" class="smart-text-button" data-smart-action="auto-name" ${asset.customStem ? "" : "hidden"}>恢复模板</button></div>
         <div class="smart-asset-fields">${SMART_FIELDS.map((descriptor) => fieldMarkup(asset, descriptor)).join("")}</div>
         <div class="smart-metadata-fields"><label>命名比例<input data-smart-metadata="ratio" type="text" value="${escape(asset.namingMetadata?.ratio ?? asset.metadata.ratio ?? "")}" maxlength="30" placeholder="例如 9-16"></label><label>命名时长<input data-smart-metadata="duration" type="text" value="${escape(asset.namingMetadata?.duration ?? formatSmartNamingDuration(asset.metadata.duration))}" maxlength="30" placeholder="例如 29s"></label><label>命名分辨率<input data-smart-metadata="resolution" type="text" value="${escape(asset.namingMetadata?.resolution ?? `${asset.metadata.width}x${asset.metadata.height}`)}" maxlength="40" placeholder="例如 1080x1920"></label></div>
         <p class="smart-asset-note ${asset.status === "failed" ? "smart-error" : ""}" ${asset.summary ? "" : "hidden"}>${escape(asset.summary || "")}</p><div class="smart-asset-footer"><span>手动修改的字段会自动保护。FMAL 素材的女性向分类优先关闭。</span><div><button type="button" data-smart-action="unlock-asset">解除本条保护</button><button type="button" data-smart-action="analyze-one">${asset.status === "failed" ? "重试分析" : "分析此素材"}</button><button type="button" data-smart-action="download-one">${icon("download")}单独下载</button></div></div></article>`;
@@ -1132,6 +1152,41 @@ export function setupSmartEditor(api) {
       source.lastModified === file.lastModified;
   };
 
+  function createAsset(file, result) {
+    return {
+      id: uid(), file, originalName: file.name, ...result,
+      fields: defaultSmartFields({ ...result.metadata, name: file.name }),
+      manualFields: [], namingMetadata: {}, customStem: "",
+      selected: true, status: "idle", summary: "",
+    };
+  }
+
+  // Only this handoff's accepted File objects should be selected for ZIP.
+  // Keep prior edits without accidentally carrying older selections forward.
+  function importChecked(rows) {
+    const incoming = new Set(rows.map(row => row.file));
+    const existing = new Set(session.assets.map(asset => asset.file));
+    const additions = rows.filter(row => !existing.has(row.file));
+    const status = $("#smart-import-status");
+    if (session.assets.length + additions.length > 100) {
+      status.textContent = "转入后会超过 100 条。请先移除旧素材，再从成片质检转入。";
+      toast(status.textContent);
+      return;
+    }
+    const preserve = $("#smart-original-sequence");
+    recordEdit(() => {
+      if (!session.assets.length) {
+        const numbers = additions.map(item => fileSequence(item.file.name));
+        preserve.checked = !numbers.includes(null) && new Set(numbers).size === numbers.length;
+      }
+      for (const asset of session.assets) asset.selected = incoming.has(asset.file);
+      for (const { file, metadata, frames } of additions)
+        session.assets.push(createAsset(file, { metadata, thumbnail: frames[0].url }));
+    });
+    status.textContent = `已选中本次通过的 ${incoming.size} 条，新增 ${additions.length} 条。${preserve.checked ? "沿用原序号，缺号不前移。" : "使用连续编号，可勾选「沿用原文件序号」。"}`;
+    renderAssets();
+  }
+
   async function importFiles(files) {
     if (loading || signal.aborted) return;
     const candidates = [...files];
@@ -1161,19 +1216,7 @@ export function setupSmartEditor(api) {
         try {
           const result = await inspectSmartMedia(file, { signal });
           if (signal.aborted) break;
-          added.push({
-            id: uid(),
-            file,
-            originalName: file.name,
-            ...result,
-            fields: defaultSmartFields({ ...result.metadata, name: file.name }),
-            manualFields: [],
-            namingMetadata: {},
-            customStem: "",
-            selected: true,
-            status: "idle",
-            summary: "",
-          });
+          added.push(createAsset(file, result));
         } catch (error) {
           if (error.name === "AbortError" || signal.aborted) break;
           failures.push(`${file.name}：${error.message || "无法读取素材"}`);
@@ -1214,15 +1257,12 @@ export function setupSmartEditor(api) {
   }
 
   function recordDownload(assets) {
-    const index = Math.max(
-      ...assets.map((asset) =>
-        session.assets.findIndex((item) => item.id === asset.id),
-      ),
-    );
+    const sequences = new Map(names.map(entry => [entry.id, entry.sequence]));
+    const last = Math.max(...assets.map(asset => sequences.get(asset.id)));
     const map = sequenceMap();
     map[session.settings.date] = Math.max(
       nextSequence(session.settings.date),
-      session.settings.start + index + 1,
+      last + 1,
     );
     const dates = Object.keys(map).sort().slice(-180);
     save(
@@ -1511,6 +1551,8 @@ export function setupSmartEditor(api) {
     } else if (target.id === "smart-consent") {
       if (!target.checked) analysisController?.abort();
       syncControls();
+    } else if (target.id === "smart-original-sequence") {
+      renderAssets();
     } else if (target.id === "smart-select-all") {
       session.assets.forEach((asset) => {
         asset.selected = target.checked;
@@ -1564,7 +1606,15 @@ export function setupSmartEditor(api) {
     const action = button.dataset.smartAction;
     const assetElement = button.closest("[data-smart-id]");
     const asset = assetElement && getAsset(assetElement.dataset.smartId);
-    if (action === "add-cycle-slot") {
+    if (action === "range-only" || action === "range-except") {
+      if (nameError || !names.length) return toast(nameError || "请先添加素材。");
+      try {
+        const flags = smartSelection($("#smart-range").value, names.map(n => n.sequence), action === "range-except");
+        session.assets.forEach((asset, i) => { asset.selected = flags[i]; });
+        renderAssets();
+        toast(`已按输出序号选择 ${selectedAssets().length} 个素材。`);
+      } catch (error) { toast(error.message); }
+    } else if (action === "add-cycle-slot") {
       const cycle = session.settings.countryCycle;
       const code = session.options.country.find(({ value }) => !cycle.codes.includes(value))?.value || cycle.codes[0];
       if (cycle.codes.length < SMART_COUNTRY_CYCLE_LIMIT)
@@ -1583,7 +1633,7 @@ export function setupSmartEditor(api) {
     else if (action === "csv") {
       if (nameError) return;
       download(
-        new Blob([smartCsv(previewAssets(), session.settings)], {
+        new Blob([smartCsv(previewAssets(), namingSettings())], {
           type: "text/csv;charset=utf-8",
         }),
         `QS_命名清单_${session.settings.date}.csv`,
@@ -1601,6 +1651,7 @@ export function setupSmartEditor(api) {
       );
       if (!session.assets.length) {
         session.summary = "";
+        $("#smart-original-sequence").checked = false;
         sequenceEdited = false;
         session.settings = normalizeSmartSettings({
           ...session.settings,
@@ -1749,7 +1800,7 @@ export function setupSmartEditor(api) {
   renderCountryCycle();
   renderAssets();
   registerUndo({
-    controls: "[data-smart-setting], #smart-template, #smart-separator, #smart-model, #smart-base-url",
+    controls: "#smart-original-sequence, [data-smart-setting], #smart-template, #smart-separator, #smart-model, #smart-base-url",
     preset: {
       capture() {
         if (settingsError) throw new Error(settingsError);
@@ -1805,4 +1856,5 @@ export function setupSmartEditor(api) {
     },
   });
   void loadAuthConfig();
+  return { importChecked };
 }

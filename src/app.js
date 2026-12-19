@@ -16,6 +16,8 @@ import { setupChatEditor } from "./chat-ui.js";
 import { setupChoiceEditor } from "./choice-ui.js";
 import { setupMixEditor } from "./mix-ui.js";
 import { setupSmartEditor } from "./smart-ui.js";
+import { formatTime, parseTime, subtitleIssues, shiftSubtitles, replaceSubtitleText, subtitleFile, languageFiles } from "./subtitle-model.js";
+import { setupPreflight } from "./preflight-ui.js";
 import {
   VIDEO_FORMATS,
   exportCanvasVideo,
@@ -71,6 +73,18 @@ function artwork(id) {
     compose:
       '<div class="mini-screen"><div class="mini-mountain"></div><div class="mini-ruler"></div><div class="mini-phone"></div></div>',
     mix: `<div class="mix-card-art"><div><span>01 / HOOK</span>${icon("play")}</div>${icon("plus")}<div><span>02 / VIDEO</span>${icon("video")}</div></div>`,
+    preflight: `<svg class="tool-vignette" viewBox="0 0 240 120" aria-hidden="true">
+      <g transform="rotate(-7 88 60)">
+        <rect x="53" y="17" width="74" height="90" rx="10" fill="white" stroke="#ccd1da"/>
+        <rect x="60" y="24" width="60" height="64" rx="6" fill="#dce8ff" stroke="none"/>
+        <path d="M84 46l16 10-16 10z" fill="#487cff" stroke="none"/>
+        <path d="M62 96h47" stroke="#bdc9df" stroke-width="3"/>
+      </g>
+      <g class="floating-detail">
+        <rect x="106" y="29" width="84" height="72" rx="10" fill="white" stroke="#dce0e9"/>
+        <path d="M120 46l4 4 7-8m-11 23 4 4 7-8m-11 23 4 4 7-8" stroke="#1265ff" stroke-width="2.5"/>
+        <path d="M141 47h34m-34 19h24m-24 19h30" stroke="#cdd6e5" stroke-width="4"/>
+      </g></svg>`,
     rename: `<div class="rename-rows">${files.map((x) => `<div class="rename-row">${icon("file")}<span>${x}</span><em>✓</em></div>`).join("")}</div>`,
     smart: `<div class="rename-rows">${["读取画面 · 提取字段", "US_261115_QS_01.mp4", "命名就绪 · 保留原文件"].map((text, index) => `<div class="rename-row">${icon(index === 0 ? "image" : "file")}<span>${text}</span><em>${index === 0 ? "✦" : "✓"}</em></div>`).join("")}</div>`,
     subtitles: `<div class="subtitle-art"><div class="subtitle-wave">${Array.from({ length: 29 }, (_, i) => `<i style="height:${8 + Math.sin(i * 1.9) ** 2 * 23}px"></i>`).join("")}</div><div class="subtitle-line"><b>00:01</b><span>把每一个瞬间</span></div><div class="subtitle-line"><b>00:04</b><span>都变成值得记录的故事</span></div></div>`,
@@ -653,7 +667,7 @@ function mountTool(id, settings, preview, sidebar = "") {
     id === "smart" ? "可选 AI 分析" : "浏览器处理";
   const tool = tools.find((t) => t.id === id);
   $("#workspace").innerHTML =
-    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${["choices","playable","endcard"].includes(id) ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
+    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${["choices","playable","endcard","preflight"].includes(id) ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : id === "preflight" ? "检查结果" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
   $("#breadcrumb-current").textContent = tool.name;
   $$(".upload-box").forEach((box) => {
     const fileInput = $("input", box);
@@ -1322,24 +1336,6 @@ function setupRename() {
   });
 }
 
-function formatTime(seconds, srt = false) {
-  const ms = Math.round(Math.max(0, seconds) * 1000);
-  const h = Math.floor(ms / 3600000),
-    m = Math.floor(ms / 60000) % 60,
-    s = Math.floor(ms / 1000) % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}${srt ? "," : "."}${String(ms % 1000).padStart(3, "0")}`;
-}
-function parseTime(value) {
-  if (/^\d+(\.\d+)?$/.test(value.trim())) return Number(value);
-  const match = value.trim().match(/^(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})$/);
-  if (!match || Number(match[2]) > 59 || Number(match[3]) > 59) return NaN;
-  return (
-    Number(match[1]) * 3600 +
-    Number(match[2]) * 60 +
-    Number(match[3]) +
-    Number(match[4].padEnd(3, "0")) / 1000
-  );
-}
 function setupSubtitles() {
   const signal = toolController.signal;
   mountTool(
@@ -1368,11 +1364,85 @@ function setupSubtitles() {
         false,
         true,
       ) +
-      `<p class="setting-hint">支持手动编辑时间和文字。时间格式为 HH:MM:SS.mmm，也可直接输入秒数。本工具不包含语音识别。</p>` +
+      `<div class="subtitle-tools">
+        <details open><summary>批量校时</summary>
+          ${field("偏移量", input("sub-offset", 200, "number", 'step="1"'), "毫秒 · 负数提前")}
+          <div class="field-row">
+            ${field("从第几条", input("sub-first", "", "number", 'min="1" step="1" placeholder="首条"'))}
+            ${field("到第几条", input("sub-last", "", "number", 'min="1" step="1" placeholder="末条"'))}
+          </div>
+          <button class="button secondary" id="sub-shift">应用偏移</button>
+        </details>
+        <details><summary>保留时间轴换译文</summary>
+          <p class="setting-hint">每行对应一条字幕，条内换行用 \\n。请粘贴已翻译的文案。</p>
+          <button class="text-link" id="sub-extract">提取当前文案</button>
+          ${field("译文", '<textarea id="sub-translation" rows="5" placeholder="每行一条，顺序须与右侧一致"></textarea>')}
+          ${field("文件名后缀", input("sub-language", "", "text", 'maxlength="24" placeholder="如 DE、FR 或 ES"'), "选填")}
+          <button class="button secondary" id="sub-replace">只替换文字</button>
+          <p class="setting-hint">多语言批量导出时，在上方译文框粘贴表格。首行写 DE、FR、ES 等语言代码，每种语言一列，按制表符分隔。打包保留原时间轴。</p>
+          <button class="button secondary" id="sub-zip">打包多语言 SRT</button>
+        </details>
+        <p class="setting-hint">时间可填秒数或 HH:MM:SS.mmm。范围留空时，整条时间轴一起移动。</p>
+      </div>` +
       exportButton("导出 SRT 字幕"),
-    '<div id="subtitle-list" class="subtitle-list"></div><button id="add-subtitle" class="button secondary add-subtitle">添加一条字幕</button><div class="preview-caption"><span id="subtitle-info"></span><span>精确至毫秒</span></div>',
+    '<button type="button" id="sub-issues" hidden></button><div id="subtitle-list" class="subtitle-list"></div><button id="add-subtitle" class="button secondary add-subtitle">添加一条字幕</button><div class="preview-caption"><span id="subtitle-info"></span><span>精确至毫秒</span></div>',
   );
   let rows = [], importRevision = 0;
+  function validate() {
+    const issues = subtitleIssues(rows);
+    const first = issues.findIndex(Boolean);
+    const button = $("#sub-issues");
+    button.hidden = first === -1;
+    button.textContent = first === -1 ? "" : `${issues.filter(Boolean).length} 条待修正 · 第 ${first + 1} 条${issues[first]}，点击定位`;
+    $$(".subtitle-row").forEach((node, index) => {
+      node.classList.toggle("sub-invalid", Boolean(issues[index]));
+      node.title = issues[index];
+    });
+    return first;
+  }
+  function locateIssue() {
+    const first = validate();
+    if (first === -1) return;
+    const node = $$(".subtitle-row")[first];
+    node.scrollIntoView({ block: "center" });
+    $("input", node).focus({ preventScroll: true });
+  }
+  on($("#sub-issues"), "click", locateIssue);
+  on($("#sub-shift"), "click", () => {
+    try {
+      const from = $("#sub-first"), to = $("#sub-last");
+      if (!from.reportValidity() || !to.reportValidity()) return;
+      const first = from.value ? from.valueAsNumber : 1;
+      const last = to.value ? to.valueAsNumber : rows.length;
+      const offset = $("#sub-offset").valueAsNumber;
+      rows = shiftSubtitles(rows, offset, first, last);
+      render();
+      toast(`已将 ${last - first + 1} 条字幕${offset < 0 ? "提前" : "延后"} ${Math.abs(offset)} 毫秒。`);
+    } catch (error) { errorToast(error); }
+  });
+  on($("#sub-extract"), "click", () => {
+    const control = $("#sub-translation");
+    control.value = rows.map(row => row.text.replaceAll("\n", "\\n")).join("\n");
+    control.select();
+  });
+  on($("#sub-zip"), "click", async () => {
+    if (validate() !== -1) return locateIssue();
+    try {
+      const files = languageFiles(rows, $("#sub-translation").value);
+      const archive = await zipFiles(files, { signal });
+      if (signal.aborted) return;
+      download(archive, "Frame_多语言字幕.zip");
+      toast(`已打包 ${files.length} 种语言，原字幕未修改。`);
+    } catch (error) { if (!signal.aborted) errorToast(error); }
+  });
+  on($("#sub-replace"), "click", () => {
+    if ($("#sub-translation").value.includes("\t")) return toast("检测到多列译文，请使用打包多语言 SRT。");
+    try {
+      rows = replaceSubtitleText(rows, $("#sub-translation").value);
+      render();
+      toast(`已替换 ${rows.length} 条文字，时间轴保持不变。`);
+    } catch (error) { errorToast(error); }
+  });
   function render() {
     $("#subtitle-list").innerHTML = rows
       .map(
@@ -1382,6 +1452,8 @@ function setupSubtitles() {
       .join("");
     $("#subtitle-info").textContent = `${rows.length} 条字幕`;
     $("#export").disabled = !rows.length;
+    $("#sub-zip").disabled = $("#sub-shift").disabled = $("#sub-replace").disabled = $("#sub-extract").disabled = !rows.length;
+    validate();
   }
   function generate() {
     const lines = $("#subtitle-source")
@@ -1400,6 +1472,7 @@ function setupSubtitles() {
   on($("#subtitle-list"), "input", (e) => {
     if (e.target.dataset.row !== undefined)
       rows[Number(e.target.dataset.row)][e.target.dataset.key] = e.target.value;
+    validate();
   });
   on($("#subtitle-list"), "click", (e) => {
     const remove = e.target.closest("[data-delete-row]");
@@ -1464,32 +1537,10 @@ function setupSubtitles() {
     e.target.value = "";
   });
   on($("#export"), "click", () => {
-    let previousEnd = 0;
-    const blocks = [];
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i],
-        start = Math.round(parseTime(row.start) * 1000) / 1000,
-        end = Math.round(parseTime(row.end) * 1000) / 1000;
-      if (
-        !Number.isFinite(start) ||
-        !Number.isFinite(end) ||
-        end <= start ||
-        start < previousEnd ||
-        !row.text.trim()
-      ) {
-        toast(`第 ${i + 1} 条字幕无效：请检查时间顺序、重叠或空白文字。`);
-        return;
-      }
-      previousEnd = end;
-      blocks.push(
-        `${i + 1}\n${formatTime(start, true)} --> ${formatTime(end, true)}\n${row.text}`,
-      );
-    }
+    if (validate() !== -1) return locateIssue();
     download(
-      new Blob(["\uFEFF" + blocks.join("\n\n") + "\n"], {
-        type: "application/x-subrip;charset=utf-8",
-      }),
-      "Frame_字幕.srt",
+      subtitleFile(rows),
+      $("#sub-language").value.trim() ? `Frame_字幕_${cleanFilename($("#sub-language").value)}.srt` : "Frame_字幕.srt",
     );
     toast("SRT 字幕已导出。");
   });
@@ -1703,11 +1754,11 @@ function setupChatAnimation() {
 }
 
 function setupMix() {
-  setupMixEditor(editorApi());
+  return setupMixEditor(editorApi());
 }
 
 function setupSmart() {
-  setupSmartEditor(editorApi());
+  return setupSmartEditor(editorApi());
 }
 
 function setupTimer() {
@@ -2154,8 +2205,9 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
   toolController = new AbortController();
   $("#home").hidden = true;
   $("#workspace").hidden = false;
-  ({
+  const editor = ({
     compose: setupCompose,
+    preflight: () => setupPreflight(editorApi(), rows => openTool("smart").importChecked(rows)),
     mix: setupMix,
     rename: setupRename,
     smart: setupSmart,
@@ -2174,7 +2226,7 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
   toolStates.delete(id);
   if (state && undoEditor) undoEditor.restore(state);
   const presetEditor = undoEditor;
-  if (presetEditor && id !== "playable") setupAccountPresetUI({
+  if (presetEditor && !["playable", "preflight"].includes(id)) setupAccountPresetUI({
     button: $("[data-account-preset-open]", $("#workspace")),
     tool: id,
     title: tool.name,
@@ -2212,6 +2264,7 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
   recent = rememberTool(recent, id);
   saveTools(recentKey, recent);
   history.replaceState(null, "", `#${id}`);
+  return editor;
 }
 document.addEventListener("click", (e) => {
   const target = e.target.closest("button,a");
@@ -2261,6 +2314,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   const action = target.dataset.action;
+  if (action === "batch-sheet") { openTool("mix").showSheet(); return; }
   if (action === "browse-tools") {
     $("#toolbox").scrollIntoView({
       block: "start",
@@ -2410,6 +2464,7 @@ function followToolLink() {
     return;
   }
   const id = location.hash.slice(1);
+  if (id === "mix-sheet") { openTool("mix").showSheet(); return; }
   if (id === currentTool) return;
   if (tools.some((tool) => tool.id === id)) openTool(id);
   else if (currentTool) {
@@ -2430,24 +2485,10 @@ window.addEventListener("hashchange", followToolLink);
   const logoutBtn = $("#global-logout-btn");
   const loginBtn = $("#global-login-btn");
   const guestBtn = $("#auth-guest-btn");
-  const guestKey = "frame:guest-mode";
-
   if (!dialog) return;
 
-  function hasChosenGuest() {
-    try {
-      return sessionStorage.getItem(guestKey) === "1";
-    } catch {
-      return false;
-    }
-  }
-
+  // Guest access is already local. Only open sign-in on an explicit account action.
   function continueAsGuest() {
-    try {
-      sessionStorage.setItem(guestKey, "1");
-    } catch {
-      // The current page can still be used when storage is unavailable.
-    }
     dialog.close();
     loginBtn?.focus();
   }
@@ -2456,7 +2497,6 @@ window.addEventListener("hashchange", followToolLink);
     if (user && (user.name || user.email || user.id)) {
       if (profileBox) profileBox.hidden = false;
       if (loginBtn) loginBtn.hidden = true;
-      try { sessionStorage.removeItem(guestKey); } catch {}
       if (userName) userName.textContent = user.name || user.email || "已登录";
       if (user.picture && avatar) {
         avatar.src = user.picture;
@@ -2468,7 +2508,6 @@ window.addEventListener("hashchange", followToolLink);
     } else {
       if (profileBox) profileBox.hidden = true;
       if (loginBtn) loginBtn.hidden = false;
-      if (!hasChosenGuest() && !dialog.open) dialog.showModal();
     }
   }
 

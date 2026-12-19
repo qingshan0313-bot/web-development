@@ -15,7 +15,7 @@ async function checkToolbox(browser, width) {
   const grid = page.locator("#tool-grid");
   const focused = (selector) => page.locator(selector).evaluate((el) => el === document.activeElement);
   await page.goto(process.env.FRAME_URL || "http://127.0.0.1:4173/");
-  await page.locator("#auth-guest-btn").click();
+  assert.ok(await page.locator("#auth-gate-dialog").isHidden());
   await page.locator("[data-action=browse-tools]").click();
   await page.keyboard.press("/");
   assert.ok(await focused("#search"));

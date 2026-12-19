@@ -1,4 +1,4 @@
-import { mixTransitionSpan, mixTransitionAmount, paintMixTransition } from "./mix-model.js";
+import { mixTransitionSpan, mixSeamAmount, paintMixTransition } from "./mix-model.js";
 import { withProResEncoder } from "./prores-export.js";
 import { loadMediabunny } from "./media-libraries.js";
 
@@ -241,22 +241,29 @@ async function joinProResVideos(
           for (const [index, clip] of prepared.entries()) {
             const sourceLabel = "v" + index;
             const targetLabel = "effect" + index;
-            const localSeam = index ? 0 : clip.frames / fps;
-            const factor = index ? `max(0,1-T/${span})` : `max(0,1-(${localSeam}-T)/${span})`;
+            const localEnd = clip.frames / fps;
+            const atStart = index > 0;
+            const atEnd = index < prepared.length - 1;
+            const distance = atStart && atEnd ? `min(T,${localEnd}-T)` : atStart ? "T" : `(${localEnd}-T)`;
+            const factor = `max(0,1-${distance}/${span})`;
             if (transition === "blur") {
               filters.push(`[${sourceLabel}]split=2[sharp${index}][blurSource${index}]`);
               filters.push(`[blurSource${index}]gblur=sigma=${16 * width / 720}[blurred${index}]`);
               filters.push(`[sharp${index}][blurred${index}]blend=all_expr='A*(1-(${factor}))+B*(${factor})'[${targetLabel}]`);
             } else {
-              filters.push(`[${sourceLabel}]fade=t=${index ? "in" : "out"}:st=${index ? 0 : Math.max(0, localSeam - span)}:d=${span}:color=${transition === "white" ? "white" : "black"}[${targetLabel}]`);
+              const fades = [];
+              if (atStart) fades.push(`fade=t=in:st=0:d=${span}:color=${transition}`);
+              if (atEnd) fades.push(`fade=t=out:st=${Math.max(0, localEnd - span)}:d=${span}:color=${transition}`);
+              filters.push(`[${sourceLabel}]${fades.join(",")}[${targetLabel}]`);
             }
           }
         }
         // Separate concat clocks prevent segment rounding from inserting silence at the audio cut.
-        filters.push(`${span > 0 ? "[effect0][effect1]" : "[v0][v1]"}concat=n=2:v=1:a=0,format=yuva444p10le[v]`);
+        const inputs = label => prepared.map((_, i) => `[${label}${i}]`).join("");
+        filters.push(`${inputs(span > 0 ? "effect" : "v")}concat=n=${prepared.length}:v=1:a=0,format=yuva444p10le[v]`);
         if (hasAudio)
           filters.push(
-            `[a0][a1]concat=n=2:v=0:a=1,apad,atrim=duration=${frameCount / fps},asetpts=N/SR/TB[a]`,
+            `${inputs("a")}concat=n=${prepared.length}:v=0:a=1,apad,atrim=duration=${frameCount / fps},asetpts=N/SR/TB[a]`,
           );
         args.push("-filter_complex", filters.join(";"), "-map", "[v]");
         if (hasAudio)
@@ -392,7 +399,7 @@ function audioReader(library, track, clip, signal) {
   };
 }
 
-/** Join exactly two trimmed clips on one continuous CFR video/audio timeline. */
+/** Join trimmed clips on one continuous CFR video/audio timeline. */
 export async function joinVideos(
   clips,
   {
@@ -411,8 +418,8 @@ export async function joinVideos(
   } = {},
 ) {
   check(signal);
-  if (!Array.isArray(clips) || clips.length < 1 || clips.length > 22 || (clips.length !== 2 && (format === "mov" || transition !== "none")))
-    throw new Error("只能处理 1–22 段视频；转场与 ProRes 仅支持两段。");
+  if (!Array.isArray(clips) || clips.length < 1 || clips.length > 22 || (![2, 3].includes(clips.length) && (format === "mov" || transition !== "none")))
+    throw new Error("可拼接 1–22 段视频，转场与 ProRes 支持两段或三段。");
   if (
     !["mp4", "mov", "webm"].includes(format) ||
     !["contain", "cover"].includes(fit)
@@ -459,7 +466,6 @@ export async function joinVideos(
   if (!["none", "black", "white", "blur"].includes(transition) || !Number.isFinite(transitionDuration) || transitionDuration < 0.1 || transitionDuration > 2)
     throw new Error("转场设置无效，时长需在 0.1–2 秒之间。");
   const transitionSpan = mixTransitionSpan(selected, { transition, transitionDuration });
-  const seam = selected[0].end - selected[0].start;
   const totalDuration = selected.reduce(
     (sum, clip) => sum + clip.end - clip.start,
     0,
@@ -660,7 +666,7 @@ export async function joinVideos(
           const drawHeight = image.height * scale;
           ctx.fillStyle = backgroundColor;
           ctx.fillRect(0, 0, width, height);
-          const amount = mixTransitionAmount(frameIndex / fps, seam, transitionSpan);
+          const amount = mixSeamAmount(frameIndex / fps, selected, transitionSpan);
           ctx.save();
           if (transition === "blur") ctx.filter = `blur(${amount * 16 * width / 720}px)`;
           ctx.drawImage(

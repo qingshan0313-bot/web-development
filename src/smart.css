@@ -1054,3 +1054,37 @@
 }
 #smart-country-cycle-slots .smart-field { min-width: 0; }
 #smart-country-cycle-slots button { min-height: 38px; }
+
+.smart-range, .smart-range > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.smart-range {
+  justify-content: space-between;
+  padding: 16px 24px 0;
+  flex-wrap: wrap;
+}
+.smart-range > div { min-width: 0; flex: 1; max-width: 350px; flex-basis: 235px; }
+#smart-range {
+  width: 100%;
+  min-width: 0;
+  border-radius: 7px;
+  border: 1px solid #dfe1e5;
+  background: #fafbfc;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.smart-range button {
+  flex: none;
+  font-size: 11px;
+  background: var(--accent-soft);
+  color: #175ad6;
+  padding: 8px 11px;
+  border-radius: 8px;
+}
+.smart-range button:hover { background: #deebff; }
+@media(max-width: 720px) {
+  .smart-range { padding: 15px 14px 0; }
+  .smart-range > div { gap: 6px; }
+}

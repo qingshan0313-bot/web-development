@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="choice.css" />
     <link rel="stylesheet" href="mix.css" />
     <link rel="stylesheet" href="smart.css" />
+    <link rel="stylesheet" href="preflight.css" />
     <script type="module" src="spark.js"></script>
     <script src="app.bundle.js" defer></script>
   </head>
@@ -89,53 +90,19 @@
               <button id="auth-guest-btn" type="button" class="button secondary auth-guest-button">暂不登录</button>
             </div>
             <div class="auth-gate-footer">
-              <span>所有素材仅在本地浏览器处理，保护您的创作隐私与资产安全。</span>
+              <span>混剪和质检在本地处理。使用在线 AI 时，所选内容会发送至对应服务。</span>
             </div>
           </div>
         </dialog>
         <main id="home" class="home">
-          <section class="hero">
-            <div class="hero-copy">
-              <span class="eyebrow"><i></i> LESS WORK. MORE CREATION.</span>
-              <h1>
-                <span class="headline-mark">好创意</span
-                >，<br />不必被琐事打断。
-              </h1>
-              <p>
-                从一段视频，到一张图片。<br
-                  class="mobile-br"
-                />把素材处理，变得简单一点。
-              </p>
-              <div class="hero-actions">
-                <button
-                  class="button primary hero-button"
-                  data-action="browse-tools"
-                  aria-controls="toolbox"
-                >
-                  开始创作 <span data-icon="arrow"></span></button
-                ><span class="hero-note">轻量工具，专注每一次创作</span>
-              </div>
-            </div>
-            <div class="hero-art" aria-hidden="true">
-              <div class="art-grid"></div>
-              <span class="art-label">YOUR NEXT FRAME</span>
-              <div class="art-landscape">
-                <span class="landscape-sun"></span
-                ><span class="landscape-mountain back"></span
-                ><span class="landscape-mountain front"></span>
-                <div class="vertical-crop">
-                  <span class="crop-corner tl"></span
-                  ><span class="crop-corner tr"></span
-                  ><span class="crop-corner bl"></span
-                  ><span class="crop-corner br"></span
-                  ><span class="crop-ratio">9:16</span>
-                </div>
-                <div class="art-control">
-                  <span class="tiny-play">▶</span
-                  ><span class="art-track"><i></i></span><span>00:12</span>
-                </div>
-              </div>
-              <span class="art-floating"><i></i> 让每一帧，恰到好处</span>
+          <section class="hero production-start" aria-label="快速制作">
+            <div><span class="eyebrow"><i></i> FRAME / PRODUCTION</span>
+              <h1>素材工作台</h1></div>
+            <div class="hero-actions">
+              <button class="button primary hero-button ms-launch" data-action="batch-sheet">按表出片 <span data-icon="arrow"></span></button>
+              <button class="button secondary hero-button" data-open="preflight">成片质检</button>
+              <button class="button secondary hero-button" data-open="smart">智能命名</button>
+              <button class="button secondary hero-button" data-action="browse-tools" aria-controls="toolbox">全部工具</button>
             </div>
           </section>
           <section

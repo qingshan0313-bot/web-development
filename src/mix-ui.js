@@ -9,6 +9,7 @@ import { loadVideo, disposeVideo } from "./video.js";
 import { joinVideos } from "./video-join.js";
 import { download, zipFiles } from "./media.js";
 import { VIDEO_FORMATS, videoFilename } from "./video-export.js";
+import { mixSheetMarkup, setupMixSheet } from "./mix-sheet.js";
 import { mixPreviewMarkup, createMixPreview } from "./mix-preview.js";
 
 const RECORDS_KEY = "frame-mix-records-v1";
@@ -38,6 +39,9 @@ const abortError = () => new DOMException("已取消混剪。", "AbortError");
 const session = {
   hooks: [],
   bodies: [],
+  pool: [],
+  sheetMode: false,
+  sheet: { rows: [], results: new Map(), failures: new Map() },
   queue: [],
   results: new Map(),
   settings: normalizeMixSettings(MIX_DEFAULTS),
@@ -70,8 +74,8 @@ export function setupMixEditor(api) {
     recordRevision = 0;
   let records = [],
     storageWarning = "";
-  const imports = { hooks: [], bodies: [] };
-  const loadingKeys = { hooks: new Set(), bodies: new Set() };
+  const imports = { hooks: [], bodies: [], pool: [] };
+  const loadingKeys = { hooks: new Set(), bodies: new Set(), pool: new Set() };
   try {
     records = normalizeMixRecords(
       JSON.parse(localStorage.getItem(RECORDS_KEY) || "[]"),
@@ -90,9 +94,9 @@ export function setupMixEditor(api) {
 
   mountTool(
     "mix",
-    `<div class="mix-settings">${groupMarkup("hooks", "01", "片头素材", "导入多个本地视频，可分别裁剪和调音量")}${groupMarkup("bodies", "02", "成片素材", "每条输出按「片头 → 成片」组合，可添加衔接转场")}
-    <section class="mix-output-section"><div class="mix-section-heading"><h3><span>03</span>组合与输出</h3></div>
-    ${field(
+    `<div class="mix-settings"><div class="ms-only">${groupMarkup("pool", "01", "清单素材", "片头、正片和尾版一起添加，按文件名匹配")}<p class="setting-hint">更换素材后，只有用到它的行需要重新生成。未勾选的文件不参与出片。</p></div><div class="ms-classic">${groupMarkup("hooks", "01", "片头素材", "导入多个本地视频，可分别裁剪和调音量")}${groupMarkup("bodies", "02", "成片素材", "每条输出按「片头 → 成片」组合，可添加衔接转场")}
+    </div><section class="mix-output-section"><div class="mix-section-heading"><h3><span class="ms-classic">03</span><span class="ms-only">02</span>组合与输出</h3></div>
+    <div class="ms-classic">${field(
       "组合方式",
       control(
         "mode",
@@ -108,7 +112,7 @@ export function setupMixEditor(api) {
       ),
     )}
     <p id="mix-mode-help" class="setting-hint"></p>
-    <label class="mix-check"><input id="mix-skip" data-mix-setting="skipCompleted" type="checkbox" ${settings().skipCompleted ? "checked" : ""}><span>跳过已生成或已完成的重复组合</span></label>
+    <label class="mix-check"><input id="mix-skip" data-mix-setting="skipCompleted" type="checkbox" ${settings().skipCompleted ? "checked" : ""}><span>跳过已生成或已完成的重复组合</span></label></div>
     <div class="mix-field-row">${field("输出格式", control("format", select("mix-format", VIDEO_FORMATS, settings().format)))}${field(
       "帧率",
       control(
@@ -163,6 +167,7 @@ export function setupMixEditor(api) {
           "mix-bitrate",
           [
             [3000000, "轻量 · 3 Mbps"],
+            [5000000, "竖屏交付 · 5 Mbps"],
             [6000000, "标准 · 6 Mbps"],
             [12000000, "高清 · 12 Mbps"],
             [20000000, "高质量 · 20 Mbps"],
@@ -172,12 +177,12 @@ export function setupMixEditor(api) {
       ),
     )}
     ${field("文件名前缀", control("prefix", input("mix-prefix", settings().prefix, "text", 'maxlength="60" placeholder="QS_混剪"')))}
-    <button type="button" class="button secondary mix-full" data-mix-action="build">${icon("plus")}添加组合到队列</button>
+    <div class="ms-classic"><button type="button" class="button secondary mix-full" data-mix-action="build">${icon("plus")}添加组合到队列</button>
     <p class="setting-hint">每条组合保存加入时的裁剪、音量和输出设置。修改参数后，重新添加组合即可。一次最多保留 50 条待处理任务。</p>
-    <button type="button" id="mix-export" class="button primary mix-full" data-mix-action="export">${icon("download")}生成并下载所选组合</button><p id="mix-export-hint" class="mix-export-hint" role="status"></p>
+    <button type="button" id="mix-export" class="button primary mix-full" data-mix-action="export">${icon("download")}生成并下载所选组合</button><p id="mix-export-hint" class="mix-export-hint" role="status"></p></div>
     </section><p class="mix-local-note">素材仅保留在当前标签页，刷新后需重新选择。生成文件请及时下载；制作记录只保存在此浏览器，不含视频文件。</p></div>`,
-    `<div class="mix-output">${mixPreviewMarkup(icon)}<section class="mix-queue-section"><div class="mix-section-heading"><h3>组合队列</h3><small id="mix-queue-count"></small></div><div class="mix-list-toolbar mix-queue-toolbar"><button type="button" data-mix-action="select-queue">选择待处理</button><button type="button" data-mix-action="remove-queue">移除所选</button><button type="button" data-mix-action="download-all" id="mix-download-all" hidden>下载已生成文件</button></div><p id="mix-summary" class="mix-summary" role="status" hidden></p><div id="mix-queue" class="mix-queue"></div></section>
-    <section class="mix-records-section"><div class="mix-section-heading"><h3>制作记录</h3><small id="mix-record-count"></small></div><div class="mix-list-toolbar"><button type="button" data-mix-action="export-records">导出记录 JSON</button><button type="button" data-mix-action="import-records">导入记录 JSON</button><input id="mix-record-file" type="file" accept=".json,application/json" hidden></div><p class="mix-record-note">显示最近 50 条，最多保留 500 条。标为完成用于跟踪制作进度，不代表已经下载文件。</p><p id="mix-storage-warning" class="mix-summary mix-warning" role="status" hidden></p><div id="mix-records" class="mix-records"></div></section></div>`,
+    `<div class="mix-output">${mixSheetMarkup()}${mixPreviewMarkup(icon)}<section class="mix-queue-section ms-classic"><div class="mix-section-heading"><h3>组合队列</h3><small id="mix-queue-count"></small></div><div class="mix-list-toolbar mix-queue-toolbar"><button type="button" data-mix-action="select-queue">选择待处理</button><button type="button" data-mix-action="remove-queue">移除所选</button><button type="button" data-mix-action="download-all" id="mix-download-all" hidden>下载已生成文件</button></div><p id="mix-summary" class="mix-summary" role="status" hidden></p><div id="mix-queue" class="mix-queue"></div></section>
+    <section class="mix-records-section ms-classic"><div class="mix-section-heading"><h3>制作记录</h3><small id="mix-record-count"></small></div><div class="mix-list-toolbar"><button type="button" data-mix-action="export-records">导出记录 JSON</button><button type="button" data-mix-action="import-records">导入记录 JSON</button><input id="mix-record-file" type="file" accept=".json,application/json" hidden></div><p class="mix-record-note">显示最近 50 条，最多保留 500 条。标为完成用于跟踪制作进度，不代表已经下载文件。</p><p id="mix-storage-warning" class="mix-summary mix-warning" role="status" hidden></p><div id="mix-records" class="mix-records"></div></section></div>`,
   );
 
   const root = $("#workspace");
@@ -190,6 +195,14 @@ export function setupMixEditor(api) {
     icon,
   });
   const locked = () => busy || loading > 0 || importingRecords;
+  const sheet = setupMixSheet(api, { session, preview, locked, withOperation, downloadResults, previewJob });
+  const replaceInput = document.createElement("input");
+  replaceInput.type = "file";
+  replaceInput.accept = "video/*,.mp4,.mov,.webm";
+  replaceInput.hidden = true;
+  replaceInput.id = "ms-replace";
+  root.append(replaceInput);
+  let replaceId = null;
   const trimDialog = document.createElement("dialog");
   trimDialog.className = "mix-trim-dialog";
   trimDialog.innerHTML = `<div class="mix-trim-heading"><div><span class="eyebrow">QUICK TRIM</span><h3>快速裁切</h3><p id="mix-trim-name"></p></div><button type="button" data-trim="close" aria-label="关闭裁切">✕</button></div>
@@ -266,7 +279,7 @@ export function setupMixEditor(api) {
       const start = Number(trimStart.value), end = Number(trimEnd.value);
       if (end - start < 1 / settings().fps - 1e-8 || start < 0 || end > asset.duration) { toast("请至少保留一帧的有效片段。"); return; }
       asset.start = start; asset.end = end;
-      renderAssets(trimming.group); trimDialog.close(); toast("已应用裁切，请将新组合加入队列。");
+      renderAssets(trimming.group); trimDialog.close(); toast(session.sheetMode ? "已更新清单裁切范围。" : "已应用裁切，请将新组合加入队列。");
     }
     refreshTrim();
   });
@@ -306,6 +319,7 @@ export function setupMixEditor(api) {
     const mov = settings().format === "mov";
     $("#mix-alpha-control").hidden = !mov;
     $("#mix-bitrate").disabled = locked() || mov;
+    sheet.render();
     $("#mix-background").disabled =
       locked() || (mov && settings().transparentBackground);
   }
@@ -318,10 +332,10 @@ export function setupMixEditor(api) {
       ? assets
           .map(
             (asset) =>
-              `<article class="mix-asset" data-mix-asset="${escape(asset.id)}" data-mix-group="${group}"><div class="mix-asset-heading"><input type="checkbox" data-mix-asset-field="selected" aria-label="选择 ${escape(asset.name)}" ${asset.selected ? "checked" : ""}><div class="mix-asset-title"><strong title="${escape(asset.name)}">${escape(asset.name)}</strong><small>${asset.width} × ${asset.height} · ${seconds(asset.duration)}</small></div><button type="button" class="mix-icon-button" data-mix-action="remove-asset" aria-label="移除 ${escape(asset.name)}">${icon("trash")}</button></div><button type="button" class="mix-trim-open" data-mix-action="trim-asset">快速裁切 · 预览与标记</button><div class="mix-asset-controls">${numberControl("start", "开始 / 秒", asset.start, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("end", "结束 / 秒", asset.end, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("volume", "音量 / 倍", asset.volume, 'min="0" max="2" step="0.1"')}</div></article>`,
+              `<article class="mix-asset" data-mix-asset="${escape(asset.id)}" data-mix-group="${group}"><div class="mix-asset-heading"><input type="checkbox" data-mix-asset-field="selected" aria-label="选择 ${escape(asset.name)}" ${asset.selected ? "checked" : ""}><div class="mix-asset-title"><strong title="${escape(asset.name)}">${escape(asset.name)}</strong><small>${asset.width} × ${asset.height} · ${seconds(asset.duration)}</small></div><button type="button" class="mix-icon-button" data-mix-action="remove-asset" aria-label="移除 ${escape(asset.name)}">${icon("trash")}</button></div><button type="button" class="mix-trim-open" data-mix-action="trim-asset">快速裁切 · 预览与标记</button>${group === "pool" ? '<button type="button" class="mix-trim-open ms-replace" data-mix-action="replace">更换文件</button>' : ""}<div class="mix-asset-controls">${numberControl("start", "开始 / 秒", asset.start, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("end", "结束 / 秒", asset.end, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("volume", "音量 / 倍", asset.volume, 'min="0" max="2" step="0.1"')}</div></article>`,
           )
           .join("")
-      : `<div class="mix-empty">还没有${group === "hooks" ? "片头" : "成片"}素材</div>`;
+      : `<div class="mix-empty">还没有${group === "hooks" ? "片头" : group === "pool" ? "清单" : "成片"}素材</div>`;
     const feedback = $("#mix-" + group + "-feedback");
     feedback.hidden = !imports[group].length;
     feedback.innerHTML = imports[group]
@@ -413,7 +427,7 @@ export function setupMixEditor(api) {
     }
   }
 
-  async function addFiles(group, files) {
+  async function addFiles(group, files, replacing = null) {
     if (busy || importingRecords || signal.aborted) return;
     loading++;
     imports[group] = [];
@@ -426,7 +440,7 @@ export function setupMixEditor(api) {
         checkActive();
         const key = mixAssetKey(file);
         if (
-          session[group].some((asset) => asset.key === key) ||
+          session[group].some((asset) => asset.key === key && asset.id !== replacing) ||
           loadingKeys[group].has(key)
         ) {
           duplicates++;
@@ -466,6 +480,28 @@ export function setupMixEditor(api) {
         } finally {
           if (video) disposeVideo(video);
         }
+      }
+      if (replacing) {
+        const index = session.pool.findIndex(asset => asset.id === replacing);
+        if (index < 0) return;
+        const old = session.pool[index];
+        if (!added.length) {
+          if (duplicates) imports.pool.push("此素材已在列表中，请直接修改清单中的文件名。");
+          return;
+        }
+        const next = added[0];
+        const normalize = s => s.trim().normalize("NFC").toLowerCase();
+        if (session.pool.some(asset => asset !== old && normalize(asset.name) === normalize(next.name))) {
+          imports.pool.push("新文件名与其他素材重复，请先重命名。");
+          return;
+        }
+        recordEdit(() => {
+          session.pool[index] = next;
+          for (const row of session.sheet.rows) for (const key of ["hook", "body", "tail"])
+            if (normalize(row[key]) === normalize(old.name)) row[key] = next.name;
+        });
+        imports.pool.push("已替换 " + old.name + "，新素材使用完整时长。");
+        return;
       }
       const additions = added.filter(({ key }) => !session[group].some((asset) => asset.key === key));
       duplicates += added.length - additions.length;
@@ -747,7 +783,12 @@ export function setupMixEditor(api) {
     }
   });
 
-  for (const group of ["hooks", "bodies"])
+  on(replaceInput, "change", () => {
+    const file = replaceInput.files[0];
+    replaceInput.value = "";
+    if (file && replaceId && !locked()) void addFiles("pool", [file], replaceId);
+  });
+  for (const group of ["hooks", "bodies", "pool"])
     on($(`#mix-${group}-files`), "change", (event) => {
       const files = [...event.target.files];
       event.target.value = "";
@@ -818,6 +859,10 @@ export function setupMixEditor(api) {
       });
       renderAssets(group);
     }
+    if (action === "replace") {
+      replaceId = assetRow.dataset.mixAsset;
+      replaceInput.click();
+    }
     if (action === "trim-asset") openTrim(assetRow.dataset.mixGroup, assetRow.dataset.mixAsset);
     if (action === "remove-asset") {
       const group = assetRow.dataset.mixGroup;
@@ -883,12 +928,14 @@ export function setupMixEditor(api) {
   });
   renderAssets("hooks");
   renderAssets("bodies");
+  renderAssets("pool");
   renderQueue();
   renderRecords();
   const initialJob =
     session.queue.find((job) => job.id === session.previewId) ||
     session.queue[0];
-  if (initialJob) previewJob(initialJob);
+  if (session.sheetMode) sheet.setSheet(true);
+  else if (initialJob) previewJob(initialJob);
   function writeSettings() {
     for (const control of $$("[data-mix-setting]", root)) {
       const value = settings()[control.dataset.mixSetting];
@@ -916,8 +963,10 @@ export function setupMixEditor(api) {
       writeSettings();
       renderAssets("hooks");
       renderAssets("bodies");
+      renderAssets("pool");
       renderRecords();
-      previewJob(session.queue.find((job) => job.id === session.previewId));
+      sheet.setSheet(session.sheetMode);
     },
   });
+  return { showSheet: () => sheet.setSheet(true) };
 }

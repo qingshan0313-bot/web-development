@@ -669,16 +669,45 @@ function smartFieldValue(asset, id) {
 }
 
 /** Returns portable unique names in input order and always retains the source extension. */
+// Prefer the sequence in a Frame export over later numbers (e.g. duration).
+export function fileSequence(name) {
+  const stem = name.normalize("NFKC").replace(/\.[a-z0-9]+$/i, "");
+  const frame = stem.match(/^(?:[^_]+_)?\d{6}_[^_]+_(\d{1,6})(?:_|$)/);
+  const number = frame?.[1] ?? stem.split(/[\s_.\-()]+/).filter(part => /^\d{1,4}$/.test(part)).at(-1);
+  return number === undefined ? null : Number(number);
+}
+
+export function smartSelection(expression, sequences, exclude = false) {
+  const requested = new Set();
+  for (const part of expression.normalize("NFKC").trim().split(/[,、;]+/)) {
+    const range = part.trim().match(/^(\d{1,6})(?:\s*[-–至]\s*(\d{1,6}))?$/);
+    if (!range) throw new Error("请输入序号或范围，例如 1-10,13,15。");
+    const start = Number(range[1]), end = Number(range[2] ?? range[1]);
+    if (start > end || end - start >= 100)
+      throw new Error("范围请从小到大填写，每批最多 100 个序号。");
+    for (let n = start; n <= end; n++) requested.add(n);
+  }
+  const available = new Set(sequences);
+  for (const n of requested) {
+    if (!available.has(n)) throw new Error(`找不到序号 ${n}，已保留原选择。`);
+  }
+  return sequences.map(n => requested.has(n) !== exclude);
+}
+
 export function buildSmartNames(assets, value = {}) {
   if (!Array.isArray(assets)) throw new Error("素材列表格式无效。");
   const settings = normalizeSmartSettings(value);
-  if (assets.length + settings.start > 1000000)
+  if (!value.useFileSequence && assets.length + settings.start > 1000000)
     throw new Error("序号超出 999999，请降低起始序号。");
   const used = new Set();
+  const numbers = new Set();
   return assets.map((asset, index) => {
     if (!isObject(asset)) throw new Error("素材格式无效。");
     const parts = filenameParts(asset);
-    const sequence = settings.start + index;
+    const sequence = value.useFileSequence ? fileSequence(parts.originalName) : settings.start + index;
+    if (sequence === null || numbers.has(sequence))
+      throw new Error(`${parts.originalName} 的原序号缺失或重复，请检查文件或取消沿用原序号。`);
+    numbers.add(sequence);
     const { enabled, codes } = settings.countryCycle;
     // Start at sequence 01; sequence 00 precedes slot one. Selections do not
     // affect assignment, so preview and partial downloads stay consistent.
@@ -724,11 +753,11 @@ export function buildSmartNames(assets, value = {}) {
       duplicate++;
     } while (used.has(name.normalize("NFC").toLowerCase()));
     used.add(name.normalize("NFC").toLowerCase());
-    return { id: asset.id, name, originalName: parts.originalName, country, usesCountryCycle };
+    return { id: asset.id, name, originalName: parts.originalName, sequence, country, usesCountryCycle };
   });
 }
 
-function csvCell(value) {
+export function csvCell(value) {
   let string = String(value ?? "");
   // Excel may evaluate formulas after whitespace or control characters.
   if (

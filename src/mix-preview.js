@@ -1,4 +1,4 @@
-import { mixTransitionSpan, mixTransitionAmount, paintMixTransition } from "./mix-model.js";
+import { mixTransitionSpan, mixSeamAmount, mixClipOffset, paintMixTransition } from "./mix-model.js";
 import { loadVideo, disposeVideo } from "./video.js";
 
 const roundedTime = (seconds) => Math.round(seconds * 1000000) / 1000000;
@@ -14,7 +14,7 @@ export function mixPreviewMarkup(icon) {
     <section class="preview-timeline" aria-label="拼接预览时间线"><div class="timeline-heading"><strong>衔接预览</strong><span>支持原声与拖动定位</span></div>
     <div class="timeline-transport"><button type="button" id="mix-play" class="timeline-play" aria-label="播放拼接预览" disabled>${icon("play")}<span>播放</span></button><button type="button" id="mix-restart" class="timeline-restart" aria-label="回到片头" disabled>${icon("rewind")}</button><div class="timeline-clock"><output id="mix-clock">00:00.0 / 00:00.0</output></div></div>
     <input id="mix-seek" class="timeline-seek" type="range" min="0" max="1" step="any" value="0" aria-label="拼接预览进度" disabled>
-    <div id="mix-segments" class="timeline-segments"><button type="button" class="timeline-segment" data-mix-segment="0" disabled>片头</button><button type="button" class="timeline-segment" data-mix-segment="1" disabled>成片</button></div><p id="mix-preview-status" class="setting-hint" role="status"></p></section></div>`;
+    <div id="mix-segments" class="timeline-segments"><button type="button" class="timeline-segment" data-mix-segment="0" disabled>片头</button><button type="button" class="timeline-segment" data-mix-segment="1" disabled>成片</button><button type="button" class="timeline-segment" data-mix-segment="2" hidden disabled>尾版</button></div><p id="mix-preview-status" class="setting-hint" role="status"></p></section></div>`;
 }
 
 function seekVideo(video, time, signal) {
@@ -122,17 +122,17 @@ export function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
   const audioNodes = new Map();
   const total = () =>
     roundedTime(clips.reduce((sum, clip) => sum + clip.end - clip.start, 0));
-  const firstDuration = () =>
-    clips[0] ? roundedTime(clips[0].end - clips[0].start) : 0;
+  const offsetAt = index => mixClipOffset(clips, index);
+  const segmentNames = ["片头", "正片", "尾版"];
   const ready = () =>
     !disposed &&
     !signal.aborted &&
     !loading &&
-    videos.length === 2 &&
-    clips.length === 2;
+    clips.length >= 2 && videos.length === clips.length;
   const position = (time) => {
-    const index = time >= firstDuration() ? 1 : 0;
-    const offset = index ? firstDuration() : 0;
+    let index = 0;
+    while (index + 1 < clips.length && time >= offsetAt(index + 1)) index++;
+    const offset = offsetAt(index);
     const clip = clips[index];
     return {
       index,
@@ -169,17 +169,16 @@ export function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
     });
     segmentButtons.forEach((button, index) => {
       const length = clips[index] ? clips[index].end - clips[index].start : 0;
+      button.hidden = index === 2 && !clips[index];
       button.style.flex = String(length || 1);
-      button.textContent = `${index ? "成片" : "片头"}${length ? ` · ${timeText(length)}` : ""}`;
+      button.textContent = `${segmentNames[index]}${length ? ` · ${timeText(length)}` : ""}`;
       button.classList.toggle(
         "active",
         ready() && position(current).index === index,
       );
     });
     $("#mix-preview-stage").textContent = ready()
-      ? position(current).index
-        ? "成片"
-        : "片头"
+      ? segmentNames[position(current).index]
       : "";
   }
 
@@ -197,7 +196,7 @@ export function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
     );
     const width = video.videoWidth * ratio,
       height = video.videoHeight * ratio;
-    const amount = mixTransitionAmount(current, firstDuration(), mixTransitionSpan(clips, config));
+    const amount = mixSeamAmount(current, clips, mixTransitionSpan(clips, config));
     ctx.save();
     if (config.transition === "blur") ctx.filter = `blur(${amount * 16 * canvas.width / 720}px)`;
     ctx.drawImage(
@@ -307,9 +306,9 @@ export function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
       await prepareAudio(controller.signal);
       if (epoch !== playRevision || signal.aborted) return;
       const initial = position(current);
-      // Prepare the second clip before starting, so the seam does not wait for a seek.
-      if (initial.index === 0)
-        await seekVideo(videos[1], clips[1].start, controller.signal);
+      // Seek the following clips before playback to avoid waiting at each cut.
+      for (let i = initial.index + 1; i < clips.length; i++)
+        await seekVideo(videos[i], clips[i].start, controller.signal);
       await seekVideo(
         videos[initial.index],
         initial.sourceTime,
@@ -331,7 +330,7 @@ export function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
         const tick = () => {
           if (!playing || epoch !== playRevision || signal.aborted) return;
           const clip = clips[index];
-          const offset = index ? firstDuration() : 0;
+          const offset = offsetAt(index);
           current = Math.min(
             offset + clip.end - clip.start,
             offset + Math.max(0, video.currentTime - clip.start),
@@ -340,9 +339,9 @@ export function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
           refresh();
           if (video.ended || video.currentTime >= clip.end - 0.015) {
             video.pause();
-            if (index === 0) {
-              current = firstDuration();
-              void startClip(1).catch(playFailed);
+            if (index + 1 < clips.length) {
+              current = offsetAt(index + 1);
+              void startClip(index + 1).catch(playFailed);
             } else {
               current = total();
               pause();
@@ -385,13 +384,13 @@ export function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
     refresh();
   }
 
-  async function setPair(hook, body, settings) {
+  async function setPair(hook, body, settings, tail = null) {
     if (disposed || signal.aborted) return;
     if (!hook?.file || !body?.file) {
       clear();
       return;
     }
-    const next = [hook, body].map((clip) => ({ ...clip }));
+    const next = [hook, body, tail].filter(Boolean).map((clip) => ({ ...clip }));
     if (
       next.some(
         (clip) =>
@@ -407,7 +406,7 @@ export function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
       return;
     }
     const sameFiles =
-      ready() && clips.every((clip, index) => clip.file === next[index].file);
+      ready() && clips.length === next.length && clips.every((clip, index) => clip.file === next[index].file);
     pause(true);
     const epoch = ++revision;
     config = { ...settings };
@@ -459,7 +458,7 @@ export function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
   on(slider, "pointerdown", pause);
   on(slider, "input", () => void seek(Number(slider.value)));
   segmentButtons.forEach((button, index) =>
-    on(button, "click", () => void seek(index ? firstDuration() : 0)),
+    on(button, "click", () => void seek(offsetAt(index))),
   );
   on(document, "keydown", (event) => {
     if (
