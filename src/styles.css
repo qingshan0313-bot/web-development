@@ -3359,3 +3359,24 @@ dialog.ec::backdrop{background:#13182080}
   .production-start .hero-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
   .production-start .hero-button { padding-inline: 8px; gap: 4px; }
 }
+
+/* Keep the home link, active tool and controls on one line in the narrow shell. */
+@media (max-width: 720px) {
+  .topbar { gap: 6px; padding-inline: 12px; }
+  .topbar .local-status, .topbar .global-user-name { display: none; }
+  .topbar .breadcrumb { min-width: 0; gap: 7px; white-space: nowrap; }
+  .topbar .breadcrumb a { font-size: 0; padding-block: 9px; }
+  .topbar .breadcrumb a::before { content: "首页"; font-size: 11px; }
+  .topbar #breadcrumb-current { font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+  .topbar-right { gap: 6px; flex-shrink: 0; white-space: nowrap; }
+  .topbar-right .button { min-height: 33px; font-size: 11px; padding-inline: 8px; }
+  .topbar-right .global-user-profile { gap: 4px; margin-right: 0; }
+}
+@media (max-width: 410px) {
+  .topbar { padding-inline: 8px; }
+  .topbar .breadcrumb > span { display: none; }
+  .topbar-right { gap: 4px; }
+  .topbar-right .global-user-avatar { display: none; }
+  .topbar-right .button { padding-inline: 6px; }
+  .topbar .help-button { padding: 2px; width: 21px; }
+}
