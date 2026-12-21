@@ -392,3 +392,4 @@ dialog.recognition-dialog {width:min(487px,calc(100vw - 20px));max-height:min(86
 .recognition-review li button {font-size:12px;padding:4px;min-height:32px}
 .recognition-review button[data-role=char] {background:#e8f1ff;color:#144ca6}
 .recognition-review button[data-role=user] {background:#f3ebff;color:#6731a7}
+.recognition-review ol li[hidden] {display:none}
