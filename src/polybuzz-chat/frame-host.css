@@ -396,3 +396,18 @@ body > header .project-label {gap:4px;flex-wrap:wrap}
 #historyRows {display:grid;gap:5px;max-height:56vh;overflow:auto}
 #historyRows button {text-align:left;padding:10px}
 #historyRows button:disabled {background:var(--tint);color:var(--bright);opacity:1}
+#dialogueSearch {width:min(640px,94vw);max-height:88vh;overflow:auto;padding:18px;border:1px solid var(--border);border-radius:14px;background:var(--panel);color:var(--ink);font-size:13px}
+#dialogueSearch::backdrop {background:#10182855}
+#dialogueSearch :is(form,footer,.ds-fields,.ds-summary) {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:8px 0}
+#dialogueSearch strong {font-size:16px}
+#dialogueSearch label {display:flex;gap:5px;align-items:center;margin:0;white-space:nowrap}
+#dialogueSearch label[hidden]{display:none}
+#dialogueSearch .ds-fields input:not([type=checkbox]) {flex:1;min-width:140px;width:auto}
+#dialogueSearch select {width:auto;max-width:145px}
+#dialogueSearch .ds-results {max-height:42vh;overflow:auto;border-block:1px solid var(--border);padding:4px 0}
+#dialogueSearch .ds-results>div {display:grid;grid-template-columns:auto auto 1fr;align-items:start;gap:10px;padding:10px 4px;overflow-wrap:anywhere;line-height:1.5;white-space:pre-wrap}
+#dialogueSearch .ds-results>div+div {border-top:1px solid var(--border)}
+#dialogueSearch small,#dialogueSearch footer span {color:var(--muted);font-size:12px}
+#dialogueSearch mark {background:#ffe69a;border-radius:3px}
+#dialogueSearch .ds-preview {color:var(--bright);margin-top:4px}
+.dialogue-list-heading [data-find-missing] {background:var(--tint);color:var(--bright);border-color:#b4cdf6}
