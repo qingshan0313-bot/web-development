@@ -3,11 +3,12 @@ const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 
 async function checkToolbox(browser, width) {
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     viewport: { width, height: 860 },
     hasTouch: width < 800,
     reducedMotion: "reduce",
   });
+  const page = await context.newPage();
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -35,10 +36,30 @@ async function checkToolbox(browser, width) {
   await page.locator("[data-action=home]").click();
   await page.reload();
   await page.locator("[data-recent-tool=palette]").waitFor();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.evaluate(() => localStorage.setItem("frame-recent-tools", JSON.stringify(["timer","palette"])));
+  await page.locator("[data-remove-recent=timer]").click();
+  assert.ok(await focused("[data-remove-recent=palette]"));
+  assert.equal(await other.evaluate(() => localStorage.getItem("frame-recent-tools")), '["palette"]');
+  await other.close();
   await page.locator("[data-action=clear-recent]").click();
   assert.ok(await page.locator("#recent-tools").isHidden());
   assert.equal(await page.evaluate(() => localStorage.getItem("frame-recent-tools")), null);
 
+  const cards = grid.locator(".card-open");
+  if (width > 800) {
+    const count = await cards.count();
+    const columns = [3, 4, 5, 6].find(n => count > n && count % n);
+    await grid.evaluate((el,n) => el.style.gridTemplateColumns = "repeat("+n+", minmax(0,1fr))", columns);
+    await cards.nth(count - count % columns - 1).press("ArrowDown");
+    assert.ok(await cards.last().evaluate(el => document.activeElement === el));
+    await grid.evaluate(el => el.style.removeProperty("grid-template-columns"));
+  }
+  await cards.first().press("End");
+  assert.ok(await cards.last().evaluate(el => document.activeElement === el));
+  await page.keyboard.press("Home");
+  assert.ok(await cards.first().evaluate(el => document.activeElement === el));
   await grid.locator("[data-favorite=timer]").click();
   await page.locator("#filters [data-category=favorites]").click();
   assert.deepEqual(await grid.locator("h3").allTextContents(), ["数字计时器"]);
@@ -48,7 +69,7 @@ async function checkToolbox(browser, width) {
   assert.ok(await page.locator(".card-content p, #filters button").evaluateAll((items) =>
     items.every(el => el.scrollWidth <= el.clientWidth + 1)));
   assert.deepEqual(errors, []);
-  await page.close();
+  await context.close();
 }
 
 (async () => {

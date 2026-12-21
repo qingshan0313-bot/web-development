@@ -304,6 +304,28 @@ function closeNavigationMenu(restoreFocus = false) {
   renderNavigation();
   if (restoreFocus) $(`#nav-category-${category}`)?.focus();
 }
+function renderRecent() {
+  const visible = activeCategory === "all" && !$("#search").value.trim() && recent.length > 0;
+  $("#recent-tools").hidden = !visible;
+  $("#recent-list").innerHTML = visible ? recent.map((id) => {
+    const name = tools.find((tool) => tool.id === id).name;
+    return `<span class="recent-item"><button type="button" data-recent-tool="${id}">${name}</button><button type="button" data-remove-recent="${id}" aria-label="从最近使用移除${name}" title="从最近使用移除">×</button></span>`;
+  }).join("") : "";
+}
+window.addEventListener("storage", (event) => {
+  if (event.key !== null && event.key !== recentKey) return;
+  const focused = document.activeElement;
+  const restore = $("#recent-list").contains(focused);
+  recent = loadTools(recentKey).slice(0, 4);
+  renderRecent();
+  if (restore) {
+    const key = focused.dataset.removeRecent ? "removeRecent" : "recentTool";
+    const buttons = $$("#recent-list button");
+    (buttons.find(button => button.dataset[key] === focused.dataset[key]) || buttons[0] || $("#search")).focus({preventScroll:true});
+  } else if (!recent.length && focused.matches('[data-action="clear-recent"]')) {
+    $("#search").focus({preventScroll:true});
+  }
+});
 function renderTools(updateNavigation = true) {
   $("#tool-total").textContent = String(tools.length);
   const query = $("#search").value.trim();
@@ -325,11 +347,7 @@ function renderTools(updateNavigation = true) {
     const count = query ? ` <span>${resultsFor(id).length}</span>` : "";
     return `<button type="button" class="filter${active ? " active" : ""}" data-category="${id}" aria-pressed="${active}">${id === "all" ? "全部" : name}${count}</button>`;
   }).join("");
-  const showRecent = activeCategory === "all" && !query && recent.length > 0;
-  $("#recent-tools").hidden = !showRecent;
-  $("#recent-list").innerHTML = showRecent ? recent.map((id) =>
-    `<button type="button" data-recent-tool="${id}">${tools.find((t) => t.id === id).name}</button>`,
-  ).join("") : "";
+  renderRecent();
   $("#search-status").textContent = `${categoryName}，找到 ${visible.length} 个工具`;
   $("#search-shortcut").textContent = query && visible.length ? "↵" : "/";
   $("#tool-grid").innerHTML = visible
@@ -2216,6 +2234,17 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
 document.addEventListener("click", (e) => {
   const target = e.target.closest("button,a");
   if (!target) return;
+  if (target.dataset.removeRecent) {
+    const index = recent.indexOf(target.dataset.removeRecent);
+    if (index < 0) return;
+    recent.splice(index, 1);
+    saveTools(recentKey, recent);
+    renderRecent();
+    const remaining = $$("#recent-list [data-remove-recent]");
+    (remaining[Math.min(index, remaining.length - 1)] || $("#search")).focus({ preventScroll: true });
+    toast("已从最近使用中移除，收藏不受影响。");
+    return;
+  }
   if (target.dataset.navTool) {
     openTool(target.dataset.navTool, target.dataset.navCategory);
     return;
@@ -2350,14 +2379,23 @@ $("#tool-grid").addEventListener("keydown", (event) => {
     $("#search").focus();
     return;
   }
-  if (!event.target.matches(".card-open") || !event.key.startsWith("Arrow")) return;
+  if (!event.target.matches(".card-open")) return;
   const cards = $$("#tool-grid .card-open");
+  if (event.key === "Home" || event.key === "End") {
+    event.preventDefault();
+    cards[event.key === "Home" ? 0 : cards.length - 1].focus();
+    return;
+  }
+  if (!event.key.startsWith("Arrow")) return;
   const columns = getComputedStyle(event.currentTarget).gridTemplateColumns.split(" ").length;
   const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key];
   if (!step) return;
   event.preventDefault();
   const index = cards.indexOf(event.target) + step;
   if (index < 0 && event.key === "ArrowUp") $("#search").focus();
+  else if (event.key === "ArrowDown" && index >= cards.length &&
+    Math.floor(cards.indexOf(event.target) / columns) < Math.floor((cards.length - 1) / columns))
+    cards.at(-1).focus();
   else cards[index]?.focus();
 });
 document.addEventListener("pointerdown", (event) => {
