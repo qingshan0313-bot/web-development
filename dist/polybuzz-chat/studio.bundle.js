@@ -8799,8 +8799,8 @@ const StoryEditor = (() => {
         <option value="female">女声 → 角色，男声 → 用户</option>
         <option value="alternate">交替分配（角色先说）</option>
         <option value="all">全部角色</option></select>
-        <button type="button" data-swap>互换全部</button><button type="button" data-pending aria-pressed="false">仅待核对</button></div>
-        <p class="recognition-note">按音高估算，带 ? 的请核对。点时间试听，点身份切换。重新选择分配方式会重置修改。</p><ol></ol></section>
+        <button type="button" data-swap>互换全部</button><button type="button" data-role-undo disabled>撤销分配</button><button type="button" data-pending aria-pressed="false">仅待核对</button></div>
+        <p class="recognition-note">按音高估算，带 ? 的请核对。点时间试听，点身份切换，点「确认」保留当前身份。切换分配方式会重置修改，可撤销。</p><ol></ol></section>
       <footer><button type="button" data-close>取消</button><button type="button" data-start class="primary">开始识别</button></footer>`;
     const range=dialog.querySelector('[data-scope]');
     const start=dialog.querySelector('[data-start]');
@@ -8876,6 +8876,24 @@ const StoryEditor = (() => {
         const mode=review.querySelector('[data-voice]');
         let audio,source,playing;
         const pending=review.querySelector('[data-pending]');
+        const undo=review.querySelector('[data-role-undo]');
+        const history=[];
+        let lastMode=mode.value;
+        function remember(){
+          history.push({mode:lastMode,filtered,roles:rows.map(({message,badge})=>
+            [message.role==='user',badge.dataset.uncertain==='true'])});
+          if(history.length>30)history.shift();
+          undo.disabled=false;
+        }
+        undo.onclick=()=>{
+          const previous=history.pop();
+          if(!previous)return;
+          mode.value=lastMode=previous.mode;
+          filtered=previous.filtered;
+          previous.roles.forEach(([user,uncertain],i)=>rows[i].assign(user,uncertain));
+          undo.disabled=!history.length;
+          updateFilter();
+        };
         let filtered=false;
         function updateFilter(){
           let count=0;
@@ -8900,6 +8918,7 @@ const StoryEditor = (() => {
         dialog.addEventListener('close',()=>audio?.close(),{once:true});
         const rows=results.flatMap(({id,messages,samples})=>{
           const clip=all.find(c=>c.id===id);
+          const origin='片段 '+(all.indexOf(clip)+1)+' · '+(ProjectMedia.find(clip.assetId)?.name||'视频');
           return messages.map(message=>{
             const from=Math.max(0,message.at-clip.from);
             const to=Math.min(clip.to-clip.from,message.speechEnd-clip.from);
@@ -8931,30 +8950,56 @@ const StoryEditor = (() => {
             };
             const badge=document.createElement('button');
             badge.type='button';
+            const keep=document.createElement('button');
+            keep.type='button';
+            keep.dataset.keep='';
+            keep.textContent='确认';
+            keep.setAttribute('aria-label','确认当前身份 · '+origin+' '+from.toFixed(2)+' 秒');
             const assign=(user,uncertain=false)=>{
+              keep.hidden=!uncertain;
               badge.dataset.uncertain=String(uncertain);
               setChatSpeaker(message,user?'user':'char');
               badge.textContent=(user?'用户':'角色')+(uncertain?' ?':'');
               badge.dataset.role=message.role;
             };
-            badge.onclick=()=>{assign(message.role!=='user');updateFilter();};
+            const resolve=user=>{
+              remember();
+              assign(user);
+              updateFilter();
+              if(row.hidden){
+                const next=rows.find(item=>!item.row.hidden);
+                next?.badge.focus();
+              }else badge.focus();
+            };
+            badge.onclick=()=>resolve(message.role!=='user');
+            keep.onclick=()=>resolve(message.role==='user');
             const text=document.createElement('span');
-            text.textContent=message.text;
-            row.append(at,badge,text);
+            if(all.length>1){
+              const label=document.createElement('small');
+              label.className='voice-origin';
+              label.textContent=origin;
+              label.title=origin;
+              text.append(label);
+            }
+            text.append(message.text);
+            row.append(at,badge,text,keep);
             return {row,assign,pitch,message,badge};
           });
         });
         const pitches=rows.map(r=>r.pitch).filter(Boolean);
         const low=Math.min(...pitches),high=Math.max(...pitches);
         const threshold=low<170&&high>180&&high-low>45?(low+high)/2:170;
-        mode.onchange=()=>{rows.forEach(({assign,pitch},index)=>{
+        const distribute=()=>{rows.forEach(({assign,pitch},index)=>{
           if(mode.value==='all')return assign(false);
           if(mode.value==='alternate')return assign(index%2===1);
           assign(!!pitch&&((pitch<threshold)===(mode.value==='female')), !pitch||Math.abs(pitch-threshold)<15);
         });updateFilter();};
-        mode.onchange();
-        review.querySelector('[data-swap]').onclick=()=>rows.forEach(({assign,message,badge})=>
-          assign(message.role!=='user',badge.dataset.uncertain==='true'));
+        distribute();
+        mode.onchange=()=>{remember();lastMode=mode.value;distribute();};
+        review.querySelector('[data-swap]').onclick=()=>{
+          remember();
+          rows.forEach(({assign,message,badge})=>assign(message.role!=='user',badge.dataset.uncertain==='true'));
+        };
         review.querySelector('ol').replaceChildren(...rows.map(r=>r.row));
         review.hidden=false;
         if(overflow())say('应用后单个片段将超过 200 条消息。请缩短识别范围，原有消息已保留。',true);

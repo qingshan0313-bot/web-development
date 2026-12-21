@@ -388,8 +388,16 @@ dialog.recognition-dialog {width:min(487px,calc(100vw - 20px));max-height:min(86
 @media(max-width:420px){dialog.recognition-dialog {padding:12px;inset-block:12px auto;margin-block:0;} .recognition-fields {grid-template-columns:1fr;}}
 .voice-tools {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .voice-tools select {flex:1;min-width:160px}
-.recognition-review ol li {grid-template-columns:auto auto minmax(0,1fr);align-items:center}
+.recognition-review ol li {grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center}
 .recognition-review li button {font-size:12px;padding:4px;min-height:32px}
 .recognition-review button[data-role=char] {background:#e8f1ff;color:#144ca6}
 .recognition-review button[data-role=user] {background:#f3ebff;color:#6731a7}
 .recognition-review ol li[hidden] {display:none}
+
+.recognition-review .voice-origin {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.recognition-review [data-keep][hidden] {display:none}
+@media(max-width:480px){
+  .recognition-review ol li {grid-template-columns:auto auto 1fr}
+  .recognition-review li > span {grid-row:2;grid-column:1/-1}
+  .recognition-review [data-keep] {justify-self:end}
+}
