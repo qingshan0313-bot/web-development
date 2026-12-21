@@ -411,3 +411,9 @@ body > header .project-label {gap:4px;flex-wrap:wrap}
 #dialogueSearch mark {background:#ffe69a;border-radius:3px}
 #dialogueSearch .ds-preview {color:var(--bright);margin-top:4px}
 .dialogue-list-heading [data-find-missing] {background:var(--tint);color:var(--bright);border-color:#b4cdf6}
+.voice-tools {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.voice-tools select {flex:1;min-width:160px}
+.recognition-review ol li {grid-template-columns:auto auto minmax(0,1fr);align-items:center}
+.recognition-review li button {font-size:12px;padding:4px;min-height:32px}
+.recognition-review button[data-role=char] {background:#e8f1ff;color:#144ca6}
+.recognition-review button[data-role=user] {background:#f3ebff;color:#6731a7}
