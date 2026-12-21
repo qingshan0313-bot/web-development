@@ -1,0 +1,48 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({channel:'chrome'});
+ try{
+ const page=await browser.newPage({viewport:{width:1440,height:900}});
+ page.setDefaultTimeout(3500);
+ const errors=[];
+ page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
+ await page.goto((process.env.FRAME_URL || 'http://127.0.0.1:4317')+'/polybuzz-chat/index.html');
+ const count=()=>page.evaluate(()=>state.messages.length);
+ const initial=await count();
+ await page.click('[data-story-command="add-message"]');
+ assert.equal(await count(),initial+1);
+ await page.click('[data-story-command="delete-message"]');
+ assert.equal(await count(),initial);
+ await page.click('[data-story-command="undo"]');
+ assert.equal(await count(),initial+1);
+ await page.click('#historyBack');
+ assert.equal(await count(),initial);
+ await page.click('#historyForward');
+ assert.equal(await count(),initial+1);
+ await page.reload();
+ await page.click('#historyBack');
+ assert.equal(await count(),initial);
+ await page.click('#historyList');
+ await page.click('#historyRows button:nth-child(2)');
+ assert.equal(await count(),initial+1);
+ const originalName=await page.inputValue('#projectName');
+ await page.fill('#projectName','测试');
+ await page.waitForFunction(()=>JSON.parse(localStorage.getItem('frame-polybuzz-chat-v1')).name==='测试');
+ await page.fill('#projectName','测试历史');
+ await page.locator('#projectName').blur();
+ await page.keyboard.press('Control+z');
+ assert.equal(await page.inputValue('#projectName'),originalName);
+ await page.click('[data-story-command="add-message"]');
+ assert.equal(await page.isDisabled('#historyForward'),true);
+ const data=await page.evaluate(()=>JSON.stringify({...state,name:'另一项目'}));
+ await page.setInputFiles('#projectFile',{name:'project.json',mimeType:'application/json',buffer:Buffer.from(data)});
+ await page.waitForFunction(()=>document.querySelector('#projectName').value==='另一项目');
+ assert.equal(await page.isDisabled('#historyBack'),true);
+ await page.reload();
+ await page.click('#historyList');
+ assert.equal(await page.locator('#historyRows button').count(),1);
+ assert.deepEqual(errors,[]);
+ console.log('PASS');
+ }finally{await browser.close()}
+})();

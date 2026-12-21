@@ -18,7 +18,7 @@ ProjectMedia.normalize();
 let time=0,playing=false,exportView=false,selected=-1,last=0,playFrame=0,exporting=false,cancelled=false;const cache=new Map(),canvas=$('#preview'),ctx=canvas.getContext('2d');
 function toast(t){$('#toast').textContent=t;$('#toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',3200)}
 let saveTimer=0,inputFrame=0;
-function persist(){clearTimeout(saveTimer);saveTimer=0;if(presetPreviewPage)return;try{localStorage.setItem('frame-polybuzz-chat-v1',JSON.stringify(state));$('#saveStatus').textContent='已自动保存至本机'}catch{$('#saveStatus').textContent='存储空间不足，请保存项目文件'}}
+function persist(){clearTimeout(saveTimer);saveTimer=0;if(presetPreviewPage)return;window.frameHistory?.capture();try{localStorage.setItem('frame-polybuzz-chat-v1',JSON.stringify(state));$('#saveStatus').textContent='已自动保存至本机'}catch{$('#saveStatus').textContent='存储空间不足，请保存项目文件'}}
 let editorReady=false, imageFrame=0;
 function imageFor(src){
  if(!src)return null;
@@ -997,12 +997,13 @@ function resetProjectView(){
  editor();
  update();
 }
-function openProject(next,{presetModule}={}){
+function openProject(next,{presetModule,newDraft=false}={}){
  ScreenLanguage.cancel();
  if(state.videoName || BackgroundMedia.loaded)BackgroundMedia.clear(true,true);
  state=HomeLocale.refresh(next);
  ProjectMedia.normalize();
  ProjectMedia.migrateBackground(presetModule);
+ if(newDraft)ProjectHistory.reset();
  resetProjectView();
  return Promise.all([BackgroundMedia.restore(),StoryMedia.restore(),ProjectMedia.restore()]);
 }
@@ -1012,7 +1013,7 @@ $('#projectFile').onchange=async e=>{
   if(!file)return;
   if(file.size>60*1024*1024)throw Error('项目文件超过 60 MB');
   const project=validate(JSON.parse(await file.text()));
-  await openProject(project);
+  await openProject(project,{newDraft:true});
   toast('项目已载入');
  }catch(err){toast('无法打开：'+err.message)}
  finally{e.target.value=''}

@@ -6,8 +6,7 @@ const StoryEditor = (() => {
   const inspector = $('#storyInspector');
   const dialogueList = $('#chatDialogueList');
   const bar = $('#storyToolbar');
-  const undo = [];
-  const redo = [];
+
   let focus = null;
   let interactionTab='content';
   let interactionOwner=null;
@@ -37,30 +36,9 @@ const StoryEditor = (() => {
   const seconds = n => n.toFixed(2) + ' 秒';
   const editable = () => !exporting && !BackgroundMedia.busy;
   const snapshot = () => structuredClone({ ...RecognitionAppearance.snapshot(state), screenLocales:state.screenLocales, story: state.story, intro:state.intro, introLocales:state.introLocales, history:state.history, endHold:state.endHold, hold:state.hold, messages: state.messages, sequence:state.sequence, mainTrackMagnet:state.mainTrackMagnet });
-  function record(before = snapshot()) {
-    undo.push(before);
-    if (undo.length > 40) undo.shift();
-    redo.length = 0;
-  }
-  function castSnapshot(){
-    return structuredClone({chatRoles:state.chatRoles,character:state.character,avatar:state.avatar,imageCrops:state.imageCrops});
-  }
-  function recordCast(){
-    record({...snapshot(),...castSnapshot()});
-  }
-  function history(from, to) {
-    if (!editable() || !from.length) return;
-    stop();
-    const previous=from.pop();
-    to.push(Object.hasOwn(previous,'chatRoles')?{...snapshot(),...castSnapshot()}:snapshot());
-    Object.assign(state,previous);
-    if(focus?.kind==='message')focus=null;
-    refresh();
-    editor();
-    update();
-    StoryMedia.restore();
-  }
-
+  // State is committed by persist(), including edits outside the timeline.
+  function record(){ flushDraftSave(); }
+  function recordCast(){ record(); }
   function refresh() {
     if (focus?.kind==='pause'&&!getPause(focus.id)||focus?.kind==='clip'&&!ProjectMedia.clip(focus.id)||
       focus?.kind==='message'&&messageList(focus.owner)?.[focus.index]!==focus.message) focus = null;
@@ -71,7 +49,7 @@ const StoryEditor = (() => {
   }
 
   function reset() {
-    undo.length = redo.length = 0;
+
     focus = preview = null;
     holdDrag=null;
     axisEnd = 0;
@@ -791,8 +769,7 @@ const StoryEditor = (() => {
     playheadLine=track.lastElementChild;
     $('#mainTrackMagnet').checked=ProjectMedia.magnetic();
     bar.querySelector('[data-story-command="delete-message"]').disabled=focus?.kind!=='message';
-    bar.querySelector('[data-story-command="undo"]').disabled = !undo.length;
-    bar.querySelector('[data-story-command="redo"]').disabled = !redo.length;
+    window.frameHistory?.syncButtons();
     $('#storyCueLabel').hidden = !lane;
     playhead();
   }
@@ -1236,8 +1213,8 @@ const StoryEditor = (() => {
       const segment=pauseSegment(focus?.id);
       if(segment)seekTo(segment.start+Math.min(segment.pause.duration-.25,StoryModel.cues(segment.pause).result+.28));
     }
-    if (name === 'undo') history(undo,redo);
-    if (name === 'redo') history(redo,undo);
+    if (name === 'undo') ProjectHistory.step(-1);
+    if (name === 'redo') ProjectHistory.step(1);
     if (name === 'close') { focus = null; refresh(); render(); }
     if (name === 'expand' && focus) { focus.expand = !focus.expand; refresh(); render(); }
     if (name === 'delete' && focus?.id) {
@@ -1513,7 +1490,7 @@ const StoryEditor = (() => {
       ProjectMedia.adopt(StoryPlayback.plan());
       const item=ProjectMedia.placed().find(entry=>Math.abs(entry.start-current.start)<.001&&
         !entry.item.pause&&(!current.id||entry.item.id===current.id))?.item;
-      if(!item){undo.pop();note.textContent='找不到要替换的片段。';return;}
+      if(!item){note.textContent='找不到要替换的片段。';return;}
       const from=item.from;
       if(item.continuity)item.continuityOffset=(item.continuityOffset??0)+from;
       item.to-=from;
@@ -2138,7 +2115,6 @@ const StoryEditor = (() => {
       event.preventDefault();
       if(!event.repeat)$('#play').click();
     }
-    if(state.module!=='chat')return;
     if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='z'){
       event.preventDefault();
       command(event.shiftKey?'redo':'undo');
@@ -2146,6 +2122,7 @@ const StoryEditor = (() => {
       event.preventDefault();
       command('redo');
     }
+    if(state.module!=='chat')return;
     if(['Delete','Backspace'].includes(event.key)&&focus&&editable()){
       event.preventDefault();
       if (focus.kind === 'pause') command('delete');

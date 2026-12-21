@@ -386,3 +386,13 @@ dialog.recognition-dialog {width:min(487px,calc(100vw - 20px));max-height:min(86
 .recognition-review time {font-size:10px;color:var(--muted);}
 .recognition-dialog footer {display:flex;justify-content:flex-end;gap:7px;margin-top:12px;}
 @media(max-width:420px){dialog.recognition-dialog {padding:12px;inset-block:12px auto;margin-block:0;} .recognition-fields {grid-template-columns:1fr;}}
+body > header .project-label {gap:4px;flex-wrap:wrap}
+.project-label button {white-space:nowrap;padding:5px 7px}
+.project-label button:not(:disabled) {color:var(--bright);background:var(--tint)}
+.project-label #projectName {min-width:76px}
+#projectHistory {width:min(380px,92vw);padding:18px;border:1px solid var(--border);border-radius:14px;background:var(--panel);color:var(--ink)}
+#projectHistory form {display:flex;align-items:center;justify-content:space-between}
+#historyNotice {font-size:12px;color:var(--muted)}
+#historyRows {display:grid;gap:5px;max-height:56vh;overflow:auto}
+#historyRows button {text-align:left;padding:10px}
+#historyRows button:disabled {background:var(--tint);color:var(--bright);opacity:1}
