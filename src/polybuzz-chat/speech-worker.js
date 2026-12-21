@@ -6,7 +6,7 @@ const nativeFetch = globalThis.fetch.bind(globalThis);
 
 // Static hosting limits files to 25 MiB. Serve the exact upstream decoder
 // bytes as one stream inside the worker without broadening the page CSP.
-globalThis.fetch = async (input, options) => {
+const loadAsset = async (input, options) => {
   const url = new URL(input instanceof Request ? input.url : String(input), assetBase);
   if (url.href !== decoder.href) return nativeFetch(input, options);
   const parts = await Promise.all([0, 1].map(async part => {
@@ -28,6 +28,28 @@ globalThis.fetch = async (input, options) => {
   }), { headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': '30727765' } });
 };
 
+// Bump the namespace when replacing the bundled weights or runtime.
+const storage = Promise.resolve().then(()=>caches.open('frame-whisper-tiny-q8-v1')).catch(()=>null);
+let downloaded=false, saved=true;
+globalThis.fetch=async(input,options)=>{
+  const url=new URL(input instanceof Request?input.url:String(input),assetBase);
+  if(!url.href.startsWith(assetBase.href) || (options?.method||input.method||'GET')!=='GET')
+    return nativeFetch(input,options);
+  const cache=await storage;
+  const hit=await cache?.match(url.href).catch(()=>null);
+  if(hit)return hit;
+  downloaded=true;
+  postMessage({type:'progress',text:'正在下载本机缺少的识别组件…'});
+  const response=await loadAsset(input,options);
+  if(response.status!==200)return response;
+  if(!cache)saved=false;
+  else {
+    try { await cache.put(url.href,response.clone()); }
+    catch { saved=false; }
+  }
+  return response;
+};
+env.useBrowserCache=false;
 env.allowLocalModels = false;
 env.remoteHost = assetBase.href;
 env.remotePathTemplate = 'models/{model}/';
@@ -42,10 +64,10 @@ self.onmessage = async ({ data }) => {
       device: 'wasm', dtype: 'q8',
       progress_callback: p => {
         if (p.status === 'progress')
-          postMessage({ type: 'progress', text: `下载识别模型 · ${Math.round(p.progress || 0)}%` });
+          postMessage({ type: 'progress', text: `加载识别模型 · ${Math.round(p.progress || 0)}%` });
       },
     });
-    postMessage({ type: 'progress', text: '正在本机识别台词与时间；长片段需要稍等…' });
+    postMessage({ type: 'progress', text: (!saved?'浏览器未能保存缓存':downloaded?'模型已缓存':'已读取浏览器缓存')+' · 正在本机识别台词…' });
     const result = await transcriber(data.samples, {
       language: data.language, task: 'transcribe', return_timestamps: 'word',
       chunk_length_s: 30, stride_length_s: 5,

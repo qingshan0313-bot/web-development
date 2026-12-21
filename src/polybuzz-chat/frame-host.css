@@ -386,3 +386,9 @@ dialog.recognition-dialog {width:min(487px,calc(100vw - 20px));max-height:min(86
 .recognition-review time {font-size:10px;color:var(--muted);}
 .recognition-dialog footer {display:flex;justify-content:flex-end;gap:7px;margin-top:12px;}
 @media(max-width:420px){dialog.recognition-dialog {padding:12px;inset-block:12px auto;margin-block:0;} .recognition-fields {grid-template-columns:1fr;}}
+.voice-tools {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.voice-tools select {flex:1;min-width:160px}
+.recognition-review ol li {grid-template-columns:auto auto minmax(0,1fr);align-items:center}
+.recognition-review li button {font-size:12px;padding:4px;min-height:32px}
+.recognition-review button[data-role=char] {background:#e8f1ff;color:#144ca6}
+.recognition-review button[data-role=user] {background:#f3ebff;color:#6731a7}

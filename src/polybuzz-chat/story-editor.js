@@ -2024,9 +2024,15 @@ const StoryEditor = (() => {
       <div class="recognition-fields"><label>识别范围<select data-scope><option value="all">整条时间轴</option>${chosen?'<option value="selected">当前所选片段</option>':''}</select></label>
       <label>音频识别语言<select data-language>${langs.map(([key,label])=>`<option value="${key}" ${key===(state.speechLanguage||'english')?'selected':''}>${label}</option>`).join('')}</select></label></div>
       <p id="recognitionScope"></p>
-      <p class="recognition-note">音频只在本机处理。首次从 Frame 下载离线模型（约 65 MB）；也可以从「台词 → 调整台词时间 → 导入字幕文件」导入已有字幕。</p>
+      <p class="recognition-note">音频只在本机处理。首次加载约 65 MB，之后优先读取此浏览器的缓存。</p>
       <p id="sequenceAsrStatus" role="status" aria-live="polite" hidden></p>
-      <section class="recognition-review" hidden aria-label="气泡预览"><h3>气泡预览</h3><ol></ol></section>
+      <section class="recognition-review" hidden aria-label="气泡预览"><div class="voice-tools"><select aria-label="说话人分配" data-voice>
+        <option value="male">男声 → 角色，女声 → 用户</option>
+        <option value="female">女声 → 角色，男声 → 用户</option>
+        <option value="alternate">交替分配（角色先说）</option>
+        <option value="all">全部角色</option></select>
+        <button type="button" data-swap>互换全部</button></div>
+        <p class="recognition-note">按音高估算，带 ? 的请核对。点时间试听，点身份切换。重新选择分配方式会重置修改。</p><ol></ol></section>
       <footer><button type="button" data-close>取消</button><button type="button" data-start class="primary">开始识别</button></footer>`;
     const range=dialog.querySelector('[data-scope]');
     const start=dialog.querySelector('[data-start]');
@@ -2095,17 +2101,60 @@ const StoryEditor = (() => {
         },0);
         say('识别到 '+count+' 条气泡 · '+results.length+' 个视频片段。'+
           (replaced?'应用会替换 '+replaced+' 条现有台词；图片和视频消息保留。':'确认后添加到时间轴。'));
-        const items=results.flatMap(result=>{
-          const clip=all.find(clip=>clip.id===result.id);
-          return result.messages.map(message=>{
+        const mode=review.querySelector('[data-voice]');
+        let audio,source;
+        dialog.addEventListener('close',()=>audio?.close(),{once:true});
+        const rows=results.flatMap(({id,messages,samples})=>{
+          const clip=all.find(c=>c.id===id);
+          return messages.map(message=>{
+            const from=Math.max(0,message.at-clip.from);
+            const to=Math.min(clip.to-clip.from,message.speechEnd-clip.from);
+            const pitch=bubblePitch(samples,from,to);
             const row=document.createElement('li');
-            const at=document.createElement('time');at.textContent=(message.at-clip.from).toFixed(2)+' 秒';
-            const text=document.createElement('span');text.textContent=message.text;
-            row.append(at,text);
-            return row;
+            const at=document.createElement('button');
+            at.type='button';
+            at.textContent='▶ '+from.toFixed(2)+'s';
+            at.onclick=async()=>{
+              try{
+                audio??=new AudioContext();
+                await audio.resume();
+                source?.stop();
+                const part=samples.subarray(Math.floor(from*16000),Math.ceil(to*16000));
+                const buffer=audio.createBuffer(1,part.length,16000);
+                buffer.copyToChannel(part,0);
+                source=audio.createBufferSource();
+                source.buffer=buffer;
+                source.connect(audio.destination);
+                source.start();
+              }catch{say('无法试听此句，请检查音频。',true);}
+            };
+            const badge=document.createElement('button');
+            badge.type='button';
+            const assign=(user,uncertain=false)=>{
+              badge.dataset.uncertain=String(uncertain);
+              setChatSpeaker(message,user?'user':'char');
+              badge.textContent=(user?'用户':'角色')+(uncertain?' ?':'');
+              badge.dataset.role=message.role;
+            };
+            badge.onclick=()=>assign(message.role!=='user');
+            const text=document.createElement('span');
+            text.textContent=message.text;
+            row.append(at,badge,text);
+            return {row,assign,pitch,message,badge};
           });
         });
-        review.querySelector('ol').replaceChildren(...items.slice(0,80));
+        const pitches=rows.map(r=>r.pitch).filter(Boolean);
+        const low=Math.min(...pitches),high=Math.max(...pitches);
+        const threshold=low<170&&high>180&&high-low>45?(low+high)/2:170;
+        mode.onchange=()=>rows.forEach(({assign,pitch},index)=>{
+          if(mode.value==='all')return assign(false);
+          if(mode.value==='alternate')return assign(index%2===1);
+          assign(!!pitch&&((pitch<threshold)===(mode.value==='female')), !pitch||Math.abs(pitch-threshold)<15);
+        });
+        mode.onchange();
+        review.querySelector('[data-swap]').onclick=()=>rows.forEach(({assign,message,badge})=>
+          assign(message.role!=='user',badge.dataset.uncertain==='true'));
+        review.querySelector('ol').replaceChildren(...rows.map(r=>r.row));
         review.hidden=false;
         start.textContent=replaced?'确认替换台词':'应用气泡';
       }catch(error){

@@ -99,7 +99,7 @@ const BackgroundMedia=(()=>{
            if(data.type==='result')resolve(data.chunks);
            if(data.type==='error')reject(Error(data.message));
          };
-         asr.postMessage({samples,language:state.speechLanguage||'english'},[samples.buffer]);
+         asr.postMessage({samples,language:state.speechLanguage||'english'},raw?[samples.buffer]:[]);
        });
        check();
        if(raw){
@@ -112,7 +112,7 @@ const BackgroundMedia=(()=>{
        const messages=ScriptAlignment.generate(chunks).map(message=>({
          ...message,at:StoryModel.round(clip.from+message.at),speechEnd:clip.from+message.speechEnd
        })).filter(message=>message.at<clip.to);
-       if(messages.length)results.push({id:clip.id,messages});
+       if(messages.length)results.push({id:clip.id,messages,samples});
      }
      return results;
    } finally {
@@ -186,3 +186,31 @@ const BackgroundMedia=(()=>{
  }
  return {videoPreferences,alignmentPanel,applyRange,get sourceFile(){return file},sync,seek,syncSource,seekSource,paint,attach,clear,restore,recognize,recognizeClips,cancel,engine,hasAudio,addExportAudio,applyAlignment,useTranscript,undoChat,note,get busy(){return busy},get loaded(){return !!file},get length(){return video.duration||0},duration,pause(){video.pause()}};
 })();
+
+// Estimate voiced fundamental frequency from 16 kHz mono audio.
+// Use the first strong autocorrelation peak to avoid octave errors.
+function bubblePitch(samples,start,end){
+  const values=[];
+  const limit=Math.min(samples.length,Math.floor(end*16000));
+  for(let i=Math.max(0,Math.floor(start*16000));i+640<=limit;i+=480){
+    let energy=0;
+    for(let j=0;j<400;j+=2)energy+=samples[i+j]**2;
+    if(energy<.003)continue;
+    let previous=0;
+    for(let lag=44;lag<=232;lag+=2){
+      let power=0,cross=0;
+      for(let j=0;j<400;j+=2){
+        const v=samples[i+j+lag];
+        power+=v*v;
+        cross+=v*samples[i+j];
+      }
+      const score=2*cross/(energy+power);
+      if(previous>.72&&score<previous){
+        if(lag>46)values.push(16000/(lag-2));
+        break;
+      }
+      previous=score;
+    }
+  }
+  return values.length>=4?values.sort((a,b)=>a-b)[values.length>>1]:0;
+}
