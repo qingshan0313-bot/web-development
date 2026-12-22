@@ -214,6 +214,7 @@ const Workspace = (() => {
   }
 
   function refreshAssets() {
+    refreshChatTiles();
     const inventory=[...ProjectMedia.legacyVisible(),...ProjectMedia.visible()];
     const {module}=state;
     const call=module==='call';
