@@ -1879,7 +1879,7 @@ function setupPalette() {
       "从画面中寻找你的配色灵感",
       "image/*",
     ) +
-      `<p class="setting-hint">点击右侧图片，拾取任意位置的颜色。点击色卡复制 HEX 色值。</p><label class="field"><span>当前选中色</span><div class="color-row"><input id="picked-color" type="color" value="#285cda" aria-label="当前颜色"><code id="picked-hex">#285CDA</code></div></label><button id="copy-color" class="button secondary" style="width:100%">${icon("copy")}复制当前颜色</button><hr class="setting-divider"><p class="setting-hint">代表色通过图片像素分组提取。默认展示内置风景示例。</p>` +
+      `<p class="setting-hint">点击右侧图片，拾取任意位置的颜色。点击色卡复制 HEX 色值。</p><label class="field"><span>当前选中色</span><div class="color-row"><input id="picked-color" type="color" value="#285cda" aria-label="当前颜色"><code id="picked-hex">#285CDA</code></div></label><button id="copy-color" class="button secondary" style="width:100%">${icon("copy")}复制当前颜色</button><button type="button" id="copy-palette" class="button secondary" style="width:100%;margin-top:8px">复制全部 HEX</button><hr class="setting-divider"><p class="setting-hint">代表色通过图片像素分组提取。默认展示内置风景示例。</p>` +
       exportButton("导出 PNG 色卡"),
     canvasPreview(1000, 650) +
       `<div id="palette-output" class="palette-output"></div><p class="swatch-help">点击色卡即可复制 · 从左至右按明度排列</p>`,
@@ -1888,10 +1888,10 @@ function setupPalette() {
   let colors = ["#346495", "#6495bd", "#99b9d4", "#c9def2", "#f3f8ff"],
     revision = 0,
     image = null;
-  async function copy(value) {
+  async function copy(value, label = value.toUpperCase()) {
     try {
       await navigator.clipboard.writeText(value.toUpperCase());
-      toast(`已复制 ${value.toUpperCase()}`);
+      toast(`已复制 ${label}`);
     } catch {
       const area = document.createElement("textarea");
       area.value = value.toUpperCase();
@@ -1900,7 +1900,7 @@ function setupPalette() {
       const ok = document.execCommand("copy");
       area.remove();
       toast(
-        ok ? `已复制 ${value.toUpperCase()}` : `色值：${value.toUpperCase()}`,
+        ok ? `已复制 ${label}` : `色值：${value.toUpperCase()}`,
       );
     }
   }
@@ -1909,6 +1909,12 @@ function setupPalette() {
     $("#picked-hex").textContent = color.toUpperCase();
   }
   function showColors() {
+    const empty = !colors.length;
+    $("#export").disabled = empty;
+    $("#copy-palette").disabled = empty;
+    $(".swatch-help").textContent = empty
+      ? "没有可提取的代表色，请选择包含不透明区域的图片。"
+      : "点击色卡即可复制 · 从左至右按明度排列";
     $("#palette-output").innerHTML = colors
       .map(
         (color) =>
@@ -1918,21 +1924,22 @@ function setupPalette() {
   }
   function extract() {
     const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const groups = new Map();
-    for (let i = 0; i < data.length; i += 40) {
+    // Cover every preview pixel, including narrow stripes. Pack the three
+    // 3-bit channels into a bounded index instead of allocating string keys.
+    const groups = new Array(512);
+    for (let i = 0; i < data.length; i += 4) {
       if (data[i + 3] < 128) continue;
       const r = data[i],
         g = data[i + 1],
         b = data[i + 2],
-        key = `${r >> 5},${g >> 5},${b >> 5}`;
-      const bucket = groups.get(key) || { r: 0, g: 0, b: 0, count: 0 };
+        key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
+      const bucket = groups[key] ??= { r: 0, g: 0, b: 0, count: 0 };
       bucket.r += r;
       bucket.g += g;
       bucket.b += b;
       bucket.count++;
-      groups.set(key, bucket);
     }
-    const buckets = [...groups.values()].sort((a, b) => b.count - a.count);
+    const buckets = groups.filter(Boolean).sort((a, b) => b.count - a.count);
     const selected = [];
     for (const bucket of buckets) {
       const color = [bucket.r, bucket.g, bucket.b].map((v) =>
@@ -1969,8 +1976,8 @@ function setupPalette() {
       return;
     }
     const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
-    canvas.width = Math.round(image.naturalWidth * scale);
-    canvas.height = Math.round(image.naturalHeight * scale);
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
     $("#preview-info").textContent =
       `${image.naturalWidth} × ${image.naturalHeight} · 点击图片取色`;
@@ -2012,6 +2019,10 @@ function setupPalette() {
         ),
       );
     const data = ctx.getImageData(x, y, 1, 1).data;
+    if (!data[3]) {
+      toast("这里完全透明，已保留当前颜色。");
+      return;
+    }
     setColor(
       "#" +
         [data[0], data[1], data[2]]
@@ -2028,7 +2039,9 @@ function setupPalette() {
   });
   on($("#picked-color"), "input", (e) => setColor(e.target.value));
   on($("#copy-color"), "click", () => copy($("#picked-color").value));
+  on($("#copy-palette"), "click", () => copy(colors.join(", "), `全部 ${colors.length} 个色值`));
   on($("#export"), "click", async () => {
+    if (!colors.length) return;
     const output = document.createElement("canvas");
     output.width = 1200;
     output.height = 450;
