@@ -6793,6 +6793,7 @@ const StoryStrip = (() => {
 'use strict';
 
 const StoryEditor = (() => {
+  const largeEditor = matchMedia('(min-width: 1050px)');
   const track = $('#storyTrack');
   const viewport = $('#storyViewport');
   const inspector = $('#storyInspector');
@@ -6862,7 +6863,14 @@ const StoryEditor = (() => {
     renderTypingStatus();
   }
 
+  function fitDesktopTimeline() {
+    if (!largeEditor.matches || !viewport.clientWidth || state.module!=='chat' || zoom!==1) return;
+    baseScale=Math.max(18,Math.min(220,viewport.clientWidth/Math.max(1,total()+.5)));
+    axisEnd=0;
+  }
+
   function reset() {
+    fitDesktopTimeline();
     undo.length = redo.length = 0;
     focus = preview = null;
     holdDrag=null;
@@ -6902,7 +6910,7 @@ const StoryEditor = (() => {
     const visibleWidth = viewport.clientWidth || 400;
     px = drag?.scale ?? baseScale*zoom;
     const width = Math.max(visibleWidth,duration*px);
-    const minimumStep = zoom === 1 ? 3 : 0;
+    const minimumStep = zoom === 1 && px < 80 ? 3 : 0;
     const step = [0.1,.25,.5,1,2,3,5,10,15,30,60,120,300,600].find(value => value >= minimumStep && value * px >= 56) || 600;
     const subdivisions = step === 3 ? 6 : 5;
     const format = t => step < 1 ? t.toFixed(2).replace(/0$/, '') + 's'
@@ -7501,6 +7509,7 @@ const StoryEditor = (() => {
     return {spans, typing, rows:rowEnds.length};
   }
 
+  const messageRowHeight = () => largeEditor.matches ? 32 : 26;
   function bubbleBlock(span, i) {
     const {kind,index,message,start,end,row,first,last}=span;
     const selected=focus?.kind==='message'&&focus.owner===kind&&focus.index===index;
@@ -7508,7 +7517,7 @@ const StoryEditor = (() => {
     const width=(end-start)*px;
     const name=localizedText(message);
     const edge=(op,label,side)=>`<button class="story-edge ${side}" data-story-op="${op}" ${data} title="${label}" aria-label="${label}">⋮</button>`;
-    return `<div class="story-bubble${selected?' is-selected':''}${width<26?' is-narrow':''}" style="left:${start*px}px;width:${width}px;top:${4+row*26}px">
+    return `<div class="story-bubble${selected?' is-selected':''}${width<26?' is-narrow':''}" style="left:${start*px}px;width:${width}px;top:${4+row*messageRowHeight()}px">
       <button class="story-bubble-body" data-story-op="message" ${data} aria-pressed="${selected}" title="${esc(name)} · ${seconds(start)} – ${seconds(end)}">${esc(name)}</button>
       ${first?edge('message-start','裁剪气泡起点','left'):''}${last?edge('message-end','裁剪气泡终点','right'):''}</div>`;
   }
@@ -7565,7 +7574,7 @@ const StoryEditor = (() => {
       Workspace.updateInspector();
       renderTypingStatus();
     }
-    track.closest('.story-grid').style.setProperty('--message-height',Math.max(38,(rows+(typing.length?1:0))*26+8)+'px');
+    track.closest('.story-grid').style.setProperty('--message-height',Math.max(38,(rows+(typing.length?1:0))*messageRowHeight()+8)+'px');
     const markers = cue ? [['prompt','文案'], ...(active.mode !== 'text' ? [['options','选项']] : []),
       ...(active.mode === 'choose' ? [['click','点击']] : []), ...(active.mode === 'choose' && active.result !== 'none' ? [['result','结果']] : [])] : [];
     track.style.width = width + 'px';
@@ -9213,6 +9222,7 @@ const StoryEditor = (() => {
   new ResizeObserver(() => {
     const width=viewport.clientWidth;
     if(!editorReady||drag||width===lastWidth)return;
+    if(!viewport.scrollLeft)fitDesktopTimeline();
     lastWidth=width;
     render();
   }).observe(viewport);
@@ -9527,8 +9537,14 @@ const Workspace = (() => {
     if(scroll)$('.inspector-content').scrollTop=0;
   }
 
-  function show(name) {
+  function show(name, reveal = true) {
+    if(reveal && desktop.matches && !presetPreviewPage && (name==='presets'||name==='assets')){
+      if(workArea.classList.contains('stage-only'))focusStage(false);
+      collapsed.resources=false;
+      applyPanels();
+    }
     if(name==='properties'){
+      if(workArea.classList.contains('stage-only'))focusStage(false);
       const index=state.module==='call'&&CallStudio.selectedType()==='connected'?1:0;
       setPropertyTab(index);
       return;
@@ -9562,7 +9578,7 @@ const Workspace = (() => {
     updateInspector();
     batch.clear();
     filter=['chat','call'].includes(state.module)?'all':'image';
-    show('assets');
+    show('assets',false);
   }
 
   function switchModule(next) {
@@ -10219,14 +10235,68 @@ const Workspace = (() => {
 
   const split = $('#workspaceSplit');
   const workArea = split.parentElement;
+  const desktop = matchMedia('(min-width: 1050px)');
+  const layoutKey = 'frame.layout.simulator';
+  let preferences = {};
+  try { preferences = JSON.parse(localStorage.getItem(layoutKey)) || {}; } catch {}
   let splitPosition = 55;
+  let preferredSplit = Number(preferences.split) || 0;
+  const collapsed = {resources:preferences.resources===false,timeline:preferences.timeline===false};
+  const saveLayout = () => {
+    try { localStorage.setItem(layoutKey, JSON.stringify({
+      split:preferredSplit,resources:!collapsed.resources,timeline:!collapsed.timeline
+    })); } catch {}
+  };
+  function applyPanels(){
+    workArea.classList.toggle('no-resources', collapsed.resources);
+    workArea.classList.toggle('no-timeline', collapsed.timeline);
+    $('#toggleResources').setAttribute('aria-expanded',String(!collapsed.resources));
+    $('#toggleTimeline').setAttribute('aria-expanded',String(!collapsed.timeline));
+  }
+  function focusStage(active){
+    workArea.classList.toggle('stage-only',active);
+    $('#focusStage').setAttribute('aria-pressed',String(active));
+    $('#focusStage span').textContent=active?'返回编辑':'专注预览';
+  }
+  $('#focusStage').onclick=()=>focusStage(!workArea.classList.contains('stage-only'));
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&!event.defaultPrevented&&workArea.classList.contains('stage-only')&&!$('dialog[open]')){
+      focusStage(false);
+      $('#focusStage').focus({preventScroll:true});
+    }
+  });
+  for(const [key,button] of [['resources',$('#toggleResources')],['timeline',$('#toggleTimeline')]]){
+    button.onclick=()=>{collapsed[key]=!collapsed[key];applyPanels();saveLayout();};
+  }
+  applyPanels();
   function setSplit(percent) {
-    splitPosition = StoryModel.clamp(percent,25,72);
+    splitPosition = StoryModel.clamp(percent,25,desktop.matches?80:72);
     workArea.style.setProperty('--editor-share',splitPosition+'%');
     split.setAttribute('aria-valuenow',String(Math.round(splitPosition)));
   }
+  function fitSplit(){
+    if(activePointer!==null)return;
+    const room=workArea.clientHeight;
+    const target=100-Math.max(238,Math.min(430,room*.33))/Math.max(1,room)*100;
+    if(desktop.matches)setSplit(preferredSplit || Math.max(55,target));
+  }
+  let activePointer=null;
+  function rememberSplit(){
+    if(desktop.matches){preferredSplit=splitPosition;saveLayout();}
+  }
+  desktop.addEventListener('change',()=>{
+    split.setAttribute('aria-valuemax',desktop.matches?'80':'72');
+    focusStage(false);
+    if(!desktop.matches)setSplit(55);
+    fitSplit();
+  });
+  split.setAttribute('aria-valuemax',desktop.matches?'80':'72');
+  split.title='拖动调整时间轴高度，双击恢复';
+  split.addEventListener('dblclick',()=>{preferredSplit=0;saveLayout();fitSplit();});
+  split.addEventListener('lostpointercapture',()=>{activePointer=null;rememberSplit();});
+  new ResizeObserver(fitSplit).observe(workArea);
   split.addEventListener('pointerdown', event => {
-    if(event.button===0)split.setPointerCapture(event.pointerId);
+    if(event.button===0){activePointer=event.pointerId;split.setPointerCapture(event.pointerId);}
   });
   split.addEventListener('pointermove', event => {
     if(!split.hasPointerCapture(event.pointerId))return;
@@ -10237,6 +10307,7 @@ const Workspace = (() => {
     if(!['ArrowUp','ArrowDown'].includes(event.key))return;
     event.preventDefault();
     setSplit(splitPosition+(event.key==='ArrowUp'?-2:2));
+    rememberSplit();
   });
 
   reset();

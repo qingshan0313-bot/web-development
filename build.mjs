@@ -11,6 +11,7 @@ const browserOutput = sitesBuild ? new URL("client/", dist) : dist;
 const browserFiles = [
   "index.html",
   "styles.css",
+  "editor-workspace.css",
   "chat.css",
   "choice.css",
   "mix.css",
@@ -21,6 +22,7 @@ const browserFiles = [
   "chatgpt-icon.svg",
 ];
 const modules = [
+  "editor-workspace",
   "media-slot",
   "tool-catalog",
   "undo-history",

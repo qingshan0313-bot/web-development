@@ -445,3 +445,164 @@ dialog.recognition-dialog {width:min(487px,calc(100vw - 20px));max-height:min(86
 .frame-picker .role-image+span {position:absolute;inset:auto 0 0;text-align:center;font-size:11px;color:white;background:linear-gradient(transparent,#000b);padding:20px 0 7px}
 .call-media {display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center;margin:12px 0}
 .call-media select {max-width:100%}
+
+/* The desktop studio gives the canvas the center and the inspector a full column. */
+.stagehead > .stage-layout-actions {display:none}
+@media (min-width:1050px) {
+  body:not(.preset-preview-page) {
+    --pane-gap:clamp(12px,1.1vw,24px);
+    --ui-size:clamp(13px,.62vw,15px);
+    --resource-width:clamp(236px,18vw,420px);
+    --inspector-width:clamp(360px,29vw,680px);
+    --stroke:#dce1e9;--border:#e1e5ec;--muted:#5d6676;
+    font-size:var(--ui-size);
+  }
+  body:not(.preset-preview-page) > header {
+    min-height:62px;padding:10px var(--pane-gap);gap:8px 14px;
+    grid-template-columns:minmax(265px,1fr) auto minmax(340px,1fr);
+  }
+  body > header .studio-modules {background:#f0f2f5;border-radius:11px;padding:4px;justify-self:center}
+  body > header .studio-modules button[data-module] {border:none;padding:7px 12px;color:#4e5869;font-size:var(--ui-size);border-radius:8px}
+  body > header .studio-modules button[data-module].active {color:#125bc8;background:white;box-shadow:0 1px 4px #23385826;font-weight:600}
+  body > header .project-label {gap:6px}
+  body > header .project-label > span {display:none}
+  body > header .project-label #projectName {font-size:var(--ui-size);min-width:90px;max-width:270px;padding:8px 10px}
+  body > header :is(.project-label,.topactions) button {font-size:var(--ui-size);min-height:34px;padding:6px 10px}
+  body > header .topactions {gap:8px}
+  #saveStatus {font-size:12px;margin-right:6px}
+  #topExport {padding-inline:16px}
+  body:not(.preset-preview-page) > main {
+    grid-template-columns:var(--resource-width) minmax(0,1fr) var(--inspector-width);
+    grid-template-rows:minmax(320px,var(--editor-share,66%)) 9px minmax(0,1fr);
+    grid-template-areas:"resources stage inspector" "divider divider inspector" "timeline timeline inspector";
+    min-height:574px;overflow:hidden;
+  }
+  body:not(.preset-preview-page) main > .editor {grid-area:resources;padding:var(--pane-gap);border:0;max-height:none}
+  body:not(.preset-preview-page) main > .stage {
+    grid-area:stage;min-height:0;padding:12px var(--pane-gap);background:#eef1f5;
+    border-inline:1px solid var(--border);
+  }
+  body:not(.preset-preview-page) main > .workspace-inspector {grid-area:inspector;border:0;max-height:none;padding:0}
+  body:not(.preset-preview-page) main > .timeline {grid-area:timeline;border-right:1px solid var(--border);padding:10px var(--pane-gap) 16px;overflow:auto}
+  body:not(.preset-preview-page) #workspaceSplit {grid-area:divider;display:grid;place-items:center;touch-action:none}
+  #workspaceSplit::after {content:"";display:block;width:48px;height:3px;border-radius:3px;background:#a5b0c0}
+  body:not(.preset-preview-page) main.no-resources {grid-template-columns:0 minmax(0,1fr) var(--inspector-width)}
+  body:not(.preset-preview-page) main.no-timeline {grid-template-rows:minmax(0,1fr) 0 0}
+  body:not(.preset-preview-page) main.stage-only {grid-template-columns:0 minmax(0,1fr) 0;grid-template-rows:minmax(0,1fr) 0 0}
+  body:not(.preset-preview-page) main:is(.stage-only,.no-resources) > .editor,
+  body:not(.preset-preview-page) main:is(.stage-only,.no-timeline) > :is(.timeline,#workspaceSplit),
+  body:not(.preset-preview-page) main.stage-only > .workspace-inspector,
+  main.stage-only :is(#toggleResources,#toggleTimeline) {display:none}
+  .stagehead {justify-content:space-between;font-size:13px;min-height:32px}
+  .stagehead>span {order:-1}
+  .stagehead>.stage-layout-actions {display:flex;gap:5px;align-items:center}
+  .stage-layout-actions button {display:inline-flex;align-items:center;gap:5px;font-size:12px;min-height:32px;background:transparent;border-color:transparent;padding:6px 8px}
+  .stage-layout-actions button:is([aria-expanded=true],[aria-pressed=true]) {background:#fff;color:#175cbd;border-color:#d7dfed}
+  .stage-layout-actions svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .canvaswrap {align-items:center}
+  .canvaswrap canvas {border-radius:14px;box-shadow:0 8px 26px #23365424,0 1px 3px #172c431a}
+  .stage .screen-language-controls {
+    margin:4px 0 0;padding:0;justify-content:center;width:100%;border:0;background:transparent;gap:8px;
+  }
+  .stage .screen-language-controls :is(label,select,button) {font-size:12px}
+  .stage .playbar {width:min(100%,740px);margin-inline:auto;padding:6px 12px 6px 7px;flex:none;gap:12px}
+  .stage .playbar #play {width:36px;height:36px}
+  .editor .pane-label,.inspector-heading h2,.timelinehead b {font-size:calc(var(--ui-size) + 2px);letter-spacing:.01em}
+  .editor .pane-label {margin-bottom:16px}
+  .editor .work-tabs {gap:0;background:#eff2f6;border-radius:10px;padding:3px}
+  .editor .work-tabs button {border:0;min-height:34px;background:transparent;font-size:var(--ui-size)}
+  .editor .work-tabs button.active {background:#fff;color:#175cbd;box-shadow:0 1px 4px #1b365525}
+  .editor .work-scroll {padding:0;scrollbar-gutter:auto}
+  .editor .asset-entry-actions {gap:8px;margin-top:12px}
+  .editor .asset-entry-actions button[data-import] {width:100%;min-height:38px}
+  .editor :is(.asset-entry-actions,.asset-filters) button {min-height:32px;padding:6px 9px;font-size:var(--ui-size)}
+  .editor .subtle,.inspector-content .subtle {font-size:clamp(12px,.56vw,14px);line-height:1.65}
+  .workspace-inspector .inspector-heading {padding:var(--pane-gap) var(--pane-gap) 8px;border:0}
+  .workspace-inspector .chat-property-tabs {gap:10px;padding:0 var(--pane-gap);flex-wrap:wrap}
+  .workspace-inspector .chat-property-tabs button {font-size:var(--ui-size);padding:10px 12px;min-height:38px}
+  .workspace-inspector .inspector-content {padding:var(--pane-gap);scrollbar-gutter:auto}
+  .workspace-inspector .inspector-content :is(label,input:not([type=checkbox],[type=radio],[type=range]),select,textarea) {font-size:var(--ui-size)}
+  .workspace-inspector .inspector-content button.small {min-height:30px;padding:5px 11px;font-size:12px}
+  #editor .chat-tile .file-drop {width:min(100%,158px)}
+  #editor .chat-tile.portrait .file-drop {width:min(100%,150px)}
+  .timeline .timelinehead {align-items:center;margin-bottom:8px;font-size:12px}
+  .timeline .story-toolbar {gap:8px;margin-bottom:10px}
+  .timeline .story-toolbar :is(button,label) {min-height:32px;font-size:clamp(12px,.59vw,14px);padding:5px 9px}
+  body:has(#historyBack) #storyToolbar :is([data-story-command=undo],[data-story-command=redo]) {display:none}
+  #storyToolbar label:last-child {margin-left:auto}
+  #storyZoom {width:clamp(80px,7vw,165px)}
+  .timeline .story-bubble {height:28px}
+  .timeline .story-bubble .story-bubble-body {padding-inline:min(25px,26%);font-size:13px}
+  .timeline .story-bubble .story-edge,.timeline .story-materials .story-edge {width:min(24px,26%);font-size:14px;color:#416d9f}
+  .timeline .story-edge:is(:hover,:focus-visible) {background:#1265ff;color:#fff}
+  .timeline .story-labels,.timeline .story-labels button {font-size:12px}
+  .timeline .story-labels button {min-height:28px;min-width:28px}
+}
+@media (min-width:1050px) and (max-width:1540px) {
+  body:not(.preset-preview-page) > header {grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"project actions" "modules modules";gap:5px;padding-block:6px}
+  body > header .studio-modules {padding:2px}
+  body > header .studio-modules button[data-module] {padding:5px 10px}
+}
+@media (min-width:1050px) and (max-width:1290px) {
+  .stagehead .stage-layout-actions button {padding:5px 6px}
+  #saveStatus {display:none}
+}
+@media (min-width:1050px) {
+  .timeline #layerTracks {display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
+  .timeline .layer-row {display:flex;gap:0}
+  .timeline .layer-row span {display:none}
+  .timeline #layerTracks button {font-size:12px;min-height:30px;padding-inline:10px}
+  .timeline #layerTracks button[aria-pressed=false] {color:#626c7b;background:#f6f7fa;text-decoration:line-through}
+  .timeline .story-block-body small,.timeline .story-tick {font-size:11px}
+  .timeline .story-block-body {font-size:13px}
+  .workspace-inspector .dialogue-row {padding:10px 12px;font-size:var(--ui-size)}
+  .workspace-inspector .dialogue-row-meta {font-size:12px}
+  .workspace-inspector #chatDialogueList button:not(.dialogue-row) {font-size:13px;min-height:32px}
+  .workspace-inspector #chatDialogueList h3 {flex-wrap:wrap}
+  .workspace-inspector .chat-tile small {font-size:12px}
+  .workspace-inspector .chat-tile .tile-action {font-size:13px}
+  .timeline .story-toolbar {margin-bottom:7px}
+  .timeline .story-labels button[data-layer] {padding:3px 5px}
+  .timeline .story-toolbar button:not(:disabled):active,.editor button:not(:disabled):active {filter:brightness(.94)}
+}
+@media (min-width:1541px) {
+  body:not(.preset-preview-page) main > .stage {display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+  .stage .stagehead {grid-area:1/1;pointer-events:none;z-index:1}
+  .stage .stagehead button {pointer-events:auto}
+  .stage .screen-language-controls {grid-area:1/1;max-width:calc(100% - 464px);justify-self:center;align-self:center;margin:0 128px 0 0}
+  .stage:has(#returnPreview:not([hidden])) .screen-language-controls {visibility:hidden}
+  .stage .canvaswrap {grid-area:2/1}
+  .stage .playbar {grid-area:3/1;justify-self:center}
+  .stage .stagehead,.stage .screen-language-controls :is(label,select,button),.stage .stage-layout-actions button {font-size:13px}
+  .stage .stage-layout-actions button {min-height:34px}
+  .stage .canvaswrap {margin:14px 0}
+  body[data-studio-module=chat] #timelinePane {
+    display:grid;grid-template-columns:minmax(0,1fr) clamp(134px,8vw,195px);
+    grid-template-rows:auto 1fr;gap:4px 18px;align-items:start;padding-block:10px;
+  }
+  #timelinePane .timelinehead {grid-area:1/1;margin-bottom:3px}
+  #timelinePane #storyTimeline {grid-area:2/1;min-width:0}
+  body[data-studio-module=chat] #timelinePane #layerTracks {
+    grid-area:1/2/3/3;display:grid;grid-template-columns:1fr;margin:0;border-left:1px solid var(--border);padding-left:16px;align-content:start;gap:8px
+  }
+  body[data-studio-module=chat] #layerTracks::before {content:"图层显示";font-size:14px;font-weight:600;margin-bottom:4px}
+  body[data-studio-module=chat] .timeline #layerTracks button {width:100%;text-align:left;font-size:13px;min-height:35px}
+}
+@media (min-width:1050px) and (max-width:1540px) {
+  .stage .screen-language-controls {margin:0}
+  .stage .stagehead {min-height:27px}
+  body:not(.preset-preview-page) main > .stage {padding-block:6px}
+  .stage .playbar {padding:3px 7px}
+  .stage .playbar #play {width:30px;height:30px}
+  .timeline .story-toolbar {gap:4px}
+}
+@media (min-width:1050px) {
+  .editor .preset-grid {gap:16px 12px;margin-top:14px}
+  .editor .preset-thumb {aspect-ratio:9/16;border-radius:10px}
+  .editor .preset-card-name {font-size:13px;line-height:1.45}
+  .editor .preset-thumb small {font-size:11px;color:white;top:auto;bottom:6px}
+  .editor .preset-tools {margin-top:12px;flex-wrap:wrap}
+  .editor .preset-tools input {min-width:100px}
+  .editor .preset-card:is(:hover,:focus-visible) .preset-thumb {box-shadow:0 0 0 2px #1265ff}
+  .timeline .story-labels:not(:has(#storyCueLabel:not([hidden]))) {grid-template-rows:19px 35px 35px var(--message-height,38px) 53px}
+}

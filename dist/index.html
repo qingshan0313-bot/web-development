@@ -16,12 +16,13 @@
     <link rel="stylesheet" href="choice.css?v=b2aa025fd361a097" />
     <link rel="stylesheet" href="mix.css?v=a14db871c86d999a" />
     <link rel="stylesheet" href="smart.css?v=4cd636520aca9f97" />
+    <link rel="stylesheet" href="editor-workspace.css?v=8bf66cb6a67db300" />
     <script type="module" src="spark.js?v=f98e2685d1147f15"></script>
-    <script src="app.bundle.js?v=7141ce65a956acc2" defer></script>
+    <script src="app.bundle.js?v=1d9f43fcb3d8799e" defer></script>
   </head>
   <body>
     <div class="app-shell">
-      <aside class="sidebar" aria-label="主导航">
+      <aside id="tool-navigation" class="sidebar" aria-label="主导航">
         <a class="brand" href="#" aria-label="Frame 素材工具台 · 返回首页顶部"
           ><span class="brand-mark"
             ><svg viewBox="0 0 24 24">
@@ -41,6 +42,7 @@
       </aside>
       <div class="main-shell">
         <header class="topbar">
+          <button class="editor-chrome" id="editor-navigation" aria-label="工具导航" aria-controls="tool-navigation" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16M5.5 9h.5m-.5 3h.5"/></svg></button>
           <div class="breadcrumb">
             <a href="#" data-action="home" aria-label="QS STUDIO · 返回工作台"
               >QS STUDIO</a
@@ -49,6 +51,7 @@
             <strong id="breadcrumb-current">工作台</strong>
           </div>
           <div class="topbar-right">
+            <button class="editor-chrome" id="editor-focus" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg><span>专注预览</span></button>
             <button class="button secondary mini" id="spark-open">Ad Spark</button>
             <div id="global-user-profile" class="global-user-profile" hidden>
               <img id="global-user-avatar" class="global-user-avatar" alt="" hidden />

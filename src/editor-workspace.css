@@ -1,0 +1,61 @@
+/* Tool surfaces share a desktop shell. The dashboard and phone layout stay independent. */
+.editor-chrome, .editor-grip {display:none}
+@media (min-width:1100px) {
+  .editing-tool {--rail:0px;--bar:54px;--gutter:clamp(14px,1.2vw,28px);background:#f5f6f8}
+  .editing-tool.with-navigation {--rail:222px}
+  .editing-tool:not(.with-navigation) > .sidebar {display:none}
+  .editing-tool.with-navigation > .sidebar {width:var(--rail)}
+  .editing-tool .main-shell {margin-left:var(--rail);width:calc(100% - var(--rail));min-width:0}
+  .editing-tool .main-shell:has(#workspace:not([hidden])) > .topbar {
+    height:var(--bar);position:sticky;top:0;z-index:9;padding-inline:var(--gutter);
+    background:#fff;border-bottom:1px solid #e3e6eb;
+  }
+  .editing-tool .editor-chrome {
+    display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;min-width:36px;
+    border:1px solid #dfe3e9;border-radius:9px;background:#fff;color:#263245;padding:0 10px;font-size:13px;
+  }
+  .editing-tool .editor-chrome svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+  .editing-tool .editor-chrome:is(:hover,[aria-expanded=true],[aria-pressed=true]) {color:#125acd;background:#edf4ff;border-color:#c9ddff}
+  .editing-tool .breadcrumb {flex:1}
+  .editing-tool .breadcrumb a {font-size:12px;color:#626a79}
+  .editing-tool #breadcrumb-current {font-size:15px;font-weight:620;color:#191e27}
+  .editing-tool #workspace:not(.reference-chat-workspace) {
+    max-width:2200px;padding:var(--gutter);margin-inline:auto;
+  }
+  .editing-tool .reference-chat-workspace:not([hidden])#workspace {padding:0}
+  .editing-tool .reference-chat-frame {height:max(670px,calc(100dvh - var(--bar)));border:none;border-radius:0}
+  .editing-tool .editor-layout > :is(.settings-panel,.preview-panel) {min-width:0;border-color:#dfe3ea;box-shadow:0 2px 5px #24345005;scroll-margin-top:calc(var(--bar) + 12px)}
+  .editing-tool .editor-layout.split-editor {
+    display:grid;grid-template-columns:minmax(0,var(--settings-width,360px)) 18px minmax(0,1fr);
+    grid-template-areas:"settings grip preview";gap:0;align-items:start;
+  }
+  .editing-tool .split-editor > .settings-panel {grid-area:settings}
+  .editing-tool .split-editor > .preview-panel {grid-area:preview}
+  .editing-tool .editor-grip {grid-area:grip;align-self:stretch;display:flex;justify-content:center;cursor:col-resize;touch-action:none}
+  .editing-tool .editor-grip::before {content:"";position:sticky;top:42vh;width:4px;height:56px;border-radius:4px;background:#c9d0da}
+  .editing-tool .editor-grip:is(:hover,:focus-visible,:active)::before {background:#1265ff}
+  .editing-tool .editor-layout > .preview-panel.fits-editor {position:sticky;top:calc(var(--bar) + 12px)}
+  .editing-tool .editor-layout > .preview-panel:not(.fits-editor) {position:relative;top:auto}
+  .editing-tool .editor-layout.preview-only {display:block}
+  .editing-tool .editor-layout.preview-only > :not(.preview-panel) {display:none}
+  .editing-tool .editor-layout.preview-only > .preview-panel {position:relative;top:auto}
+  .editing-tool .panel-heading {font-size:15px;font-weight:600;padding:16px 21px}
+  .editing-tool .panel-heading > small {display:none}
+  .editing-tool .settings-body .field > span:first-child {font-size:13px;color:#353e4d}
+  .editing-tool .preview-caption {font-size:12px;color:#515c6d}
+  .editing-tool .preview-surface canvas {max-height:clamp(400px,calc(100dvh - 430px),980px)}
+  .editing-tool .preview-only .preview-surface canvas {max-height:calc(100dvh - 260px)}
+  .editing-tool :is(.button,.icon-button):active {filter:brightness(.95)}
+  .editing-tool :focus-visible {outline:2px solid #1265ff;outline-offset:2px}
+}
+@media (min-width:1700px) {
+  .editing-tool :is(.settings-body,.panel-heading,.settings-body input,.settings-body select,.settings-body textarea,.settings-body button,.settings-body .field > span:first-child) {font-size:clamp(14px,.62vw,16px)}
+  .editing-tool .settings-body :is(.setting-hint,.upload-box small,.ad-help) {font-size:13px;line-height:1.6}
+  .editing-tool .panel-heading {font-size:17px;padding:20px 24px}
+  .editing-tool .settings-body {padding:24px}
+  .editing-tool .playable-stage:not([data-viewport=large]) iframe {width:min(100%,clamp(340px,35vh,520px))}
+  .editing-tool .playable-stage[data-viewport=large] iframe {width:min(100%,clamp(422px,42vh,640px))}
+  .editing-tool .ec-stage canvas {height:min(60vh,900px)}
+  .editing-tool .mix-preview-surface canvas {max-height:min(50vh,780px)}
+  .editing-tool .mix-preview-surface {min-height:min(42vh,660px)}
+}

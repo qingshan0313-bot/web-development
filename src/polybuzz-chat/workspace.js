@@ -54,8 +54,14 @@ const Workspace = (() => {
     if(scroll)$('.inspector-content').scrollTop=0;
   }
 
-  function show(name) {
+  function show(name, reveal = true) {
+    if(reveal && desktop.matches && !presetPreviewPage && (name==='presets'||name==='assets')){
+      if(workArea.classList.contains('stage-only'))focusStage(false);
+      collapsed.resources=false;
+      applyPanels();
+    }
     if(name==='properties'){
+      if(workArea.classList.contains('stage-only'))focusStage(false);
       const index=state.module==='call'&&CallStudio.selectedType()==='connected'?1:0;
       setPropertyTab(index);
       return;
@@ -89,7 +95,7 @@ const Workspace = (() => {
     updateInspector();
     batch.clear();
     filter=['chat','call'].includes(state.module)?'all':'image';
-    show('assets');
+    show('assets',false);
   }
 
   function switchModule(next) {
@@ -746,14 +752,68 @@ const Workspace = (() => {
 
   const split = $('#workspaceSplit');
   const workArea = split.parentElement;
+  const desktop = matchMedia('(min-width: 1050px)');
+  const layoutKey = 'frame.layout.simulator';
+  let preferences = {};
+  try { preferences = JSON.parse(localStorage.getItem(layoutKey)) || {}; } catch {}
   let splitPosition = 55;
+  let preferredSplit = Number(preferences.split) || 0;
+  const collapsed = {resources:preferences.resources===false,timeline:preferences.timeline===false};
+  const saveLayout = () => {
+    try { localStorage.setItem(layoutKey, JSON.stringify({
+      split:preferredSplit,resources:!collapsed.resources,timeline:!collapsed.timeline
+    })); } catch {}
+  };
+  function applyPanels(){
+    workArea.classList.toggle('no-resources', collapsed.resources);
+    workArea.classList.toggle('no-timeline', collapsed.timeline);
+    $('#toggleResources').setAttribute('aria-expanded',String(!collapsed.resources));
+    $('#toggleTimeline').setAttribute('aria-expanded',String(!collapsed.timeline));
+  }
+  function focusStage(active){
+    workArea.classList.toggle('stage-only',active);
+    $('#focusStage').setAttribute('aria-pressed',String(active));
+    $('#focusStage span').textContent=active?'返回编辑':'专注预览';
+  }
+  $('#focusStage').onclick=()=>focusStage(!workArea.classList.contains('stage-only'));
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&!event.defaultPrevented&&workArea.classList.contains('stage-only')&&!$('dialog[open]')){
+      focusStage(false);
+      $('#focusStage').focus({preventScroll:true});
+    }
+  });
+  for(const [key,button] of [['resources',$('#toggleResources')],['timeline',$('#toggleTimeline')]]){
+    button.onclick=()=>{collapsed[key]=!collapsed[key];applyPanels();saveLayout();};
+  }
+  applyPanels();
   function setSplit(percent) {
-    splitPosition = StoryModel.clamp(percent,25,72);
+    splitPosition = StoryModel.clamp(percent,25,desktop.matches?80:72);
     workArea.style.setProperty('--editor-share',splitPosition+'%');
     split.setAttribute('aria-valuenow',String(Math.round(splitPosition)));
   }
+  function fitSplit(){
+    if(activePointer!==null)return;
+    const room=workArea.clientHeight;
+    const target=100-Math.max(238,Math.min(430,room*.33))/Math.max(1,room)*100;
+    if(desktop.matches)setSplit(preferredSplit || Math.max(55,target));
+  }
+  let activePointer=null;
+  function rememberSplit(){
+    if(desktop.matches){preferredSplit=splitPosition;saveLayout();}
+  }
+  desktop.addEventListener('change',()=>{
+    split.setAttribute('aria-valuemax',desktop.matches?'80':'72');
+    focusStage(false);
+    if(!desktop.matches)setSplit(55);
+    fitSplit();
+  });
+  split.setAttribute('aria-valuemax',desktop.matches?'80':'72');
+  split.title='拖动调整时间轴高度，双击恢复';
+  split.addEventListener('dblclick',()=>{preferredSplit=0;saveLayout();fitSplit();});
+  split.addEventListener('lostpointercapture',()=>{activePointer=null;rememberSplit();});
+  new ResizeObserver(fitSplit).observe(workArea);
   split.addEventListener('pointerdown', event => {
-    if(event.button===0)split.setPointerCapture(event.pointerId);
+    if(event.button===0){activePointer=event.pointerId;split.setPointerCapture(event.pointerId);}
   });
   split.addEventListener('pointermove', event => {
     if(!split.hasPointerCapture(event.pointerId))return;
@@ -764,6 +824,7 @@ const Workspace = (() => {
     if(!['ArrowUp','ArrowDown'].includes(event.key))return;
     event.preventDefault();
     setSplit(splitPosition+(event.key==='ArrowUp'?-2:2));
+    rememberSplit();
   });
 
   reset();
