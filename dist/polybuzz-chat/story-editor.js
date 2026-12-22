@@ -2042,6 +2042,8 @@ const StoryEditor = (() => {
         <option value="all">全部角色</option></select>
         <button type="button" data-swap>互换全部</button><button type="button" data-role-undo disabled>撤销分配</button><button type="button" data-pending aria-pressed="false">仅待核对</button></div>
         <p class="recognition-note">按音高估算，带 ? 的请核对。点时间试听，点身份切换，点「确认」保留当前身份。切换分配方式只重置身份。可直接修改台词。</p>
+        <select data-review-clip aria-label="按原片筛选"><option value="">全部片段</option></select>
+        <p data-review-count role="status" tabindex="-1"></p>
         <details class="voice-search"><summary>查找与替换台词</summary>
           <div><input type="search" data-find-line placeholder="查找原文" aria-label="查找原文">
           <input data-replacement placeholder="替换为" aria-label="替换为"></div>
@@ -2142,15 +2144,23 @@ const StoryEditor = (() => {
           undo.disabled=!history.length;
           updateFilter();
         };
+        const clipFilter=review.querySelector('[data-review-clip]');
+        const summary=review.querySelector('[data-review-count]');
+        clipFilter.hidden=results.length<2;
+        clipFilter.onchange=()=>{stopSample();filtered=false;updateFilter();};
         let filtered=false;
         function updateFilter(){
-          let count=0;
-          for(const {row,badge} of rows){
+          let count=0,total=0;
+          for(const {row,badge,clipKey} of rows){
+            if(clipFilter.value&&clipFilter.value!==clipKey){row.hidden=true;continue;}
+            total++;
             const uncertain=badge.dataset.uncertain==='true';
             if(uncertain)count++;
             row.hidden=filtered&&!uncertain;
           }
           if(filtered&&!count){filtered=false;return updateFilter();}
+          summary.textContent='当前范围 '+total+' 句 · 待核对 '+count+' 句'+
+            (clipFilter.value?'。筛选仅影响查看与文字替换，分配模式、互换和应用仍针对全部片段。':'');
           pending.disabled=!count;
           pending.textContent=filtered?'显示全部（剩 '+count+' 条）':'仅待核对（'+count+'）';
           pending.setAttribute('aria-pressed',String(filtered));
@@ -2165,9 +2175,11 @@ const StoryEditor = (() => {
           source=null;
         }
         dialog.addEventListener('close',()=>audio?.close(),{once:true});
-        const rows=results.flatMap(({id,messages,samples})=>{
+        const rows=results.flatMap(({id,messages,samples},index)=>{
           const clip=all.find(c=>c.id===id);
           const origin='片段 '+(all.indexOf(clip)+1)+' · '+(ProjectMedia.find(clip.assetId)?.name||'视频');
+          const clipKey=String(index+1);
+          clipFilter.add(new Option(origin,clipKey));
           return messages.map(message=>{
             const from=Math.max(0,message.at-clip.from);
             const to=Math.min(clip.to-clip.from,message.speechEnd-clip.from);
@@ -2212,13 +2224,15 @@ const StoryEditor = (() => {
               badge.dataset.role=message.role;
             };
             const resolve=user=>{
+              const advance=!keep.hidden;
               remember();
               assign(user);
               updateFilter();
-              if(row.hidden){
-                const next=rows.find(item=>!item.row.hidden);
-                next?.badge.focus();
-              }else badge.focus();
+              if(!advance){badge.focus();return;}
+              const current=rows.findIndex(item=>item.row===row);
+              const needsCheck=item=>!item.row.hidden&&!item.keep.hidden;
+              const next=rows.slice(current+1).find(needsCheck)||rows.find(needsCheck);
+              (next?.keep||summary).focus();
             };
             badge.onclick=()=>resolve(message.role!=='user');
             keep.onclick=()=>resolve(message.role==='user');
@@ -2242,9 +2256,14 @@ const StoryEditor = (() => {
               }
               refreshLines();
             };
-            text.append(field);
+            const evidence=document.createElement('details');
+            evidence.className='voice-evidence';
+            const title=document.createElement('summary');
+            title.textContent='音高依据';
+            evidence.append(title);
+            text.append(field,evidence);
             row.append(at,badge,text,keep);
-            return {row,assign,pitch,message,badge,field};
+            return {row,assign,pitch,message,badge,field,clipKey,keep,evidence};
           });
         });
         const find=review.querySelector('[data-find-line]');
@@ -2256,7 +2275,8 @@ const StoryEditor = (() => {
         let hits=[],cursor=-1,lastBatch=[];
         function refreshLines(){
           const invalid=rows.filter(item=>!item.message.text.trim());
-          if(filtered&&invalid.some(item=>item.row.hidden)){
+          if(invalid.some(item=>item.row.hidden)){
+            clipFilter.value="";
             filtered=false;
             return updateFilter();
           }
@@ -2279,7 +2299,7 @@ const StoryEditor = (() => {
           showCount();
         }
         function showCount(){
-          const scope=filtered?'仅待核对':'全部预览';
+          const scope=filtered?'仅待核对':clipFilter.value?'当前片段':'全部预览';
           review.querySelector('[data-find-count]').textContent=scope+' · '+(cursor<0?
             '匹配 '+hits.length+' 句':'第 '+(cursor+1)+' / '+hits.length+' 句')+' · 区分大小写';
         }
@@ -2320,6 +2340,12 @@ const StoryEditor = (() => {
         const pitches=rows.map(r=>r.pitch).filter(Boolean);
         const low=Math.min(...pitches),high=Math.max(...pitches);
         const threshold=low<170&&high>180&&high-low>45?(low+high)/2:170;
+        for(const {pitch,evidence} of rows){
+          evidence.append(pitch?
+            '估算中位音高 '+Math.round(pitch)+' Hz，自动分配分界约 '+Math.round(threshold)+' Hz。'+
+            (Math.abs(pitch-threshold)<15?'接近分界，建议试听。':'音高仅供参考。'):
+            '采样不足，无法估算音高，请试听核对。');
+        }
         const distribute=()=>{rows.forEach(({assign,pitch},index)=>{
           if(mode.value==='all')return assign(false);
           if(mode.value==='alternate')return assign(index%2===1);

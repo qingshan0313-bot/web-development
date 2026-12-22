@@ -2,7 +2,8 @@ const {chromium}=require('playwright');
 (async()=>{
  const b=await chromium.launch({channel:'chrome'}),p=await b.newPage();
  p.on('pageerror',e=>console.log(e.message));
- await p.goto((process.env.FRAME_URL||'http://127.0.0.1:4173')+'/polybuzz-chat/index.html');
+ const url=new URL('/polybuzz-chat/index.html',process.env.FRAME_URL||'http://127.0.0.1:4173').href;
+ await p.goto(url);
  console.log(await p.evaluate(async()=>{
  const clip={id:'a',assetId:'a',from:0,to:3,messages:[]};
  const other={...clip,id:"b",assetId:"b",at:0};clip.at=3;
@@ -72,5 +73,50 @@ const {chromium}=require('playwright');
  await get('[data-start]').onclick();
  check(clip.messages[0].text==='Été corrigé'&&clip.messages[0].role===role&&clip.messages[0].at===0&&clip.messages[0].speechEnd===1,'apply preserves role and timing');
  return 'pass'
- }));await b.close()
+ }));
+ const assert=require('node:assert/strict');
+ for(const width of [360,1440]){
+   await p.setViewportSize({width,height:850});
+   await p.goto(url);
+   await p.evaluate(()=>{
+     const clips=['first','second'].map((id,i)=>({id,assetId:id,at:i*4,from:0,to:4,messages:[]}));
+     state.sequence=clips;
+     ProjectMedia.find=()=>({name:'素材'.repeat(50)+'.mp4'});
+     BackgroundMedia.recognizeClips=async()=>clips.map(({id},i)=>({
+       id,messages:[0,1,2,3].map(at=>({at,speechEnd:at+1,text:'原文'})),
+       samples:Float32Array.from({length:64000},(_,j)=>i?Math.sin(2*Math.PI*120*j/16000):0)
+     }));
+     StoryEditor.recognizeDialog();
+   });
+   const dialog=p.locator('.recognition-dialog');
+   await dialog.locator('[data-start]').click();
+   const clip=dialog.locator('[data-review-clip]');
+   assert.match(await clip.locator('option').nth(1).textContent(),/片段 1/);
+   assert.match(await clip.locator('option').nth(2).textContent(),/片段 2/);
+   await clip.selectOption('1');
+   const visible=dialog.locator('li:visible');
+   assert.equal(await visible.count(),4);
+   await visible.first().locator('textarea').fill('保留改字');
+   const evidence=visible.first().locator('.voice-evidence');
+   await evidence.locator('summary').click();
+   assert.match(await evidence.innerText(),/采样不足/);
+   await clip.selectOption('2');
+   await evidence.locator('summary').click();
+   assert.match(await evidence.innerText(),/1[12]\d Hz/);
+   await clip.selectOption('1');
+   assert.equal(await visible.first().locator('textarea').inputValue(),'保留改字');
+   assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+   await dialog.locator('[data-pending]').click();
+   await visible.first().locator('[data-keep]').focus();
+   for(let n=0;n<4;n++){
+     await p.keyboard.press('Enter');
+     assert.ok(await dialog.locator(n===3?'[data-review-count]':'[data-keep]:visible').first().evaluate(el=>el===document.activeElement));
+   }
+   await dialog.locator('[data-role-undo]').click();
+   assert.equal(await visible.count(),1);
+   await dialog.locator('[data-close]').click();
+   assert.ok(await p.evaluate(()=>state.sequence.every(c=>!c.messages.length)));
+ }
+ console.log('PASS pitch, duplicate clips, keyboard review, undo and cancel');
+ await b.close()
 })().catch(e=>{console.error(e);process.exit(1)})

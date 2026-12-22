@@ -606,3 +606,9 @@ dialog.recognition-dialog {width:min(487px,calc(100vw - 20px));max-height:min(86
   .editor .preset-card:is(:hover,:focus-visible) .preset-thumb {box-shadow:0 0 0 2px #1265ff}
   .timeline .story-labels:not(:has(#storyCueLabel:not([hidden]))) {grid-template-rows:19px 35px 35px var(--message-height,38px) 53px}
 }
+.recognition-review [data-review-clip] {width:100%;max-width:100%;text-overflow:ellipsis}
+.recognition-review [data-review-clip][hidden] {display:none}
+.recognition-review [data-review-count] {font-size:13px;margin:6px 0}
+.recognition-review [data-review-count]:focus {outline:2px solid var(--accent,#2862d3)}
+.voice-evidence {font-size:13px;margin-top:4px}
+.voice-evidence summary {cursor:pointer;min-height:24px}
