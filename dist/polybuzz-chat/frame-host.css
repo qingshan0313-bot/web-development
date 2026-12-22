@@ -415,16 +415,17 @@ dialog.recognition-dialog {width:min(487px,calc(100vw - 20px));max-height:min(86
 #editor {container-type:inline-size}
 .chat-gallery {display:grid;grid-template-columns:minmax(0,1.4fr) 1fr 1fr;gap:14px;align-items:start;margin:14px 0}
 .chat-gallery .chat-display-fields {grid-column:1/-1;grid-row:2}
-.chat-gallery .chat-role-heading {margin:0;flex-wrap:wrap;gap:4px}
+.chat-role-heading {flex-wrap:wrap;gap:4px}
 .chat-gallery .chat-role {margin-bottom:0;padding:8px}
 .chat-gallery summary {margin-bottom:8px}
 .chat-gallery .chat-role:not([open]) summary {margin:0}
-.chat-gallery>.chat-tile {margin-top:73px}
+.chat-gallery summary {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:21px}
+.chat-gallery>.chat-tile {margin-top:46px}
 .chat-tile {display:grid;justify-items:center;gap:8px;text-align:center;min-width:0}
 .chat-tile small {color:var(--muted);font-size:11px;font-weight:400}
 .chat-tile strong small {margin-left:4px}
-#editor .chat-tile .file-drop {position:relative;display:grid;place-items:center;width:min(100%,144px);aspect-ratio:1;margin:0;padding:0;overflow:hidden;border:1px dashed #99b7ed;background:var(--tint);color:var(--bright);border-radius:12px}
-#editor .chat-tile.portrait .file-drop {width:min(100%,126px);aspect-ratio:9/16}
+#editor .chat-tile .file-drop {position:relative;display:grid;place-items:center;width:min(100%,144px);aspect-ratio:var(--frame-ratio);margin:0;padding:0;overflow:hidden;border:1px dashed #99b7ed;background:var(--tint);color:var(--bright);border-radius:12px}
+#editor .chat-tile.portrait .file-drop {width:min(100%,126px)}
 #editor .chat-tile .filled {border:0}
 .chat-tile .role-image,.chat-tile .file-drop>img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0}
 .tile-action {display:grid;justify-items:center;gap:6px;font-size:12px}
@@ -439,3 +440,8 @@ dialog.recognition-dialog {width:min(487px,calc(100vw - 20px));max-height:min(86
  .chat-gallery {grid-template-columns:100%}
  .chat-gallery>.chat-tile {margin:0}
 }
+#editor .role-edit-top .frame-picker {display:grid;place-items:center;position:relative;flex:0 0 min(38%,110px);margin:0;padding:0;aspect-ratio:var(--frame-ratio);overflow:hidden;border:0;border-radius:10px}
+.role-edit-top .frame-picker .role-image {position:absolute;inset:0;width:100%;height:100%;border-radius:0}
+.frame-picker .role-image+span {position:absolute;inset:auto 0 0;text-align:center;font-size:11px;color:white;background:linear-gradient(transparent,#000b);padding:20px 0 7px}
+.call-media {display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center;margin:12px 0}
+.call-media select {max-width:100%}

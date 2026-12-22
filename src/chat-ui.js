@@ -1,3 +1,4 @@
+import { mediaWindow, paintMedia } from "./media-slot.js";
 import {
   CHAT_DEFAULTS,
   normalizeChatProject,
@@ -198,7 +199,7 @@ export function setupChatEditor(api) {
         ),
       )}
       <div id="chat-custom-color">${setting("背景颜色", "chat-bg-color", control("backgroundColor", input("chat-bg-color", project.backgroundColor, "color")))}</div>
-      <div class="chat-image-upload"><span>自定义背景图</span><button class="button secondary" data-chat-action="choose-image">${icon("image")}选择图片</button><input id="chat-image" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
+      <div class="chat-image-upload" data-frame-shape="portrait"><label for="chat-image">${mediaWindow("image")}</label><span>自定义背景图</span><button class="button secondary" data-chat-action="choose-image">${icon("image")}选择图片</button><input id="chat-image" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
       <div class="chat-image-state"><span id="chat-image-name">未设置背景图</span><button data-chat-action="remove-image" hidden>移除</button></div>
       <p id="chat-background-note" class="chat-alpha-note" hidden>MOV 透明背景已开启：背景颜色和背景图暂不显示，原设置仍会保留。可在「导出文件」中关闭透明背景。</p>
       ${range("气泡字号", "fontSize", "chat-font", 24, 54, "px")}
@@ -395,6 +396,7 @@ export function setupChatEditor(api) {
     $("#chat-after").disabled = schedule.messages.at(-1)?.side !== "right";
     $('[data-project-key="showKeyHint"]', settings).disabled =
       config.keyboardLayout === "none";
+    paintMedia($("#chat-image"), assets.backgroundImage);
     $("#chat-image-name").textContent =
       assets.backgroundName || "未设置背景图，可拖入图片";
     $('[data-chat-action="remove-image"]', settings).hidden =

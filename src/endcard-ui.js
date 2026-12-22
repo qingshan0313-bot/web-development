@@ -1,3 +1,4 @@
+import { paintMedia } from "./media-slot.js";
 import {
   endcardScenes,
   openEndcardPlayer,
@@ -134,7 +135,7 @@ export function setupEndcard({
     title +
     "</button>";
   const up = (id, title, accept, multi = false) =>
-    upload(id, title, "点击或拖入 · 本地处理", accept, multi, true);
+    upload(id, title, "点击或拖入 · 本地处理", accept, multi, true, id === "ec-hero" ? "portrait" : "source");
   const txt = (id, title, rows = 2) =>
     field(
       title,
@@ -372,6 +373,8 @@ export function setupEndcard({
     };
   }
   function draw(t = position) {
+    paintMedia($("ec-hero"), job?.hero);
+    paintMedia($("ec-photo"), job?.photo);
     previewTask?.abort();
     const tpl = template();
     position = Math.min(t, tpl.duration);

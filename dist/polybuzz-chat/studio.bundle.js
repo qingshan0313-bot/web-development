@@ -3541,7 +3541,11 @@ const CallStudio = (() => {
     ]);
     const id = selectionSettings()[key];
     if (id && !choices.some(item => item.id === id)) result.push([id, '素材缺失，需重新导入']);
-    return select(assetNames[key], key, [['', placeholder], ...result]);
+    const control=select(assetNames[key], key, [['', placeholder], ...result]);
+    const asset=choices.find(item=>item.id===id);
+    const src=asset?.thumb||asset?.image;
+    if(type==='audio'||!src)return control;
+    return `<div class="call-media" data-frame-shape="portrait"><span class="frame-window"><img src="${esc(src)}" alt=""></span><div>${control}</div></div>`;
   }
 
   function options(key, label, withPreview = true) {
@@ -4874,7 +4878,7 @@ const InboxStudio=(()=>{
  function select(index){current=index;editor();Workspace.show('properties');}
  function editorHTML(){
   const rows=InboxList.ensure(),row=selected();
-  return `<div class="inbox-choices" role="group" aria-label="选择会话">${rows.map((item,i)=>`<button type="button" data-inbox-select="${i}" aria-pressed="${i===current}" title="${esc(item.name)}">${rolePicture(item.image,item.crop)}<span class="role-name">${esc(item.name.split(' ')[0]||'未命名')}</span></button>`).join('')}</div><div class="asset-actions"><button data-inbox-action="add">＋ 添加会话</button><button data-inbox-action="defaults">恢复默认预设</button></div>`+(row?`<section class="inbox-row" data-inbox-id="${esc(row.id)}"><h2>单条会话</h2><div class="role-edit-top">${rolePicture(row.image,row.crop)}<label>角色姓名<input data-inbox-field="name" maxlength="120" value="${esc(row.name)}"></label></div><div class="asset-actions role-edit-actions"><label class="role-choose">换头像<input type="file" accept="image/*" data-inbox-image aria-label="会话头像"></label><button data-inbox-action="crop" ${row.image?'':'disabled'}>裁剪头像</button><button data-inbox-action="asset">从素材区换图</button><button data-inbox-action="share" ${row.image?'':'disabled'}>加入项目素材</button><button data-inbox-action="clear" ${row.image?'':'disabled'}>移除头像</button></div><label>最近一条消息<textarea data-inbox-field="message" maxlength="2000">${esc(ScreenLocale.copy(row,'message',ScreenLocale.locale(state,'inbox')))}</textarea></label><label>日期 / 时间<input data-inbox-field="date" maxlength="24" value="${esc(row.date)}"></label>${state.inboxStyle==='ch'?`<label>故事徽标数字<input type="number" min="0" max="99" step="1" data-inbox-field="storyCount" value="${InboxList.storyCount(row.storyCount)}"><small class="subtle">填 0 可隐藏</small></label>`:''}<label class="check"><input type="checkbox" data-inbox-field="unread" ${row.unread?'checked':''}> 这条未读</label><div class="asset-actions"><button data-inbox-action="up" ${current===0?'disabled':''}>上移</button><button data-inbox-action="down" ${current===rows.length-1?'disabled':''}>下移</button><button data-inbox-action="delete">删除会话</button></div></section>`:'<p class="subtle">暂无会话，点击「添加会话」开始。</p>');
+  return `<div class="inbox-choices" role="group" aria-label="选择会话">${rows.map((item,i)=>`<button type="button" data-inbox-select="${i}" aria-pressed="${i===current}" title="${esc(item.name)}">${rolePicture(item.image,item.crop)}<span class="role-name">${esc(item.name.split(' ')[0]||'未命名')}</span></button>`).join('')}</div><div class="asset-actions"><button data-inbox-action="add">＋ 添加会话</button><button data-inbox-action="defaults">恢复默认预设</button></div>`+(row?`<section class="inbox-row" data-inbox-id="${esc(row.id)}"><h2>单条会话</h2><div class="role-edit-top">${rolePicker(row.image,row.crop)}<label>角色姓名<input data-inbox-field="name" maxlength="120" value="${esc(row.name)}"></label></div><div class="asset-actions role-edit-actions"><button data-inbox-action="crop" ${row.image?'':'disabled'}>裁剪头像</button><button data-inbox-action="asset">从素材区换图</button><button data-inbox-action="share" ${row.image?'':'disabled'}>加入项目素材</button><button data-inbox-action="clear" ${row.image?'':'disabled'}>移除头像</button></div><label>最近一条消息<textarea data-inbox-field="message" maxlength="2000">${esc(ScreenLocale.copy(row,'message',ScreenLocale.locale(state,'inbox')))}</textarea></label><label>日期 / 时间<input data-inbox-field="date" maxlength="24" value="${esc(row.date)}"></label>${state.inboxStyle==='ch'?`<label>故事徽标数字<input type="number" min="0" max="99" step="1" data-inbox-field="storyCount" value="${InboxList.storyCount(row.storyCount)}"><small class="subtle">填 0 可隐藏</small></label>`:''}<label class="check"><input type="checkbox" data-inbox-field="unread" ${row.unread?'checked':''}> 这条未读</label><div class="asset-actions"><button data-inbox-action="up" ${current===0?'disabled':''}>上移</button><button data-inbox-action="down" ${current===rows.length-1?'disabled':''}>下移</button><button data-inbox-action="delete">删除会话</button></div></section>`:'<p class="subtle">暂无会话，点击「添加会话」开始。</p>');
  }
  function pageHTML(){return `<h2>页面与滑动</h2>${field('播放时长 / 秒','duration',state.duration,'number')}<label>滑动方式<select data-key="inboxScrollMode">${[['native','模拟真人滑动'],['linear','匀速滑动'],['still','静止展示']].map(([id,name])=>`<option value="${id}" ${id===(state.inboxScrollMode||'native')?'selected':''}>${name}</option>`).join('')}</select></label><label class="check"><input type="checkbox" data-key="inboxUnread" ${state.inboxUnread!==false?'checked':''}> ${state.inboxStyle==='ch'?'突出未读会话':'显示未读红点'}</label>${backgroundHTML()}${field('状态栏时间','statusTime',state.statusTime||'9:41')}<p class="subtle">可在预览画面内滚轮浏览或按住拖动。手动浏览不改变录屏动画；点击播放、拖动进度条或打开导出后回到时间轴画面。</p>`;}
  function backgroundHTML(){return `<label>背景颜色<input type="color" data-key="browseBackground" value="${/^#[a-f0-9]{6}$/i.test(state.browseBackground||'')?state.browseBackground:'#101011'}"></label><p class="subtle">主页双列流与会话列表共用此背景颜色。</p>`;}
@@ -5118,12 +5122,13 @@ function update(){
 }
 function pageDuration(value){return Math.min(120,Math.max(1,Number(value)||1));}
 function field(label,key,value,type='text'){const bounds=key==='duration'?' min="1" max="120" step="any"':'';return `<div class="field"><label for="field-${key}">${label}</label><input id="field-${key}" data-key="${key}" type="${type}"${bounds} value="${esc(value)}"></div>`}
-function upload(label,key,value){
- const media=key==='background';
- const accept=media?'image/*,video/*,.mp4,.mov,.m4v,.webm':'image/*';
- const hint=media?'拖入图片或视频，或选择文件':'拖入图片，或选择文件';
- const detail=media?'<p class="subtle">图片和视频都会添加到时间轴的「背景」轨。</p>':'';
- return `<label>${label}</label><div class="upload">${value?`<img src="${esc(value)}" alt="${label}">`:''}<label class="file-drop" data-file-drop><span>${hint}</span><input type="file" accept="${accept}" data-upload="${key}" aria-label="${label}"></label>${value?`<button class="small" data-compose="${key}">裁剪</button><button class="small" data-clear="${key}">移除</button>`:''}</div>${detail}`;
+function rolePicker(src,crop,kind='avatar'){
+ const card=kind==='card';
+ return `<label class="frame-picker file-drop" data-file-drop data-frame-shape="${card?'card':'square'}">
+   ${rolePicture(src,crop,kind)}
+   <span>${src?'更换':'添加'} · ${card?'3:4':'1:1'}</span>
+   <input type="file" accept="image/*" ${card?'data-card-image':'data-inbox-image'} aria-label="${card?'卡片图片':'会话头像'}">
+ </label>`;
 }
 let importingChatBackground=false;
 async function addChatBackgroundFile(file){
@@ -5192,12 +5197,12 @@ function chatTile(label,key,src,crop){
  const clear=extra?'data-chat-role-action="clear"':'data-clear="'+key+'"';
  return `<div class="chat-tile ${bg?'portrait':''}">
   <strong>${label} <small>${bg?'9:16':'1:1'}</small></strong>
-  <label class="file-drop ${src?'filled':''}" ${extra?'data-chat-role-drop':'data-file-drop'}>
+  <label data-frame-shape="${bg?'portrait':'square'}" class="file-drop ${src?'filled':''}" data-file-drop>
    ${src?(bg?'<img src="'+esc(src)+'" alt="">':rolePicture(src,crop)):''}
    <span class="tile-action"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5q0 2 2 2h12q2 0 2-2v-5"/></svg>${action}</span>
    <input type="file" accept="${bg?'image/*,video/*,.mp4,.mov,.m4v,.webm':'image/*'}" ${extra?'data-chat-role-image':'data-upload="'+key+'"'} aria-label="${label}">
   </label>
-  ${bg?'<small>图片或视频 · 添加到背景轨</small>':src?`<div><button type="button" class="small" ${controls}>裁剪</button> <button type="button" class="small" ${clear}>移除</button></div>`:'<small>点击或拖入图片</small>'}
+  ${bg?`<small>${src?'预览末段 · ':''}图片或视频<br>添加到背景轨</small>`:src?`<div><button type="button" class="small" ${controls}>裁剪</button> <button type="button" class="small" ${clear}>移除</button></div>`:'<small>点击或拖入图片</small>'}
  </div>`;
 }
 function chatBackgroundTile(){
@@ -5206,12 +5211,12 @@ function chatBackgroundTile(){
  return chatTile('聊天背景','background',last?asset?.thumb||asset?.image:state.background);
 }
 function refreshChatTiles(){
- if(state.module!=='chat')return;
+ if(!['chat','create'].includes(state.module))return;
  const editorRoot=$('#editor');
  const bg=editorRoot.querySelector('.chat-tile.portrait');
  if(bg)bg.outerHTML=chatBackgroundTile();
  for(const image of editorRoot.querySelectorAll('.chat-tile img[data-role-picture]')){
-  const id=image.closest('[data-chat-role]')?.dataset.chatRole;
+  const id=image.closest('[data-chat-role]')?.dataset.chatRole || (state.module==='create'?'char':null);
   const crop=id?chatRoles().find(role=>role.id===id)?.crop:state.imageCrops?.userAvatar;
   image.dataset.rolePicture=JSON.stringify(crop||null);
   refreshRolePictures(image.parentElement);
@@ -5220,7 +5225,7 @@ function refreshChatTiles(){
 function chatRoleEditor(){
  const roles=chatRoles();
  return field('聊天标题（可选）','chatTitle',state.chatTitle||'')+
-  `<div class="chat-gallery"><section class="chat-roles"><div class="asset-actions chat-role-heading"><strong>聊天角色</strong><button type="button" data-add-chat-role>＋ 新建角色</button></div>
+  `<div class="asset-actions chat-role-heading"><strong>聊天角色</strong><button type="button" data-add-chat-role>＋ 新建角色</button></div><div class="chat-gallery"><section class="chat-roles">
   ${roles.map((role,index)=>`<details class="chat-role" ${index===0?'open':''} data-chat-role="${esc(role.id)}">
     <summary>${esc(role.name||'角色 '+(index+1))}</summary>
     ${chatTile('角色头像',role.id==='char'?'avatar':'role',role.avatar,role.crop)}
@@ -5282,15 +5287,6 @@ function deleteChatRole(id){
  document.body.append(dialog);
  dialog.showModal();
 }
-$('#editor').addEventListener('drop',event=>{
- const drop=event.target.closest('[data-chat-role-drop]');
- if(!drop||!event.dataTransfer.files.length)return;
- event.preventDefault();
- uploadChatRoleImage(drop.closest('[data-chat-role]').dataset.chatRole,event.dataTransfer.files[0]).catch(error=>toast(error.message));
-});
-$('#editor').addEventListener('dragover',event=>{
- if(event.target.closest('[data-chat-role-drop]')&&event.dataTransfer.types.includes('Files'))event.preventDefault();
-});
 $('#editor').addEventListener('input',event=>{
  const input=event.target;
  if(state.module!=='chat'||exporting)return;
@@ -5330,15 +5326,15 @@ function refreshRolePictures(root){
  }
 }
 function editor(){
- const common=field('角色名称','character',state.character)+upload('角色头像','avatar',state.avatar);
+
  let html;
  if(state.module==='chat'){
   html=chatRoleEditor()+chatTile('用户头像','userAvatar',state.userAvatar,state.imageCrops?.userAvatar)+chatBackgroundTile()+'</div>'+
    `<label class="check"><input type="checkbox" data-intro-visible ${compositionOpts().intro?'checked':''}> 显示 Intro</label>
    <label>Intro. 角色介绍<textarea data-key="intro">${esc(chatCopy(state,'intro'))}</textarea></label>${state.chatChromeStyle==='co'?'<label class="check"><input type="checkbox" data-key="coChatMore" '+(state.coChatMore===true?'checked':'')+'> 显示 CO 更多菜单</label>':''}`+BackgroundMedia.videoPreferences();
  }else if(state.module==='inbox'){html=InboxStudio.editorHTML();
- }else if(state.module==='home'){html=`<p class="subtle">可在预览画面内滚轮浏览或按住拖动，查看全部角色；点击播放或导出后沿时间轴自动滑动。</p><div class="row">${field('时长 / 秒','duration',state.duration,'number')}<div class="field"><label for="homeScrollMode">滚动曲线</label><select id="homeScrollMode" data-key="homeScrollMode">${[['native','原生滑动'],['linear','匀速'],['accelerating','先慢后快']].map(([value,label])=>`<option value="${value}" ${HomeExplore.scrollMode(state.homeScrollMode)===value?'selected':''}>${label}</option>`).join('')}</select></div></div><section class="home-settings"><p class="subtle">原生滑动会模拟多次上划和松手后的惯性减速。展开的搜索框随首次上划收起，分类栏随后固定在顶部。</p>${field('状态栏时间','statusTime',state.statusTime||'9:41')}<label>搜索栏状态<select data-key="homeSearchMode"><option value="expanded" ${state.homeSearchMode!=='compact'?'selected':''}>展开搜索框</option><option value="compact" ${state.homeSearchMode==='compact'?'selected':''}>仅搜索图标</option></select></label>${field('搜索框文字','homeSearchText',state.homeSearchText??HomeLocale.ui(state).search)}${state.homeStyle==='co'?'<label class="check"><input type="checkbox" data-key="coHomeFilterOpen" '+(state.coHomeFilterOpen===true?'checked':'')+'> 展开 CO 筛选菜单</label>':HomeLocale.editor(state)}<button id="restoreExplore" class="wide">载入本期 8 张角色卡预设</button><p class="subtle">载入会替换当前角色卡；可先保存项目。</p></section>`+state.cards.map((c,i)=>`<div class="message" data-card="${i}"><div class="role-edit-top">${rolePicture(c.image,c.crop,'card')}<label>角色姓名<input data-card-key="name" value="${esc(c.name)}"></label></div><div class="asset-actions role-edit-actions"><label class="role-choose">换图<input type="file" accept="image/*" data-card-image aria-label="卡片图片"></label><button type="button" data-card-crop ${c.image?'':'disabled'}>裁剪角色图</button><button type="button" data-card-image-picker>从素材区换图</button><button type="button" data-share-role-image ${c.image?'':'disabled'}>加入项目素材</button></div><label>一句话剧情简介</label><textarea data-card-key="description">${esc(c.description)}</textarea><label>标签（用 · 分隔）</label><input data-card-key="tag" value="${esc(c.tag)}"><p class="subtle">角色图统一 3:4 裁剪展示；卡片高度随简介和标签自动变化。</p><label>互动量（展示值）</label><input data-card-key="interactions" value="${esc(c.interactions||'0')}"><button class="small" data-remove-card>删除卡片</button></div>`).join('')+`<button id="addCard" class="wide">＋ 添加角色卡</button>`
- }else if(state.module==='create'){html=common+`<label for="create-gender">性别</label><select id="create-gender" data-key="gender">${[['Male','男性'],['Female','女性'],['Non-binary','非二元']].map(([v,label])=>`<option value="${v}" ${v===state.gender?'selected':''}>${label}</option>`).join('')}</select><label for="create-intro">公开介绍</label><textarea id="create-intro" data-key="intro">${esc(state.intro)}</textarea><label for="create-greeting">开场白</label><textarea id="create-greeting" data-key="greeting">${esc(state.greeting)}</textarea>${field('动画时长 / 秒','duration',state.duration,'number')}<p class="subtle">播放时依次模拟填写名称、介绍与开场白，自动滚动表单。</p>`
+ }else if(state.module==='home'){html=`<p class="subtle">可在预览画面内滚轮浏览或按住拖动，查看全部角色；点击播放或导出后沿时间轴自动滑动。</p><div class="row">${field('时长 / 秒','duration',state.duration,'number')}<div class="field"><label for="homeScrollMode">滚动曲线</label><select id="homeScrollMode" data-key="homeScrollMode">${[['native','原生滑动'],['linear','匀速'],['accelerating','先慢后快']].map(([value,label])=>`<option value="${value}" ${HomeExplore.scrollMode(state.homeScrollMode)===value?'selected':''}>${label}</option>`).join('')}</select></div></div><section class="home-settings"><p class="subtle">原生滑动会模拟多次上划和松手后的惯性减速。展开的搜索框随首次上划收起，分类栏随后固定在顶部。</p>${field('状态栏时间','statusTime',state.statusTime||'9:41')}<label>搜索栏状态<select data-key="homeSearchMode"><option value="expanded" ${state.homeSearchMode!=='compact'?'selected':''}>展开搜索框</option><option value="compact" ${state.homeSearchMode==='compact'?'selected':''}>仅搜索图标</option></select></label>${field('搜索框文字','homeSearchText',state.homeSearchText??HomeLocale.ui(state).search)}${state.homeStyle==='co'?'<label class="check"><input type="checkbox" data-key="coHomeFilterOpen" '+(state.coHomeFilterOpen===true?'checked':'')+'> 展开 CO 筛选菜单</label>':HomeLocale.editor(state)}<button id="restoreExplore" class="wide">载入本期 8 张角色卡预设</button><p class="subtle">载入会替换当前角色卡；可先保存项目。</p></section>`+state.cards.map((c,i)=>`<div class="message" data-card="${i}"><div class="role-edit-top">${rolePicker(c.image,c.crop,'card')}<label>角色姓名<input data-card-key="name" value="${esc(c.name)}"></label></div><div class="asset-actions role-edit-actions"><button type="button" data-card-crop ${c.image?'':'disabled'}>裁剪角色图</button><button type="button" data-card-image-picker>从素材区换图</button><button type="button" data-share-role-image ${c.image?'':'disabled'}>加入项目素材</button></div><label>一句话剧情简介</label><textarea data-card-key="description">${esc(c.description)}</textarea><label>标签（用 · 分隔）</label><input data-card-key="tag" value="${esc(c.tag)}"><p class="subtle">角色图统一 3:4 裁剪展示；卡片高度随简介和标签自动变化。</p><label>互动量（展示值）</label><input data-card-key="interactions" value="${esc(c.interactions||'0')}"><button class="small" data-remove-card>删除卡片</button></div>`).join('')+`<button id="addCard" class="wide">＋ 添加角色卡</button>`
+ }else if(state.module==='create'){html=chatTile('角色头像','avatar',state.avatar,state.imageCrops?.avatar)+field('角色名称','character',state.character)+`<label for="create-gender">性别</label><select id="create-gender" data-key="gender">${[['Male','男性'],['Female','女性'],['Non-binary','非二元']].map(([v,label])=>`<option value="${v}" ${v===state.gender?'selected':''}>${label}</option>`).join('')}</select><label for="create-intro">公开介绍</label><textarea id="create-intro" data-key="intro">${esc(state.intro)}</textarea><label for="create-greeting">开场白</label><textarea id="create-greeting" data-key="greeting">${esc(state.greeting)}</textarea>${field('动画时长 / 秒','duration',state.duration,'number')}<p class="subtle">播放时依次模拟填写名称、介绍与开场白，自动滚动表单。</p>`
  }else html=CallStudio.editor();
  $('#editor').innerHTML=html;
  $('#projectName').value=state.name;

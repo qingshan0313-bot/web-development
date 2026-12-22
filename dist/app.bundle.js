@@ -1,4 +1,53 @@
 /* Frame Studio · browser-local tools; media library bundled alongside */
+const media_slotModule = (() => {
+// The tool owns the source. Render only accepted media, including undo/restore.
+function mediaWindow(kind) {
+  const paths = {
+    batch:"M6 5h15v14H6zM3 8v13h15M10 12h7m-3.5-3.5v7",
+    audio:"M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4",
+    file:"M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4",
+    video:"M3 5h18v14H3zM10 9l5 3-5 3z",
+    image:"M3 4h18v16H3zM3 16l6-6 6 6 3-3 3 3M16 8h.1",
+  };
+  return `<span class="frame-window" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${paths[kind]}"/></svg></span>`;
+}
+
+function paintMedia(control, source) {
+  const host = control?.parentElement.querySelector(".frame-window");
+  if (!host || host.currentMedia === source) return;
+  host.currentMedia = source;
+  host.querySelector("canvas")?.remove();
+  if (!source) return;
+  const width = source.naturalWidth || source.width;
+  const height = source.naturalHeight || source.height;
+  if (!width || !height) return;
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(1, 320 / Math.max(width, height));
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
+  host.append(canvas);
+}
+
+// Playable owns and revokes these URLs with its preview.
+function showMediaURL(input, file, url) {
+  const host = input?.parentElement.querySelector(".frame-window");
+  if (!host || file?.type.startsWith("audio/")) return;
+  host.querySelector("img,video")?.remove();
+  if (!file || !url) return;
+  const video = file.type.startsWith("video/");
+  const preview = document.createElement(video ? "video" : "img");
+  if (video) {
+    preview.muted = true;
+    preview.playsInline = true;
+    preview.preload = "metadata";
+  }
+  preview.src = url;
+  host.append(preview);
+}
+
+return { mediaWindow, paintMedia, showMediaURL };
+})();
 const tool_catalogModule = (() => {
 const categories = [
   { id: "all", name: "工作台", icon: "grid" },
@@ -3129,6 +3178,7 @@ function setupChatMultitrack({ root, on, getSchedule, seek, pause, currentTime, 
 return { chatTrackClips, planChatTrackEdit, setupChatMultitrack };
 })();
 const chat_uiModule = (() => {
+const { mediaWindow, paintMedia } = media_slotModule;
 const {
   CHAT_DEFAULTS,
   normalizeChatProject,
@@ -3329,7 +3379,7 @@ function setupChatEditor(api) {
         ),
       )}
       <div id="chat-custom-color">${setting("背景颜色", "chat-bg-color", control("backgroundColor", input("chat-bg-color", project.backgroundColor, "color")))}</div>
-      <div class="chat-image-upload"><span>自定义背景图</span><button class="button secondary" data-chat-action="choose-image">${icon("image")}选择图片</button><input id="chat-image" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
+      <div class="chat-image-upload" data-frame-shape="portrait"><label for="chat-image">${mediaWindow("image")}</label><span>自定义背景图</span><button class="button secondary" data-chat-action="choose-image">${icon("image")}选择图片</button><input id="chat-image" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
       <div class="chat-image-state"><span id="chat-image-name">未设置背景图</span><button data-chat-action="remove-image" hidden>移除</button></div>
       <p id="chat-background-note" class="chat-alpha-note" hidden>MOV 透明背景已开启：背景颜色和背景图暂不显示，原设置仍会保留。可在「导出文件」中关闭透明背景。</p>
       ${range("气泡字号", "fontSize", "chat-font", 24, 54, "px")}
@@ -3526,6 +3576,7 @@ function setupChatEditor(api) {
     $("#chat-after").disabled = schedule.messages.at(-1)?.side !== "right";
     $('[data-project-key="showKeyHint"]', settings).disabled =
       config.keyboardLayout === "none";
+    paintMedia($("#chat-image"), assets.backgroundImage);
     $("#chat-image-name").textContent =
       assets.backgroundName || "未设置背景图，可拖入图片";
     $('[data-chat-action="remove-image"]', settings).hidden =
@@ -7312,6 +7363,7 @@ function triggerPlayableDownload(blob, filename, { document = globalThis.documen
 return { PLAYABLE_BUDGET_BYTES, PLAYABLE_MAX_EXPORT_BYTES, playableSize, estimatePlayableExport, playableBudgetMessage, inferPlayableMime, inspectPlayableAsset, readPlayableAssets, playableFilename, validatePlayableDestinations, lintPlayableDocument, triggerPlayableDownload };
 })();
 const playableModule = (() => {
+const { showMediaURL } = media_slotModule;
 const { PLAYABLE_MAX_EXPORT_BYTES, estimatePlayableExport, inferPlayableMime,
   inspectPlayableAsset, lintPlayableDocument, playableBudgetMessage, playableFilename,
   readPlayableAssets, triggerPlayableDownload, validatePlayableDestinations,
@@ -7527,7 +7579,7 @@ function setupPlayable({
   const frameTools = id =>
     `<button type="button" class="button secondary mini ad-frame-tools" data-frame-slot="${id}">转 9:16 · 画面生视频</button>`;
   const fileBox = (id, title) =>
-    '<div class="ad-picker">' + upload("ad-" + id, title, "竖屏 MP4 · 建议 720p", "video/mp4", false, true)
+    '<div class="ad-picker">' + upload("ad-" + id, title, "竖屏 MP4 · 建议 720p", "video/mp4", false, true, "portrait")
       + '<button type="button" hidden id="ad-' + id + '-remove" aria-label="移除' + title + '">×</button></div>' + frameTools(id);
   const presets = {
     branch: [
@@ -7602,7 +7654,7 @@ function setupPlayable({
     const brandingId = prefix(m, "brand"), logoId = prefix(m, "logo");
     return '<details open id="ad-' + m + '-branding"><summary>品牌与 Logo</summary>'
       + field("品牌名（可留空）", input("ad-" + brandingId, name, "text", 'maxlength="120" placeholder="不显示品牌名"'))
-      + '<div class="ad-picker">' + upload("ad-" + logoId, "Logo", "PNG / WebP / JPG", accept("logo"), false, true)
+      + '<div class="ad-picker">' + upload("ad-" + logoId, "Logo", "PNG / WebP / JPG", accept("logo"), false, true, "logo")
       + '<button type="button" hidden id="ad-' + logoId + '-remove" aria-label="移除 Logo">×</button></div></details>';
   }
   function templateFields(m) {
@@ -7627,7 +7679,7 @@ function setupPlayable({
     );
     const assets = names(m).filter(k => k !== "logo").map(k => {
       const id = prefix(m, k);
-      return '<div class="ad-picker">' + upload("ad-" + id, label(k), k === "art" ? "图片 / MP4 · 可选" : "可选", accept(k), false, true)
+      return '<div class="ad-picker">' + upload("ad-" + id, label(k), k === "art" ? "图片 / MP4 · 可选" : "可选", accept(k), false, true, k === "logo" ? "logo" : "portrait")
         + '<button type="button" hidden id="ad-' + id + '-remove" aria-label="移除' + label(k) + '">×</button></div>'
         + (k === "art" ? frameTools(id) : "");
     });
@@ -7661,7 +7713,7 @@ function setupPlayable({
       ),
     );
     const picker = (k) =>
-      `<div class="ad-picker">${upload("ad-" + prefix(m, k), label(k), k === "art" ? "JPG / PNG / WebP / MP4" : k === "logo" ? "PNG / WebP / JPG" : "MP3 / M4A", accept(k), false, true)}<button type="button" hidden id="ad-${prefix(m, k)}-remove" aria-label="移除${label(k)}">×</button></div>` + (k === "art" ? frameTools(prefix(m, k)) : "");
+      `<div class="ad-picker">${upload("ad-" + prefix(m, k), label(k), k === "art" ? "JPG / PNG / WebP / MP4" : k === "logo" ? "PNG / WebP / JPG" : "MP3 / M4A", accept(k), false, true, k === "logo" ? "logo" : "portrait")}<button type="button" hidden id="ad-${prefix(m, k)}-remove" aria-label="移除${label(k)}">×</button></div>` + (k === "art" ? frameTools(prefix(m, k)) : "");
     return `<div hidden id="ad-${m}"><p class="ad-help">${m === "rin" ? "两次自由输入 · 点按或滑动日文假名键" : "两轮 A/B 选择 · 四条路径汇合"}。</p>${brandPanel(m, "AI Chat") + names(m).slice(0, 3).filter(k => k !== "logo").map(picker).join("")}${m === "branch" ? "<details><summary>角色配音 · 6 段</summary>" + names(m).slice(3).map(picker).join("") + "</details>" : ""}
  <details open><summary>互动文案</summary>${text.slice(0, -8).join("")}</details>
  <details><summary>结束页</summary>${text.slice(-8, -2).filter((_, i) => entries.at(i - 8)[0] !== "brand").join("")}</details>${text.slice(-2).join("")}</div>`;
@@ -7969,8 +8021,9 @@ function setupPlayable({
           : k === "logo"
             ? "PNG / WebP / JPG"
             : "MP3 / M4A");
-      if (!file) continue;
+      if (!file) { showMediaURL($(id), null); continue; }
       const url = URL.createObjectURL(file);
+      showMediaURL($(id), file, url);
       urls.push(url);
       mediaData[k] = url;
     }
@@ -8158,6 +8211,8 @@ function setupPlayable({
       urls.push(url);
       return url;
     });
+    const keys = [c.chat ? "chat-a" : "a", "b", logoId];
+    [a,b,logo].forEach((url,i) => showMediaURL($(keys[i]), list[i], url));
     $("preview").srcdoc = build({ ...c, preview: true, a, b, logo });
     if (a) showEstimate(descriptors, map => build({ ...c, ...map }));
     else {
@@ -9678,6 +9733,7 @@ async function useSimulatorShot(saved, { signal } = {}) {
 return { endcardScenes, sharedFrameMaterials, addFrameMaterial, openEndcardPlayer, useSimulatorShot };
 })();
 const endcard_uiModule = (() => {
+const { paintMedia } = media_slotModule;
 const {
   endcardScenes,
   openEndcardPlayer,
@@ -9814,7 +9870,7 @@ function setupEndcard({
     title +
     "</button>";
   const up = (id, title, accept, multi = false) =>
-    upload(id, title, "点击或拖入 · 本地处理", accept, multi, true);
+    upload(id, title, "点击或拖入 · 本地处理", accept, multi, true, id === "ec-hero" ? "portrait" : "source");
   const txt = (id, title, rows = 2) =>
     field(
       title,
@@ -10052,6 +10108,8 @@ function setupEndcard({
     };
   }
   function draw(t = position) {
+    paintMedia($("ec-hero"), job?.hero);
+    paintMedia($("ec-photo"), job?.photo);
     previewTask?.abort();
     const tpl = template();
     position = Math.min(t, tpl.duration);
@@ -15970,6 +16028,7 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
 return { setupAccountPresetUI };
 })();
 (() => {
+const { mediaWindow, paintMedia } = media_slotModule;
 const { categories, tools, searchTools, readToolIds, rememberTool } = tool_catalogModule;
 const { endcardScenes, addFrameMaterial, sharedFrameMaterials } = endcard_scenesModule;
 const { setupEndcard } = endcard_uiModule;
@@ -16486,8 +16545,11 @@ function input(id, value, type = "text", extra = "") {
 function select(id, options, value) {
   return `<select id="${id}">${options.map(([v, t]) => `<option value="${v}" ${String(v) === String(value) ? "selected" : ""}>${t}</option>`).join("")}</select>`;
 }
-function upload(id, title, hint, accept, multiple = false, compact = false) {
-  return `<label class="upload-box ${compact ? "compact" : ""}" tabindex="0" role="button" aria-label="${title}">${icon("upload")}<strong>${title}</strong><small>${hint}</small><input id="${id}" type="file" accept="${accept}" ${multiple ? "multiple" : ""}></label>`;
+function upload(id, title, hint, accept, multiple = false, compact = false, shape = "source") {
+  const kind = multiple ? "batch" : accept.startsWith("audio/") ? "audio"
+    : accept.startsWith("image/") ? "image" : accept.startsWith("video/") ? "video" : "file";
+  const visual = kind === "image" || kind === "video";
+  return `<label data-frame-shape="${visual ? shape : "square"}" data-media-kind="${kind}" class="upload-box ${compact ? "compact" : ""}" tabindex="0" role="button" aria-label="${title}">${mediaWindow(kind)}<strong>${title}</strong><small>${hint}</small><input id="${id}" type="file" accept="${accept}" ${multiple ? "multiple" : ""}></label>`;
 }
 function exportButton(label = "导出 PNG") {
   return `<button id="export" class="button primary export-button">${icon("download")}${label}</button>`;
@@ -17042,6 +17104,7 @@ function setupCompose() {
     }
   });
   function renderBackground() {
+    paintMedia($("#background"), background);
     const status = $("#background-status");
     status.hidden = !background;
     status.innerHTML = background
@@ -17511,7 +17574,7 @@ function setupPolaroid() {
       "photo",
       "添加你的照片",
       "JPG / PNG / WebP · 可先体验示例",
-      "image/*",
+      "image/*", false, false, "square",
     ) +
       field(
         "照片注释",
@@ -17531,6 +17594,7 @@ function setupPolaroid() {
   let photo = null,
     revision = 0;
   function draw() {
+    paintMedia($("#photo"), photo);
     ctx.fillStyle = $("#paper-color").value;
     ctx.fillRect(0, 0, 1080, 1280);
     if (photo) coverImage(ctx, photo, 70, 70, 940, 940);
@@ -17940,6 +18004,7 @@ function setupPalette() {
     if (colors[0]) setColor(colors[0]);
   }
   function drawImage() {
+    paintMedia($("#palette-image"), image);
     if (!image) {
       canvas.width = 1000;
       canvas.height = 650;
