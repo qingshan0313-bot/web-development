@@ -5185,18 +5185,46 @@ function setChatSpeaker(message,id){
 function chatFreeBadgeKey(chromeStyle=state.chatChromeStyle){
  return ({ch:'chFreeBadge',co:'coFreeBadge',translucent:'translucentFreeBadge'})[chromeStyle]||'freeBadge';
 }
+function chatTile(label,key,src,crop){
+ const bg=key==='background', extra=key==='role';
+ const action=src&&!bg?'更换图片':bg?'添加背景':'上传头像';
+ const controls=extra?'data-chat-role-action="crop"':'data-compose="'+key+'"';
+ const clear=extra?'data-chat-role-action="clear"':'data-clear="'+key+'"';
+ return `<div class="chat-tile ${bg?'portrait':''}">
+  <strong>${label} <small>${bg?'9:16':'1:1'}</small></strong>
+  <label class="file-drop ${src?'filled':''}" ${extra?'data-chat-role-drop':'data-file-drop'}>
+   ${src?(bg?'<img src="'+esc(src)+'" alt="">':rolePicture(src,crop)):''}
+   <span class="tile-action"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5q0 2 2 2h12q2 0 2-2v-5"/></svg>${action}</span>
+   <input type="file" accept="${bg?'image/*,video/*,.mp4,.mov,.m4v,.webm':'image/*'}" ${extra?'data-chat-role-image':'data-upload="'+key+'"'} aria-label="${label}">
+  </label>
+  ${bg?'<small>图片或视频 · 添加到背景轨</small>':src?`<div><button type="button" class="small" ${controls}>裁剪</button> <button type="button" class="small" ${clear}>移除</button></div>`:'<small>点击或拖入图片</small>'}
+ </div>`;
+}
+function chatBackgroundTile(){
+ const last=ProjectMedia.clips().at(-1);
+ const asset=last&&ProjectMedia.find(last.assetId);
+ return chatTile('聊天背景','background',last?asset?.thumb||asset?.image:state.background);
+}
+function refreshChatTiles(){
+ if(state.module!=='chat')return;
+ const editorRoot=$('#editor');
+ const bg=editorRoot.querySelector('.chat-tile.portrait');
+ if(bg)bg.outerHTML=chatBackgroundTile();
+ for(const image of editorRoot.querySelectorAll('.chat-tile img[data-role-picture]')){
+  const id=image.closest('[data-chat-role]')?.dataset.chatRole;
+  const crop=id?chatRoles().find(role=>role.id===id)?.crop:state.imageCrops?.userAvatar;
+  image.dataset.rolePicture=JSON.stringify(crop||null);
+  refreshRolePictures(image.parentElement);
+ }
+}
 function chatRoleEditor(){
  const roles=chatRoles();
  return field('聊天标题（可选）','chatTitle',state.chatTitle||'')+
-  `<section class="chat-roles"><div class="asset-actions chat-role-heading"><strong>聊天角色</strong><button type="button" data-add-chat-role>＋ 新建角色</button></div>
+  `<div class="chat-gallery"><section class="chat-roles"><div class="asset-actions chat-role-heading"><strong>聊天角色</strong><button type="button" data-add-chat-role>＋ 新建角色</button></div>
   ${roles.map((role,index)=>`<details class="chat-role" ${index===0?'open':''} data-chat-role="${esc(role.id)}">
     <summary>${esc(role.name||'角色 '+(index+1))}</summary>
-    ${role.id==='char'?field('角色名称','character',state.character)+upload('角色头像','avatar',state.avatar):
-      `<label>角色名称<input data-chat-role-name value="${esc(role.name)}"></label>
-        <label>角色头像</label><div class="upload">
-        ${role.avatar?`<img src="${esc(role.avatar)}" alt="角色头像">`:''}
-        <label class="file-drop" data-chat-role-drop><span>拖入图片，或选择文件</span><input type="file" accept="image/*" data-chat-role-image aria-label="角色头像"></label>
-        ${role.avatar?'<button type="button" class="small" data-chat-role-action="crop">裁剪</button><button type="button" class="small" data-chat-role-action="clear">移除头像</button>':''}</div>`}
+    ${chatTile('角色头像',role.id==='char'?'avatar':'role',role.avatar,role.crop)}
+    ${role.id==='char'?field('角色名称','character',state.character):`<label>角色名称<input data-chat-role-name value="${esc(role.name)}"></label>`}
     ${roles.length>1?'<button type="button" class="small" data-chat-role-action="delete">删除角色</button>':''}
   </details>`).join('')}</section>`;
 }
@@ -5305,7 +5333,7 @@ function editor(){
  const common=field('角色名称','character',state.character)+upload('角色头像','avatar',state.avatar);
  let html;
  if(state.module==='chat'){
-  html=chatRoleEditor()+upload('用户头像','userAvatar',state.userAvatar)+upload('聊天背景','background','')+
+  html=chatRoleEditor()+chatTile('用户头像','userAvatar',state.userAvatar,state.imageCrops?.userAvatar)+chatBackgroundTile()+'</div>'+
    `<label class="check"><input type="checkbox" data-intro-visible ${compositionOpts().intro?'checked':''}> 显示 Intro</label>
    <label>Intro. 角色介绍<textarea data-key="intro">${esc(chatCopy(state,'intro'))}</textarea></label>${state.chatChromeStyle==='co'?'<label class="check"><input type="checkbox" data-key="coChatMore" '+(state.coChatMore===true?'checked':'')+'> 显示 CO 更多菜单</label>':''}`+BackgroundMedia.videoPreferences();
  }else if(state.module==='inbox'){html=InboxStudio.editorHTML();
@@ -5360,7 +5388,7 @@ $('#editor').addEventListener('click',event=>{
   if(button.dataset.chatRoleAction==='crop'){
    const src=role.avatar,owner=state;
    chooseImageComposition(src,'avatar',role.crop).then(crop=>{
-    if(crop&&state===owner&&state.chatRoles?.includes(role)&&role.avatar===src){role.crop=crop;update();}
+    if(crop&&state===owner&&state.chatRoles?.includes(role)&&role.avatar===src){role.crop=crop;refreshChatTiles();update();}
    }).catch(error=>toast(error.message));
    return;
   }
@@ -5397,7 +5425,7 @@ async function editImageComposition(key){
    const crop=await chooseImageComposition(src,key,project.imageCrops?.[key]);
    if(!crop || state!==project || state[key]!==src)return;
    (state.imageCrops ??= {})[key]=crop;
-   update();
+   refreshChatTiles();update();
  }catch(e){toast(e.message||'无法读取图片')}
 }
 function pic(c,src,x,y,w,h,r=18,crop){c.save();c.beginPath();c.roundRect(x,y,w,h,r);c.clip();const im=imageFor(src);if(im){const p=imagePlacement(im.naturalWidth||im.width,im.naturalHeight||im.height,w,h,crop);c.drawImage(im,x+p.x,y+p.y,p.width,p.height)}else{c.fillStyle='#34303e';c.fillRect(x,y,w,h);text(c,'P',x+w*.32,y+h*.65,w*.45,'#b5a3f3','600')}c.restore()}
@@ -9663,6 +9691,7 @@ const Workspace = (() => {
   }
 
   function refreshAssets() {
+    refreshChatTiles();
     const inventory=[...ProjectMedia.legacyVisible(),...ProjectMedia.visible()];
     const {module}=state;
     const call=module==='call';
