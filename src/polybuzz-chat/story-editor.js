@@ -1,6 +1,7 @@
 'use strict';
 
 const StoryEditor = (() => {
+  const largeEditor = matchMedia('(min-width: 1050px)');
   const track = $('#storyTrack');
   const viewport = $('#storyViewport');
   const inspector = $('#storyInspector');
@@ -48,8 +49,14 @@ const StoryEditor = (() => {
     renderTypingStatus();
   }
 
-  function reset() {
+  function fitDesktopTimeline() {
+    if (!largeEditor.matches || !viewport.clientWidth || state.module!=='chat' || zoom!==1) return;
+    baseScale=Math.max(18,Math.min(220,viewport.clientWidth/Math.max(1,total()+.5)));
+    axisEnd=0;
+  }
 
+  function reset() {
+    fitDesktopTimeline();
     focus = preview = null;
     holdDrag=null;
     axisEnd = 0;
@@ -88,7 +95,7 @@ const StoryEditor = (() => {
     const visibleWidth = viewport.clientWidth || 400;
     px = drag?.scale ?? baseScale*zoom;
     const width = Math.max(visibleWidth,duration*px);
-    const minimumStep = zoom === 1 ? 3 : 0;
+    const minimumStep = zoom === 1 && px < 80 ? 3 : 0;
     const step = [0.1,.25,.5,1,2,3,5,10,15,30,60,120,300,600].find(value => value >= minimumStep && value * px >= 56) || 600;
     const subdivisions = step === 3 ? 6 : 5;
     const format = t => step < 1 ? t.toFixed(2).replace(/0$/, '') + 's'
@@ -804,6 +811,7 @@ const StoryEditor = (() => {
     return {spans, typing, rows:rowEnds.length};
   }
 
+  const messageRowHeight = () => largeEditor.matches ? 32 : 26;
   function bubbleBlock(span, i) {
     const {kind,index,message,start,end,row,first,last}=span;
     const selected=focus?.kind==='message'&&focus.owner===kind&&focus.index===index;
@@ -811,7 +819,7 @@ const StoryEditor = (() => {
     const width=(end-start)*px;
     const name=localizedText(message);
     const edge=(op,label,side)=>`<button class="story-edge ${side}" data-story-op="${op}" ${data} title="${label}" aria-label="${label}">⋮</button>`;
-    return `<div class="story-bubble${selected?' is-selected':''}${width<26?' is-narrow':''}" style="left:${start*px}px;width:${width}px;top:${4+row*26}px">
+    return `<div class="story-bubble${selected?' is-selected':''}${width<26?' is-narrow':''}" style="left:${start*px}px;width:${width}px;top:${4+row*messageRowHeight()}px">
       <button class="story-bubble-body" data-story-op="message" ${data} aria-pressed="${selected}" title="${esc(name)} · ${seconds(start)} – ${seconds(end)}">${esc(name)}</button>
       ${first?edge('message-start','裁剪气泡起点','left'):''}${last?edge('message-end','裁剪气泡终点','right'):''}</div>`;
   }
@@ -868,7 +876,7 @@ const StoryEditor = (() => {
       Workspace.updateInspector();
       renderTypingStatus();
     }
-    track.closest('.story-grid').style.setProperty('--message-height',Math.max(38,(rows+(typing.length?1:0))*26+8)+'px');
+    track.closest('.story-grid').style.setProperty('--message-height',Math.max(38,(rows+(typing.length?1:0))*messageRowHeight()+8)+'px');
     const markers = cue ? [['prompt','文案'], ...(active.mode !== 'text' ? [['options','选项']] : []),
       ...(active.mode === 'choose' ? [['click','点击']] : []), ...(active.mode === 'choose' && active.result !== 'none' ? [['result','结果']] : [])] : [];
     track.style.width = width + 'px';
@@ -2428,6 +2436,7 @@ const StoryEditor = (() => {
   new ResizeObserver(() => {
     const width=viewport.clientWidth;
     if(!editorReady||drag||width===lastWidth)return;
+    if(!viewport.scrollLeft)fitDesktopTimeline();
     lastWidth=width;
     render();
   }).observe(viewport);

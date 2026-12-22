@@ -14,7 +14,7 @@ const assert=require('node:assert/strict');
  assert.equal(await count(),initial+1);
  await page.click('[data-story-command="delete-message"]');
  assert.equal(await count(),initial);
- await page.click('[data-story-command="undo"]');
+ await page.click('#historyBack');
  assert.equal(await count(),initial+1);
  await page.click('#historyBack');
  assert.equal(await count(),initial);

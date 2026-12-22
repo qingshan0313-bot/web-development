@@ -1,3 +1,4 @@
+import { mountEditorWorkspace } from "./editor-workspace.js";
 import { mediaWindow, paintMedia } from "./media-slot.js";
 import { categories, tools, searchTools, readToolIds, rememberTool } from "./tool-catalog.js";
 import { endcardScenes, addFrameMaterial, sharedFrameMaterials } from "./endcard-scenes.js";
@@ -2291,6 +2292,7 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
       settingsHeading.append(actions);
     }
   }
+  mountEditorWorkspace(workspace, id, toolController.signal);
   oldHeading?.remove();
   $(".back-button", workspace)?.remove();
   const heading = $("#breadcrumb-current");
