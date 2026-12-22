@@ -72,7 +72,7 @@
     builtinPreset('explore-v1','探索页 · 本期 8 位角色',{module:'home',homeLocale:'en',cards:HomeExplore.cards(),...HomeExplore.playbackDefaults,scrollSpeed:130,statusTime:'9:41',homeSearchMode:'expanded',homeSearchText:HomeLocale.ui({homeLocale:'en'}).search}),
     ...FemaleExplorePresets.map(({id,title,project})=>builtinPreset(id,title,project)),
     builtinPreset('dextter','Dextter',preset),
-    ...chatStoryPresets.map(({id,title,character,intro,turns})=>
+    ...chatStoryPresets.map(({id,title,character,intro,turns,asset=id,delays})=>
       builtinPreset(id,title,{
         ...preset,
         character,
@@ -80,8 +80,8 @@
         voiceBadge:true,
         freeBadge:false,
         bubbleLimit:'0',
-        avatar:`assets/${id}-avatar.webp`,
-        background:`assets/${id}-background.webp`,
+        avatar:`assets/${asset}-avatar.webp`,
+        background:`assets/${asset}-background.webp`,
         endHold:2.1,
         messages:turns.map((text,index)=>{
           const user=index%2===1;
@@ -89,7 +89,7 @@
             role:user?'user':'char',
             type:'text',
             mode:'pop',
-            delay:index===0?.4:index===1?2.6:user?.85:.55,
+            delay:delays?.[index] ?? (index===0?.4:index===1?2.6:user?.85:.55),
             cps:user?23:14,
             text
           };

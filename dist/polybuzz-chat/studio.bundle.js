@@ -10287,7 +10287,75 @@ const chatStoryPresets = [
       'You barely spoke to me that day.',
       '*He laughs under his breath.* “You brought me a slice of your cake. I was trying really hard to stay mad at you.”'
     ]
-  }
+  },
+  {
+    id: 'noah-long-way',
+    asset: 'noah',
+    title: 'The Long Way · 第三次路过我家',
+    character: 'Noah',
+    intro: 'You’ve walked past your building three times. He’s finally calling you out.',
+    delays: [.4, 7, 4, 5, 4, 5, 4],
+    turns: [
+      '*The man closing up the flower shop waves at you again. This time Noah waves back. He waits until you’re safely around the corner before he starts laughing.* “Okay, the first time I thought I had the wrong street. The second time I figured you wanted to finish your story. What’s our excuse for lap three?”',
+      'Well, you said you’d walk me home. And I happen to know that the second we get to my door you’re going to give me that polite little hug you gave me last Friday.',
+      '*He stops walking.* “You mean the one where you patted me twice on the back and said ‘good game’? I’ve had a whole week to think about that, by the way.”',
+      'I panicked! You put your hand on my waist and I forgot every normal thing a person could possibly say at the end of a date.',
+      'Oh, thank God. I spent the entire ride home trying to work out if you thought we’d just played tennis. Can we try that part again?',
+      '*I take his hand and lead him back to the green door.* Here we are. Lovely evening, Noah. I’d really like you to kiss me goodnight.',
+      '*His thumb brushes your cheek. He kisses you, slowly enough that the light above the door clicks off. In the dark you feel him smile.* “Any chance you live another block away?”'
+    ]
+  },
+  {
+    id: 'ryan-voice-note',
+    asset: 'ryan',
+    title: 'Still Recording · 没剪掉的那句晚安',
+    character: 'Ryan',
+    intro: 'Your best friend listened to all three minutes of the voice note. Even the last six seconds.',
+    delays: [.4, 6, 4, 5, 4, 5, 4],
+    turns: [
+      '*At 1:12 a.m. your phone lights up with a call from Ryan. You answer with your face buried in your pillow.* “Before you delete that voice note, I need to know who you were talking to after you said goodnight.”',
+      'My roommate. She was standing in the kitchen eating cereal and looking at me funny. How much of that conversation did you actually hear?',
+      'Just her asking why you always use your pretty voice with me. And then something about what you’d do if I were there. The kettle got a little loud.',
+      'Interesting. Because we don’t own a kettle. You heard every word and now you’re trying to get me to say it twice.',
+      '*There’s a muffled laugh on the other end.* “Yeah. I am. I’ve been getting a goodnight message from you for two years and that’s the first time I’ve heard the ending I wanted.”',
+      'Fine. I said if you were here I’d kiss you halfway through one of those long stories you tell when you’re trying to stay on the phone with me.',
+      'So tomorrow, when I pick you up for breakfast, remind me to tell you about the time my brother and I took the wrong train to Boston. It’s a really long story. You can come in whenever you like.'
+    ]
+  },
+  {
+    id: 'adrian-dedication',
+    asset: 'adrian',
+    title: 'Page 86 · 你写在书里的秘密',
+    character: 'Adrian',
+    intro: 'He returned your book with a reply in the margin.',
+    delays: [.4, 7, 4, 5, 4, 5, 4],
+    turns: [
+      '*Adrian slides your paperback across the café table. There’s a receipt tucked between the pages, right where the heroine finally admits she’s in love with her friend.* “I owe you an apology. I know you said I could write in it, but I’m pretty sure you forgot what you’d already written on page eighty-six.”',
+      'Please tell me it’s something clever about the plot. Actually, judging by the way you’re looking at me, I’m going to need that book back immediately.',
+      'You underlined the part where he takes his glasses off and wrote ‘unfortunately, this works on me too.’ And then, in very small letters, my name.',
+      'In my defense, you took them off to clean them that day and kept looking straight at me while I was trying to explain something. I lost my place twice.',
+      '*He turns the book toward you. Under your faded pencil marks, in neat blue ink, he’s written a single line.* “I could’ve cleaned them in about five seconds.”',
+      'You knew? Adrian, I went home that afternoon and spent an hour looking up the answer to a question you apparently already knew the answer to.',
+      '*He takes off his glasses and folds them carefully beside your cup.* “I still have one question. If I move over to your side of the table, are you going to keep pretending to read?”'
+    ]
+  },
+  {
+    id: 'cole-photo-strip',
+    asset: 'cole',
+    title: 'Four Frames · 最后一张别躲',
+    character: 'Cole',
+    intro: 'You and Cole have one photo strip and very different ideas about who gets to keep it.',
+    delays: [.4, 6, 4, 5, 4, 5, 4],
+    turns: [
+      '*Outside the arcade, Cole holds the photo strip up to the neon sign. In the first picture you’re both laughing. In the second you’re fixing his collar. By the third he’s looking at your mouth.* “I think we should establish right now that I paid for these.”',
+      'And I won you that ridiculous stuffed duck you’ve been carrying around all evening. Hand them over. I want to see what happened in the last one.',
+      '*He lets you take the strip. In the fourth picture his lips are pressed to your cheek and your eyes are squeezed shut.* “For the record, you turned your head at the very last second.”',
+      'Because you said ‘look at the camera’! I thought we were doing one nice picture for your fridge. Were you actually trying to kiss me?',
+      'I had a whole plan. Win you something cute, ask if I could kiss you, walk you home. Then you beat my high score and won me a duck and I got a little flustered.',
+      '*I slip the pictures into his jacket pocket and pull back the curtain.* I’ve got enough change for another round. You can skip straight to the question this time.',
+      '*Cole sets the duck on the tiny bench facing the wall. He drops the coins into your palm and gently closes your fingers around them.* “Can I kiss you before we start? I’d like a minute without a countdown.”'
+    ]
+  },
 ];
 
 ;
@@ -10544,7 +10612,7 @@ if(typeof module!=='undefined')module.exports=PresetApply;
     builtinPreset('explore-v1','探索页 · 本期 8 位角色',{module:'home',homeLocale:'en',cards:HomeExplore.cards(),...HomeExplore.playbackDefaults,scrollSpeed:130,statusTime:'9:41',homeSearchMode:'expanded',homeSearchText:HomeLocale.ui({homeLocale:'en'}).search}),
     ...FemaleExplorePresets.map(({id,title,project})=>builtinPreset(id,title,project)),
     builtinPreset('dextter','Dextter',preset),
-    ...chatStoryPresets.map(({id,title,character,intro,turns})=>
+    ...chatStoryPresets.map(({id,title,character,intro,turns,asset=id,delays})=>
       builtinPreset(id,title,{
         ...preset,
         character,
@@ -10552,8 +10620,8 @@ if(typeof module!=='undefined')module.exports=PresetApply;
         voiceBadge:true,
         freeBadge:false,
         bubbleLimit:'0',
-        avatar:`assets/${id}-avatar.webp`,
-        background:`assets/${id}-background.webp`,
+        avatar:`assets/${asset}-avatar.webp`,
+        background:`assets/${asset}-background.webp`,
         endHold:2.1,
         messages:turns.map((text,index)=>{
           const user=index%2===1;
@@ -10561,7 +10629,7 @@ if(typeof module!=='undefined')module.exports=PresetApply;
             role:user?'user':'char',
             type:'text',
             mode:'pop',
-            delay:index===0?.4:index===1?2.6:user?.85:.55,
+            delay:delays?.[index] ?? (index===0?.4:index===1?2.6:user?.85:.55),
             cps:user?23:14,
             text
           };
