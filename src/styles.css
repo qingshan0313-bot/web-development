@@ -3380,3 +3380,7 @@ dialog.ec::backdrop{background:#13182080}
   .topbar-right .button { padding-inline: 6px; }
   .topbar .help-button { padding: 2px; width: 21px; }
 }
+#recent-list .recent-item { display:inline-flex; align-items:stretch; }
+#recent-list [data-recent-tool] { border-radius:6px 0 0 6px; padding-right:6px; }
+#recent-list [data-remove-recent] { border-radius:0 6px 6px 0; padding:0 8px; min-width:30px; font-size:16px; }
+#recent-list button:focus-visible { position:relative; outline:2px solid var(--accent); }
