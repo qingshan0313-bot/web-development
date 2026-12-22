@@ -2049,6 +2049,7 @@ const StoryEditor = (() => {
           <details data-compare><summary>按原片时间对照新旧台词</summary><div data-changes></div></details>
         </details>
         <select data-review-clip aria-label="按原片筛选"><option value="">全部片段</option></select>
+        <button type="button" data-undo-cut hidden>撤销分句调整</button>
         <p data-review-count role="status" tabindex="-1"></p>
         <details class="voice-search"><summary>查找与替换台词</summary>
           <div><input type="search" data-find-line placeholder="查找原文" aria-label="查找原文">
@@ -2139,7 +2140,8 @@ const StoryEditor = (() => {
           box.type='checkbox';
           box.checked=true;
           box.onchange=()=>{result.include=box.checked;refreshLines();};
-          label.append(box,'片段 '+result.number+' · '+result.source+'（原 '+result.original.length+' → 新 '+result.messages.length+'）');
+          result.lineCount=document.createTextNode('');
+          label.append(box,'片段 '+result.number+' · '+result.source+'（原 '+result.original.length+' → 新 ',result.lineCount,'）');
           checklist.append(label);
         }
         function renderChanges(){
@@ -2187,6 +2189,7 @@ const StoryEditor = (() => {
           setTimeout(()=>URL.revokeObjectURL(link.href),30000);
         };
         function updateScope(){
+          for(const item of results)item.lineCount.data=String(item.messages.length);
           const chosen=selected();
           const count=chosen.reduce((sum,r)=>sum+r.messages.length,0);
           const replaced=chosen.reduce((sum,r)=>sum+r.original.length,0);
@@ -2252,12 +2255,14 @@ const StoryEditor = (() => {
           source=null;
         }
         dialog.addEventListener('close',()=>audio?.close(),{once:true});
+        const cutHistory=[];
+        const undoCut=review.querySelector('[data-undo-cut]');
         const rows=results.flatMap(({id,messages,samples},index)=>{
           const clip=all.find(c=>c.id===id);
           const origin='片段 '+(all.indexOf(clip)+1)+' · '+(ProjectMedia.find(clip.assetId)?.name||'视频');
           const clipKey=String(index+1);
           clipFilter.add(new Option(origin,clipKey));
-          return messages.map(message=>{
+          function makeRow(message){
             const from=Math.max(0,message.at-clip.from);
             const to=Math.min(clip.to-clip.from,message.speechEnd-clip.from);
             const pitch=bubblePitch(samples,from,to);
@@ -2266,7 +2271,9 @@ const StoryEditor = (() => {
             at.type='button';
             at.textContent='▶ '+from.toFixed(2)+'s';
             at.dataset.label=at.textContent;
-            at.onclick=async()=>{
+            at.onclick=()=>listenPart(at,from,to);
+            async function listenPart(button,left,right){
+              const at=button;
               const same=playing===at;
               stopSample();
               if(same)return;
@@ -2276,7 +2283,7 @@ const StoryEditor = (() => {
                 audio??=new AudioContext();
                 await audio.resume();
                 if(playing!==at||!dialog.open)return;
-                const part=samples.subarray(Math.floor(from*16000),Math.ceil(to*16000));
+                const part=samples.subarray(Math.floor(left*16000),Math.ceil(right*16000));
                 const buffer=audio.createBuffer(1,part.length,16000);
                 buffer.copyToChannel(part,0);
                 source=audio.createBufferSource();
@@ -2338,11 +2345,119 @@ const StoryEditor = (() => {
             const title=document.createElement('summary');
             title.textContent='音高依据';
             evidence.append(title);
-            text.append(field,evidence);
+            const timing=document.createElement('details');
+            timing.className='voice-timing';
+            timing.innerHTML=`<summary>分句与时间</summary>
+              <small>先在台词中放置光标，再设置句内切点。调整会重置分配与替换的撤销记录。</small>
+              <label>距句首（秒）<input type="number" data-offset step="0.001" min="0.001"></label>
+              <div><button type="button" data-audition>试听后半句</button>
+              <button type="button" data-cut>按光标拆句</button>
+              <button type="button" data-join>合并下句</button></div>
+              <small>与下一句的共用边界</small>
+              <div><button type="button" data-move="-100">提前 0.1 秒</button>
+              <button type="button" data-move="100">延后 0.1 秒</button></div>
+              <small role="alert"></small>`;
+            const offset=timing.querySelector('[data-offset]');
+            const duration=Math.round((to-from)*1000);
+            offset.max=String((duration-1)/1000);
+            offset.value=String(Math.floor(duration/2)/1000);
+            const warn=value=>{timing.querySelector('[role=alert]').textContent=value;};
+            function cutPoint(){
+              if(!offset.value||!offset.validity.valid||!Number.isFinite(duration)||duration<2){
+                warn('切点须在句内，至少为两边各保留 1 毫秒。');
+                return null;
+              }
+              warn('');
+              return Math.round((message.at+offset.valueAsNumber)*1000)/1000;
+            }
+            const sample=timing.querySelector('[data-audition]');
+            sample.dataset.label=sample.textContent;
+            sample.onclick=()=>{
+              const point=cutPoint();
+              if(point!==null)listenPart(sample,point-clip.from,to);
+            };
+            function edit(action,delta=0){
+              const pos=messages.indexOf(message);
+              const following=messages[pos+1];
+              if(message.at<clip.from||!(message.speechEnd>message.at&&message.speechEnd<=clip.to))
+                return warn('本句时间超出片段或时长无效。');
+              if(action==='cut'){
+                const point=cutPoint();
+                if(point===null)return;
+                const cursor=field.selectionStart;
+                const left=message.text.slice(0,cursor),right=message.text.slice(cursor);
+                const boundary=new Intl.Segmenter().segment(message.text).containing(cursor);
+                if(!left.trim()||!right.trim()||field.selectionEnd!==cursor||
+                  boundary?.index!==cursor)
+                  return warn('请在两个完整字符之间单击，前后都要有文字。');
+                return change(1,[{...message,text:left,speechEnd:point},{...message,text:right,at:point}]);
+              }
+              if(!following)return warn('本片段没有下一句，无法跨片调整。');
+              if(rows[rows.indexOf(item)+1]?.row.hidden)return warn('请先显示下一句再调整。');
+              if(!(following.at>=message.speechEnd&&following.speechEnd>following.at&&following.speechEnd<=clip.to))
+                return warn('相邻台词时间重叠或越界，未修改。');
+              if(action==='join'){
+                if(message.role!==following.role||message.speakerId!==following.speakerId)
+                  return warn('身份不同，请先核对角色。');
+                const space=/[a-zÀ-ž0-9]$/i.test(message.text)&&/^[a-zÀ-ž0-9]/i.test(following.text)?' ':'';
+                return change(2,[{...message,text:message.text+space+following.text,speechEnd:following.speechEnd}]);
+              }
+              if(Math.abs(message.speechEnd-following.at)>1e-6)return warn('两句没有共用边界。');
+              const point=(Math.round(following.at*1000)+delta)/1000;
+              if(point<=message.at||point>=following.speechEnd)return warn('调整会使台词时长不足，未修改。');
+              change(2,[{...message,speechEnd:point},{...following,at:point}]);
+            }
+            timing.querySelector('[data-cut]').onclick=()=>edit('cut');
+            timing.querySelector('[data-join]').onclick=()=>edit('join');
+            for(const button of timing.querySelectorAll('[data-move]'))button.onclick=()=>edit('move',Number(button.dataset.move));
+            text.append(field,evidence,timing);
             row.append(at,badge,text,keep);
-            return {row,assign,pitch,message,badge,field,clipKey,keep,evidence,result:results[index]};
-          });
+            const item={row,assign,pitch,message,badge,field,clipKey,keep,evidence,result:results[index]};
+            function change(remove,after){
+              const start=rows.indexOf(item);
+              const before=rows.slice(start,start+remove);
+              const updated=after.map((m,i)=>{
+                const fresh=makeRow(m);
+                fresh.assign(m.role==='user',remove!==after.length||before[i].badge.dataset.uncertain==='true');
+                describePitch(fresh);
+                return fresh;
+              });
+              cutHistory.push({before,updated,messages,snapshot:JSON.stringify(after)});
+              if(cutHistory.length>20)cutHistory.shift();
+              replaceRows(before,updated,messages);
+            }
+            return item;
+          }
+          return messages.map(makeRow);
         });
+        function replaceRows(oldItems,newItems,messages){
+          stopSample();
+          const index=rows.indexOf(oldItems[0]);
+          const pos=messages.indexOf(oldItems[0].message);
+          messages.splice(pos,oldItems.length,...newItems.map(item=>item.message));
+          rows.splice(index,oldItems.length,...newItems);
+          oldItems[0].row.before(...newItems.map(item=>item.row));
+          oldItems.forEach(item=>item.row.remove());
+          history.length=0;
+          undo.disabled=true;
+          lastBatch=[];
+          undoLines.disabled=true;
+          undoCut.hidden=!cutHistory.length;
+          filtered=false;
+          clipFilter.value=newItems[0].clipKey;
+          updateFilter();
+          const panel=newItems[0].row.querySelector('.voice-timing');
+          panel.open=true;
+          newItems[0].field.focus();
+        }
+        undoCut.onclick=()=>{
+          const entry=cutHistory.at(-1);
+          if(!entry)return;
+          if(entry.snapshot!==JSON.stringify(entry.updated.map(item=>item.message))&&
+             !confirm('这些台词在调整后又被修改过。撤销分句也会还原这些台词的文字和身份，继续吗？'))return;
+          cutHistory.pop();
+          replaceRows(entry.updated,entry.before,entry.messages);
+        };
         const find=review.querySelector('[data-find-line]');
         const replacement=review.querySelector('[data-replacement]');
         const replace=review.querySelector('[data-replace-lines]');
@@ -2417,12 +2532,13 @@ const StoryEditor = (() => {
         const pitches=rows.map(r=>r.pitch).filter(Boolean);
         const low=Math.min(...pitches),high=Math.max(...pitches);
         const threshold=low<170&&high>180&&high-low>45?(low+high)/2:170;
-        for(const {pitch,evidence} of rows){
+        function describePitch({pitch,evidence}){
           evidence.append(pitch?
             '估算中位音高 '+Math.round(pitch)+' Hz，自动分配分界约 '+Math.round(threshold)+' Hz。'+
             (Math.abs(pitch-threshold)<15?'接近分界，建议试听。':'音高仅供参考。'):
             '采样不足，无法估算音高，请试听核对。');
         }
+        rows.forEach(describePitch);
         const distribute=()=>{rows.forEach(({assign,pitch},index)=>{
           if(mode.value==='all')return assign(false);
           if(mode.value==='alternate')return assign(index%2===1);
