@@ -83,7 +83,11 @@ const CallStudio = (() => {
     ]);
     const id = selectionSettings()[key];
     if (id && !choices.some(item => item.id === id)) result.push([id, '素材缺失，需重新导入']);
-    return select(assetNames[key], key, [['', placeholder], ...result]);
+    const control=select(assetNames[key], key, [['', placeholder], ...result]);
+    const asset=choices.find(item=>item.id===id);
+    const src=asset?.thumb||asset?.image;
+    if(type==='audio'||!src)return control;
+    return `<div class="call-media" data-frame-shape="portrait"><span class="frame-window"><img src="${esc(src)}" alt=""></span><div>${control}</div></div>`;
   }
 
   function options(key, label, withPreview = true) {

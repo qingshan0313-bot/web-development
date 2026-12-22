@@ -1,3 +1,4 @@
+import { mediaWindow, paintMedia } from "./media-slot.js";
 import { categories, tools, searchTools, readToolIds, rememberTool } from "./tool-catalog.js";
 import { endcardScenes, addFrameMaterial, sharedFrameMaterials } from "./endcard-scenes.js";
 import { setupEndcard } from "./endcard-ui.js";
@@ -528,8 +529,11 @@ function input(id, value, type = "text", extra = "") {
 function select(id, options, value) {
   return `<select id="${id}">${options.map(([v, t]) => `<option value="${v}" ${String(v) === String(value) ? "selected" : ""}>${t}</option>`).join("")}</select>`;
 }
-function upload(id, title, hint, accept, multiple = false, compact = false) {
-  return `<label class="upload-box ${compact ? "compact" : ""}" tabindex="0" role="button" aria-label="${title}">${icon("upload")}<strong>${title}</strong><small>${hint}</small><input id="${id}" type="file" accept="${accept}" ${multiple ? "multiple" : ""}></label>`;
+function upload(id, title, hint, accept, multiple = false, compact = false, shape = "source") {
+  const kind = multiple ? "batch" : accept.startsWith("audio/") ? "audio"
+    : accept.startsWith("image/") ? "image" : accept.startsWith("video/") ? "video" : "file";
+  const visual = kind === "image" || kind === "video";
+  return `<label data-frame-shape="${visual ? shape : "square"}" data-media-kind="${kind}" class="upload-box ${compact ? "compact" : ""}" tabindex="0" role="button" aria-label="${title}">${mediaWindow(kind)}<strong>${title}</strong><small>${hint}</small><input id="${id}" type="file" accept="${accept}" ${multiple ? "multiple" : ""}></label>`;
 }
 function exportButton(label = "导出 PNG") {
   return `<button id="export" class="button primary export-button">${icon("download")}${label}</button>`;
@@ -1084,6 +1088,7 @@ function setupCompose() {
     }
   });
   function renderBackground() {
+    paintMedia($("#background"), background);
     const status = $("#background-status");
     status.hidden = !background;
     status.innerHTML = background
@@ -1590,7 +1595,7 @@ function setupPolaroid() {
       "photo",
       "添加你的照片",
       "JPG / PNG / WebP · 可先体验示例",
-      "image/*",
+      "image/*", false, false, "square",
     ) +
       field(
         "照片注释",
@@ -1610,6 +1615,7 @@ function setupPolaroid() {
   let photo = null,
     revision = 0;
   function draw() {
+    paintMedia($("#photo"), photo);
     ctx.fillStyle = $("#paper-color").value;
     ctx.fillRect(0, 0, 1080, 1280);
     if (photo) coverImage(ctx, photo, 70, 70, 940, 940);
@@ -2019,6 +2025,7 @@ function setupPalette() {
     if (colors[0]) setColor(colors[0]);
   }
   function drawImage() {
+    paintMedia($("#palette-image"), image);
     if (!image) {
       canvas.width = 1000;
       canvas.height = 650;

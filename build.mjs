@@ -22,6 +22,7 @@ const browserFiles = [
   "chatgpt-icon.svg",
 ];
 const modules = [
+  "media-slot",
   "tool-catalog",
   "subtitle-model",
   "undo-history",
@@ -97,7 +98,7 @@ await writeFile(new URL(chatBundleName, browserOutput), chatBundle);
 const fingerprint = bytes => createHash("sha256").update(bytes).digest("hex").slice(0, 16);
 chatHTML = chatHTML.replace(chatScriptTag, () => "");
 chatHTML = chatHTML.replace("</body>", `<script defer src="studio.bundle.js?v=${fingerprint(chatBundle)}"></script></body>`);
-const chatStyles = ["style.css", "interaction-design.css", "frame-host.css"];
+const chatStyles = ["media-slot.css","style.css", "interaction-design.css", "frame-host.css"];
 for (const file of chatStyles) {
   const bytes = await readFile(new URL(file, chatOutput));
   chatHTML = chatHTML.replace(new RegExp('href="' + file.replace(".", "\\.") + '(?:\\?[^"]*)?"'), `href="${file}?v=${fingerprint(bytes)}"`);
@@ -133,7 +134,7 @@ console.log(
 );
 
 const indexURL = new URL("index.html", browserOutput);
-const versioned = [...browserFiles.filter((file) => /\.(css|svg|js)$/.test(file)), "app.bundle.js"];
+const versioned = ["polybuzz-chat/media-slot.css",...browserFiles.filter((file) => /\.(css|svg|js)$/.test(file)), "app.bundle.js"];
 let index = await readFile(indexURL, "utf8");
 for (const file of versioned) {
   const bytes = await readFile(new URL(file, browserOutput));
@@ -149,7 +150,7 @@ if (!sitesBuild) {
   const compressGzip = promisify(gzip);
   const brotliOptions = { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } };
   await mkdir(new URL("polybuzz-chat/", compressedOutput), { recursive: true });
-  await Promise.all(["index.html", ...versioned.filter((file) => !file.endsWith(".svg")), "polybuzz-chat/index.html", chatBundleName, ...chatStyles.map(file => `polybuzz-chat/${file}`)].map(async (file) => {
+  await Promise.all(["index.html", ...versioned.filter((file) => !file.endsWith(".svg")), "polybuzz-chat/index.html", chatBundleName, ...chatStyles.filter(file => file !== "media-slot.css").map(file => `polybuzz-chat/${file}`)].map(async (file) => {
     const bytes = await readFile(new URL(file, browserOutput));
     const [br, gz] = await Promise.all([compressBrotli(bytes, brotliOptions), compressGzip(bytes, { level: 9 })]);
     await Promise.all([

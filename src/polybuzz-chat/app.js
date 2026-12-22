@@ -129,12 +129,13 @@ function update(){
 }
 function pageDuration(value){return Math.min(120,Math.max(1,Number(value)||1));}
 function field(label,key,value,type='text'){const bounds=key==='duration'?' min="1" max="120" step="any"':'';return `<div class="field"><label for="field-${key}">${label}</label><input id="field-${key}" data-key="${key}" type="${type}"${bounds} value="${esc(value)}"></div>`}
-function upload(label,key,value){
- const media=key==='background';
- const accept=media?'image/*,video/*,.mp4,.mov,.m4v,.webm':'image/*';
- const hint=media?'拖入图片或视频，或选择文件':'拖入图片，或选择文件';
- const detail=media?'<p class="subtle">图片和视频都会添加到时间轴的「背景」轨。</p>':'';
- return `<label>${label}</label><div class="upload">${value?`<img src="${esc(value)}" alt="${label}">`:''}<label class="file-drop" data-file-drop><span>${hint}</span><input type="file" accept="${accept}" data-upload="${key}" aria-label="${label}"></label>${value?`<button class="small" data-compose="${key}">裁剪</button><button class="small" data-clear="${key}">移除</button>`:''}</div>${detail}`;
+function rolePicker(src,crop,kind='avatar'){
+ const card=kind==='card';
+ return `<label class="frame-picker file-drop" data-file-drop data-frame-shape="${card?'card':'square'}">
+   ${rolePicture(src,crop,kind)}
+   <span>${src?'更换':'添加'} · ${card?'3:4':'1:1'}</span>
+   <input type="file" accept="image/*" ${card?'data-card-image':'data-inbox-image'} aria-label="${card?'卡片图片':'会话头像'}">
+ </label>`;
 }
 let importingChatBackground=false;
 async function addChatBackgroundFile(file){
@@ -203,12 +204,12 @@ function chatTile(label,key,src,crop){
  const clear=extra?'data-chat-role-action="clear"':'data-clear="'+key+'"';
  return `<div class="chat-tile ${bg?'portrait':''}">
   <strong>${label} <small>${bg?'9:16':'1:1'}</small></strong>
-  <label class="file-drop ${src?'filled':''}" ${extra?'data-chat-role-drop':'data-file-drop'}>
+  <label data-frame-shape="${bg?'portrait':'square'}" class="file-drop ${src?'filled':''}" data-file-drop>
    ${src?(bg?'<img src="'+esc(src)+'" alt="">':rolePicture(src,crop)):''}
    <span class="tile-action"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5q0 2 2 2h12q2 0 2-2v-5"/></svg>${action}</span>
    <input type="file" accept="${bg?'image/*,video/*,.mp4,.mov,.m4v,.webm':'image/*'}" ${extra?'data-chat-role-image':'data-upload="'+key+'"'} aria-label="${label}">
   </label>
-  ${bg?'<small>图片或视频 · 添加到背景轨</small>':src?`<div><button type="button" class="small" ${controls}>裁剪</button> <button type="button" class="small" ${clear}>移除</button></div>`:'<small>点击或拖入图片</small>'}
+  ${bg?`<small>${src?'预览末段 · ':''}图片或视频<br>添加到背景轨</small>`:src?`<div><button type="button" class="small" ${controls}>裁剪</button> <button type="button" class="small" ${clear}>移除</button></div>`:'<small>点击或拖入图片</small>'}
  </div>`;
 }
 function chatBackgroundTile(){
@@ -217,12 +218,12 @@ function chatBackgroundTile(){
  return chatTile('聊天背景','background',last?asset?.thumb||asset?.image:state.background);
 }
 function refreshChatTiles(){
- if(state.module!=='chat')return;
+ if(!['chat','create'].includes(state.module))return;
  const editorRoot=$('#editor');
  const bg=editorRoot.querySelector('.chat-tile.portrait');
  if(bg)bg.outerHTML=chatBackgroundTile();
  for(const image of editorRoot.querySelectorAll('.chat-tile img[data-role-picture]')){
-  const id=image.closest('[data-chat-role]')?.dataset.chatRole;
+  const id=image.closest('[data-chat-role]')?.dataset.chatRole || (state.module==='create'?'char':null);
   const crop=id?chatRoles().find(role=>role.id===id)?.crop:state.imageCrops?.userAvatar;
   image.dataset.rolePicture=JSON.stringify(crop||null);
   refreshRolePictures(image.parentElement);
@@ -231,7 +232,7 @@ function refreshChatTiles(){
 function chatRoleEditor(){
  const roles=chatRoles();
  return field('聊天标题（可选）','chatTitle',state.chatTitle||'')+
-  `<div class="chat-gallery"><section class="chat-roles"><div class="asset-actions chat-role-heading"><strong>聊天角色</strong><button type="button" data-add-chat-role>＋ 新建角色</button></div>
+  `<div class="asset-actions chat-role-heading"><strong>聊天角色</strong><button type="button" data-add-chat-role>＋ 新建角色</button></div><div class="chat-gallery"><section class="chat-roles">
   ${roles.map((role,index)=>`<details class="chat-role" ${index===0?'open':''} data-chat-role="${esc(role.id)}">
     <summary>${esc(role.name||'角色 '+(index+1))}</summary>
     ${chatTile('角色头像',role.id==='char'?'avatar':'role',role.avatar,role.crop)}
@@ -293,15 +294,6 @@ function deleteChatRole(id){
  document.body.append(dialog);
  dialog.showModal();
 }
-$('#editor').addEventListener('drop',event=>{
- const drop=event.target.closest('[data-chat-role-drop]');
- if(!drop||!event.dataTransfer.files.length)return;
- event.preventDefault();
- uploadChatRoleImage(drop.closest('[data-chat-role]').dataset.chatRole,event.dataTransfer.files[0]).catch(error=>toast(error.message));
-});
-$('#editor').addEventListener('dragover',event=>{
- if(event.target.closest('[data-chat-role-drop]')&&event.dataTransfer.types.includes('Files'))event.preventDefault();
-});
 $('#editor').addEventListener('input',event=>{
  const input=event.target;
  if(state.module!=='chat'||exporting)return;
@@ -341,15 +333,15 @@ function refreshRolePictures(root){
  }
 }
 function editor(){
- const common=field('角色名称','character',state.character)+upload('角色头像','avatar',state.avatar);
+
  let html;
  if(state.module==='chat'){
   html=chatRoleEditor()+chatTile('用户头像','userAvatar',state.userAvatar,state.imageCrops?.userAvatar)+chatBackgroundTile()+'</div>'+
    `<label class="check"><input type="checkbox" data-intro-visible ${compositionOpts().intro?'checked':''}> 显示 Intro</label>
    <label>Intro. 角色介绍<textarea data-key="intro">${esc(chatCopy(state,'intro'))}</textarea></label>${state.chatChromeStyle==='co'?'<label class="check"><input type="checkbox" data-key="coChatMore" '+(state.coChatMore===true?'checked':'')+'> 显示 CO 更多菜单</label>':''}`+BackgroundMedia.videoPreferences();
  }else if(state.module==='inbox'){html=InboxStudio.editorHTML();
- }else if(state.module==='home'){html=`<p class="subtle">可在预览画面内滚轮浏览或按住拖动，查看全部角色；点击播放或导出后沿时间轴自动滑动。</p><div class="row">${field('时长 / 秒','duration',state.duration,'number')}<div class="field"><label for="homeScrollMode">滚动曲线</label><select id="homeScrollMode" data-key="homeScrollMode">${[['native','原生滑动'],['linear','匀速'],['accelerating','先慢后快']].map(([value,label])=>`<option value="${value}" ${HomeExplore.scrollMode(state.homeScrollMode)===value?'selected':''}>${label}</option>`).join('')}</select></div></div><section class="home-settings"><p class="subtle">原生滑动会模拟多次上划和松手后的惯性减速。展开的搜索框随首次上划收起，分类栏随后固定在顶部。</p>${field('状态栏时间','statusTime',state.statusTime||'9:41')}<label>搜索栏状态<select data-key="homeSearchMode"><option value="expanded" ${state.homeSearchMode!=='compact'?'selected':''}>展开搜索框</option><option value="compact" ${state.homeSearchMode==='compact'?'selected':''}>仅搜索图标</option></select></label>${field('搜索框文字','homeSearchText',state.homeSearchText??HomeLocale.ui(state).search)}${state.homeStyle==='co'?'<label class="check"><input type="checkbox" data-key="coHomeFilterOpen" '+(state.coHomeFilterOpen===true?'checked':'')+'> 展开 CO 筛选菜单</label>':HomeLocale.editor(state)}<button id="restoreExplore" class="wide">载入本期 8 张角色卡预设</button><p class="subtle">载入会替换当前角色卡；可先保存项目。</p></section>`+state.cards.map((c,i)=>`<div class="message" data-card="${i}"><div class="role-edit-top">${rolePicture(c.image,c.crop,'card')}<label>角色姓名<input data-card-key="name" value="${esc(c.name)}"></label></div><div class="asset-actions role-edit-actions"><label class="role-choose">换图<input type="file" accept="image/*" data-card-image aria-label="卡片图片"></label><button type="button" data-card-crop ${c.image?'':'disabled'}>裁剪角色图</button><button type="button" data-card-image-picker>从素材区换图</button><button type="button" data-share-role-image ${c.image?'':'disabled'}>加入项目素材</button></div><label>一句话剧情简介</label><textarea data-card-key="description">${esc(c.description)}</textarea><label>标签（用 · 分隔）</label><input data-card-key="tag" value="${esc(c.tag)}"><p class="subtle">角色图统一 3:4 裁剪展示；卡片高度随简介和标签自动变化。</p><label>互动量（展示值）</label><input data-card-key="interactions" value="${esc(c.interactions||'0')}"><button class="small" data-remove-card>删除卡片</button></div>`).join('')+`<button id="addCard" class="wide">＋ 添加角色卡</button>`
- }else if(state.module==='create'){html=common+`<label for="create-gender">性别</label><select id="create-gender" data-key="gender">${[['Male','男性'],['Female','女性'],['Non-binary','非二元']].map(([v,label])=>`<option value="${v}" ${v===state.gender?'selected':''}>${label}</option>`).join('')}</select><label for="create-intro">公开介绍</label><textarea id="create-intro" data-key="intro">${esc(state.intro)}</textarea><label for="create-greeting">开场白</label><textarea id="create-greeting" data-key="greeting">${esc(state.greeting)}</textarea>${field('动画时长 / 秒','duration',state.duration,'number')}<p class="subtle">播放时依次模拟填写名称、介绍与开场白，自动滚动表单。</p>`
+ }else if(state.module==='home'){html=`<p class="subtle">可在预览画面内滚轮浏览或按住拖动，查看全部角色；点击播放或导出后沿时间轴自动滑动。</p><div class="row">${field('时长 / 秒','duration',state.duration,'number')}<div class="field"><label for="homeScrollMode">滚动曲线</label><select id="homeScrollMode" data-key="homeScrollMode">${[['native','原生滑动'],['linear','匀速'],['accelerating','先慢后快']].map(([value,label])=>`<option value="${value}" ${HomeExplore.scrollMode(state.homeScrollMode)===value?'selected':''}>${label}</option>`).join('')}</select></div></div><section class="home-settings"><p class="subtle">原生滑动会模拟多次上划和松手后的惯性减速。展开的搜索框随首次上划收起，分类栏随后固定在顶部。</p>${field('状态栏时间','statusTime',state.statusTime||'9:41')}<label>搜索栏状态<select data-key="homeSearchMode"><option value="expanded" ${state.homeSearchMode!=='compact'?'selected':''}>展开搜索框</option><option value="compact" ${state.homeSearchMode==='compact'?'selected':''}>仅搜索图标</option></select></label>${field('搜索框文字','homeSearchText',state.homeSearchText??HomeLocale.ui(state).search)}${state.homeStyle==='co'?'<label class="check"><input type="checkbox" data-key="coHomeFilterOpen" '+(state.coHomeFilterOpen===true?'checked':'')+'> 展开 CO 筛选菜单</label>':HomeLocale.editor(state)}<button id="restoreExplore" class="wide">载入本期 8 张角色卡预设</button><p class="subtle">载入会替换当前角色卡；可先保存项目。</p></section>`+state.cards.map((c,i)=>`<div class="message" data-card="${i}"><div class="role-edit-top">${rolePicker(c.image,c.crop,'card')}<label>角色姓名<input data-card-key="name" value="${esc(c.name)}"></label></div><div class="asset-actions role-edit-actions"><button type="button" data-card-crop ${c.image?'':'disabled'}>裁剪角色图</button><button type="button" data-card-image-picker>从素材区换图</button><button type="button" data-share-role-image ${c.image?'':'disabled'}>加入项目素材</button></div><label>一句话剧情简介</label><textarea data-card-key="description">${esc(c.description)}</textarea><label>标签（用 · 分隔）</label><input data-card-key="tag" value="${esc(c.tag)}"><p class="subtle">角色图统一 3:4 裁剪展示；卡片高度随简介和标签自动变化。</p><label>互动量（展示值）</label><input data-card-key="interactions" value="${esc(c.interactions||'0')}"><button class="small" data-remove-card>删除卡片</button></div>`).join('')+`<button id="addCard" class="wide">＋ 添加角色卡</button>`
+ }else if(state.module==='create'){html=chatTile('角色头像','avatar',state.avatar,state.imageCrops?.avatar)+field('角色名称','character',state.character)+`<label for="create-gender">性别</label><select id="create-gender" data-key="gender">${[['Male','男性'],['Female','女性'],['Non-binary','非二元']].map(([v,label])=>`<option value="${v}" ${v===state.gender?'selected':''}>${label}</option>`).join('')}</select><label for="create-intro">公开介绍</label><textarea id="create-intro" data-key="intro">${esc(state.intro)}</textarea><label for="create-greeting">开场白</label><textarea id="create-greeting" data-key="greeting">${esc(state.greeting)}</textarea>${field('动画时长 / 秒','duration',state.duration,'number')}<p class="subtle">播放时依次模拟填写名称、介绍与开场白，自动滚动表单。</p>`
  }else html=CallStudio.editor();
  $('#editor').innerHTML=html;
  $('#projectName').value=state.name;

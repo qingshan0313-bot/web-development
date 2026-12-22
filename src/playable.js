@@ -1,3 +1,4 @@
+import { showMediaURL } from "./media-slot.js";
 import { PLAYABLE_MAX_EXPORT_BYTES, estimatePlayableExport, inferPlayableMime,
   inspectPlayableAsset, lintPlayableDocument, playableBudgetMessage, playableFilename,
   readPlayableAssets, triggerPlayableDownload, validatePlayableDestinations,
@@ -213,7 +214,7 @@ export function setupPlayable({
   const frameTools = id =>
     `<button type="button" class="button secondary mini ad-frame-tools" data-frame-slot="${id}">转 9:16 · 画面生视频</button>`;
   const fileBox = (id, title) =>
-    '<div class="ad-picker">' + upload("ad-" + id, title, "竖屏 MP4 · 建议 720p", "video/mp4", false, true)
+    '<div class="ad-picker">' + upload("ad-" + id, title, "竖屏 MP4 · 建议 720p", "video/mp4", false, true, "portrait")
       + '<button type="button" hidden id="ad-' + id + '-remove" aria-label="移除' + title + '">×</button></div>' + frameTools(id);
   const presets = {
     branch: [
@@ -288,7 +289,7 @@ export function setupPlayable({
     const brandingId = prefix(m, "brand"), logoId = prefix(m, "logo");
     return '<details open id="ad-' + m + '-branding"><summary>品牌与 Logo</summary>'
       + field("品牌名（可留空）", input("ad-" + brandingId, name, "text", 'maxlength="120" placeholder="不显示品牌名"'))
-      + '<div class="ad-picker">' + upload("ad-" + logoId, "Logo", "PNG / WebP / JPG", accept("logo"), false, true)
+      + '<div class="ad-picker">' + upload("ad-" + logoId, "Logo", "PNG / WebP / JPG", accept("logo"), false, true, "logo")
       + '<button type="button" hidden id="ad-' + logoId + '-remove" aria-label="移除 Logo">×</button></div></details>';
   }
   function templateFields(m) {
@@ -313,7 +314,7 @@ export function setupPlayable({
     );
     const assets = names(m).filter(k => k !== "logo").map(k => {
       const id = prefix(m, k);
-      return '<div class="ad-picker">' + upload("ad-" + id, label(k), k === "art" ? "图片 / MP4 · 可选" : "可选", accept(k), false, true)
+      return '<div class="ad-picker">' + upload("ad-" + id, label(k), k === "art" ? "图片 / MP4 · 可选" : "可选", accept(k), false, true, k === "logo" ? "logo" : "portrait")
         + '<button type="button" hidden id="ad-' + id + '-remove" aria-label="移除' + label(k) + '">×</button></div>'
         + (k === "art" ? frameTools(id) : "");
     });
@@ -347,7 +348,7 @@ export function setupPlayable({
       ),
     );
     const picker = (k) =>
-      `<div class="ad-picker">${upload("ad-" + prefix(m, k), label(k), k === "art" ? "JPG / PNG / WebP / MP4" : k === "logo" ? "PNG / WebP / JPG" : "MP3 / M4A", accept(k), false, true)}<button type="button" hidden id="ad-${prefix(m, k)}-remove" aria-label="移除${label(k)}">×</button></div>` + (k === "art" ? frameTools(prefix(m, k)) : "");
+      `<div class="ad-picker">${upload("ad-" + prefix(m, k), label(k), k === "art" ? "JPG / PNG / WebP / MP4" : k === "logo" ? "PNG / WebP / JPG" : "MP3 / M4A", accept(k), false, true, k === "logo" ? "logo" : "portrait")}<button type="button" hidden id="ad-${prefix(m, k)}-remove" aria-label="移除${label(k)}">×</button></div>` + (k === "art" ? frameTools(prefix(m, k)) : "");
     return `<div hidden id="ad-${m}"><p class="ad-help">${m === "rin" ? "两次自由输入 · 点按或滑动日文假名键" : "两轮 A/B 选择 · 四条路径汇合"}。</p>${brandPanel(m, "AI Chat") + names(m).slice(0, 3).filter(k => k !== "logo").map(picker).join("")}${m === "branch" ? "<details><summary>角色配音 · 6 段</summary>" + names(m).slice(3).map(picker).join("") + "</details>" : ""}
  <details open><summary>互动文案</summary>${text.slice(0, -8).join("")}</details>
  <details><summary>结束页</summary>${text.slice(-8, -2).filter((_, i) => entries.at(i - 8)[0] !== "brand").join("")}</details>${text.slice(-2).join("")}</div>`;
@@ -655,8 +656,9 @@ export function setupPlayable({
           : k === "logo"
             ? "PNG / WebP / JPG"
             : "MP3 / M4A");
-      if (!file) continue;
+      if (!file) { showMediaURL($(id), null); continue; }
       const url = URL.createObjectURL(file);
+      showMediaURL($(id), file, url);
       urls.push(url);
       mediaData[k] = url;
     }
@@ -844,6 +846,8 @@ export function setupPlayable({
       urls.push(url);
       return url;
     });
+    const keys = [c.chat ? "chat-a" : "a", "b", logoId];
+    [a,b,logo].forEach((url,i) => showMediaURL($(keys[i]), list[i], url));
     $("preview").srcdoc = build({ ...c, preview: true, a, b, logo });
     if (a) showEstimate(descriptors, map => build({ ...c, ...map }));
     else {
