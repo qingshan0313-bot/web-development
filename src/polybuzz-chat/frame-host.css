@@ -401,3 +401,13 @@ dialog.recognition-dialog {width:min(487px,calc(100vw - 20px));max-height:min(86
   .recognition-review li > span {grid-row:2;grid-column:1/-1}
   .recognition-review [data-keep] {justify-self:end}
 }
+.voice-search {margin:8px 0}
+.voice-search summary {cursor:pointer;font-weight:600}
+.voice-search > div {display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
+.voice-search input {flex:1 1 110px;min-width:0}
+.voice-search button {padding:5px 8px}
+.recognition-review li textarea {display:block;width:100%;box-sizing:border-box;min-height:36px;resize:vertical;font:inherit;padding:6px;field-sizing:content}
+.recognition-review li.voice-match {background:#fff5d6}
+.recognition-review li.voice-current {box-shadow:inset 3px 0 #2862d3}
+.recognition-review [aria-invalid=true] {border-color:#ab2525}
+.recognition-review [data-line-error] {color:#ab2525}

@@ -2032,7 +2032,14 @@ const StoryEditor = (() => {
         <option value="alternate">交替分配（角色先说）</option>
         <option value="all">全部角色</option></select>
         <button type="button" data-swap>互换全部</button><button type="button" data-role-undo disabled>撤销分配</button><button type="button" data-pending aria-pressed="false">仅待核对</button></div>
-        <p class="recognition-note">按音高估算，带 ? 的请核对。点时间试听，点身份切换，点「确认」保留当前身份。切换分配方式会重置修改，可撤销。</p><ol></ol></section>
+        <p class="recognition-note">按音高估算，带 ? 的请核对。点时间试听，点身份切换，点「确认」保留当前身份。切换分配方式只重置身份。可直接修改台词。</p>
+        <details class="voice-search"><summary>查找与替换台词</summary>
+          <div><input type="search" data-find-line placeholder="查找原文" aria-label="查找原文">
+          <input data-replacement placeholder="替换为" aria-label="替换为"></div>
+          <div><button type="button" data-prev-line>上一句</button><button type="button" data-next-line>下一句</button>
+          <button type="button" data-replace-lines>替换</button><button type="button" data-undo-lines disabled>撤销替换</button></div>
+          <small data-find-count role="status"></small>
+        </details><div data-line-error role="alert"></div><ol></ol></section>
       <footer><button type="button" data-close>取消</button><button type="button" data-start class="primary">开始识别</button></footer>`;
     const range=dialog.querySelector('[data-scope]');
     const start=dialog.querySelector('[data-start]');
@@ -2064,7 +2071,7 @@ const StoryEditor = (() => {
     const owner=state;
     start.onclick=async()=>{
       if(results){
-        if(owner!==state||overflow())return;
+        if(owner!==state||overflow()||results.some(r=>r.messages.some(m=>!m.text.trim())))return;
         record();
         if(temporary)state.sequence=migrated;
         let applied=0;
@@ -2138,6 +2145,7 @@ const StoryEditor = (() => {
           pending.disabled=!count;
           pending.textContent=filtered?'显示全部（剩 '+count+' 条）':'仅待核对（'+count+'）';
           pending.setAttribute('aria-pressed',String(filtered));
+          refreshLines();
         }
         pending.onclick=()=>{filtered=!filtered;updateFilter();};
         function stopSample(){
@@ -2213,11 +2221,93 @@ const StoryEditor = (() => {
               label.title=origin;
               text.append(label);
             }
-            text.append(message.text);
+            const field=document.createElement('textarea');
+            field.rows=1;
+            field.setAttribute('aria-label',origin+' '+from.toFixed(2)+' 秒台词');
+            field.value=message.text;
+            field.oninput=()=>{
+              message.text=field.value;
+              if(lastBatch.some(change=>change.field===field)){
+                lastBatch=[];
+                undoLines.disabled=true;
+              }
+              refreshLines();
+            };
+            text.append(field);
             row.append(at,badge,text,keep);
-            return {row,assign,pitch,message,badge};
+            return {row,assign,pitch,message,badge,field};
           });
         });
+        const find=review.querySelector('[data-find-line]');
+        const replacement=review.querySelector('[data-replacement]');
+        const replace=review.querySelector('[data-replace-lines]');
+        const undoLines=review.querySelector('[data-undo-lines]');
+        const prev=review.querySelector('[data-prev-line]');
+        const next=review.querySelector('[data-next-line]');
+        let hits=[],cursor=-1,lastBatch=[];
+        function refreshLines(){
+          const invalid=rows.filter(item=>!item.message.text.trim());
+          if(filtered&&invalid.some(item=>item.row.hidden)){
+            filtered=false;
+            return updateFilter();
+          }
+          start.disabled=overflow()||invalid.length>0;
+          review.querySelector('[data-line-error]').textContent=invalid.length?
+            '有 '+invalid.length+' 句为空，请补全后应用。':'';
+          hits=[];
+          cursor=-1;
+          for(const item of rows){
+            const {row,field,message}=item;
+            field.setAttribute('aria-invalid',String(!message.text.trim()));
+            const match=!row.hidden&&!!find.value&&message.text.includes(find.value);
+            row.classList.toggle('voice-match',match);
+            row.classList.remove('voice-current');
+            if(match)hits.push(item);
+          }
+          prev.disabled=next.disabled=!hits.length;
+          replace.textContent='替换 '+hits.length+' 句';
+          replace.disabled=!hits.length||!replacement.value.trim()||find.value===replacement.value;
+          showCount();
+        }
+        function showCount(){
+          const scope=filtered?'仅待核对':'全部预览';
+          review.querySelector('[data-find-count]').textContent=scope+' · '+(cursor<0?
+            '匹配 '+hits.length+' 句':'第 '+(cursor+1)+' / '+hits.length+' 句')+' · 区分大小写';
+        }
+        function jump(direction){
+          if(!hits.length)return;
+          hits[cursor]?.row.classList.remove('voice-current');
+          cursor=cursor<0?(direction>0?0:hits.length-1):(cursor+direction+hits.length)%hits.length;
+          const {row,field}=hits[cursor];
+          row.classList.add('voice-current');
+          row.scrollIntoView({block:'nearest'});
+          const offset=field.value.indexOf(find.value);
+          field.setSelectionRange(offset,offset+find.value.length);
+          showCount();
+        }
+        find.oninput=replacement.oninput=refreshLines;
+        find.onkeydown=event=>{
+          if(!event.isComposing&&event.key==='Enter'){
+            event.preventDefault();
+            jump(event.shiftKey?-1:1);
+          }
+        };
+        prev.onclick=()=>jump(-1);
+        next.onclick=()=>jump(1);
+        replace.onclick=()=>{
+          lastBatch=hits.map(({message,field})=>({message,field,before:message.text}));
+          for(const {message,field,before} of lastBatch){
+            field.value=message.text=before.replaceAll(find.value,()=>replacement.value);
+          }
+          undoLines.disabled=false;
+          refreshLines();
+        };
+        undoLines.onclick=()=>{
+          for(const {message,field,before} of lastBatch)field.value=message.text=before;
+          lastBatch=[];
+          undoLines.disabled=true;
+          refreshLines();
+        };
         const pitches=rows.map(r=>r.pitch).filter(Boolean);
         const low=Math.min(...pitches),high=Math.max(...pitches);
         const threshold=low<170&&high>180&&high-low>45?(low+high)/2:170;
@@ -2242,7 +2332,7 @@ const StoryEditor = (() => {
           : error.message,true);
       }finally{
         running=false;
-        start.disabled=!!results&&overflow();
+        start.disabled=!!results&&(overflow()||results.some(r=>r.messages.some(m=>!m.text.trim())));
         dialog.querySelector('[data-close]').textContent=results?'取消应用':'关闭';
         if(!results){start.textContent=startLabel();range.disabled=dialog.querySelector('[data-language]').disabled=false;}
       }
