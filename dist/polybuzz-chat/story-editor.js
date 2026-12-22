@@ -2042,6 +2042,12 @@ const StoryEditor = (() => {
         <option value="all">全部角色</option></select>
         <button type="button" data-swap>互换全部</button><button type="button" data-role-undo disabled>撤销分配</button><button type="button" data-pending aria-pressed="false">仅待核对</button></div>
         <p class="recognition-note">按音高估算，带 ? 的请核对。点时间试听，点身份切换，点「确认」保留当前身份。切换分配方式只重置身份。可直接修改台词。</p>
+        <details class="voice-scope">
+          <summary>选择应用片段与对照原稿</summary>
+          <div data-apply-list></div>
+          <button type="button" data-backup>备份勾选片段的原台词（JSON）</button>
+          <details data-compare><summary>按原片时间对照新旧台词</summary><div data-changes></div></details>
+        </details>
         <select data-review-clip aria-label="按原片筛选"><option value="">全部片段</option></select>
         <p data-review-count role="status" tabindex="-1"></p>
         <details class="voice-search"><summary>查找与替换台词</summary>
@@ -2075,18 +2081,19 @@ const StoryEditor = (() => {
     showScope();
     dialog.querySelector('[data-language]').onchange=event=>{state.speechLanguage=event.target.value;persist();};
     let results,running=false;
-    const overflow=()=>results.some(result=>{
+    const selected=()=>results.filter(result=>result.include);
+    const overflow=()=>selected().some(result=>{
       const clip=all.find(c=>c.id===result.id);
       return result.messages.length+clip.messages.filter(m=>!isReplaceable(m,clip)).length>200;
     });
     const owner=state;
     start.onclick=async()=>{
       if(results){
-        if(owner!==state||overflow()||results.some(r=>r.messages.some(m=>!m.text.trim())))return;
+        if(owner!==state||!selected().length||overflow()||selected().some(r=>r.messages.some(m=>!m.text.trim())))return;
         record();
         if(temporary)state.sequence=migrated;
         let applied=0;
-        for(const result of results){
+        for(const result of selected()){
           const clip=ProjectMedia.clip(result.id);
           if(!clip||!result.messages.length)continue;
           const retained=clip.messages.filter(message=>!isReplaceable(message,clip));
@@ -2116,13 +2123,83 @@ const StoryEditor = (() => {
         });
         if(!dialog.open)return;
         if(!results.length){results=null;say('未找到可识别的台词。原有气泡没有改动。',true);return;}
-        const count=results.reduce((sum,item)=>sum+item.messages.length,0);
-        const replaced=results.reduce((sum,item)=>{
-          const clip=all.find(clip=>clip.id===item.id);
-          return sum+clip.messages.filter(message=>isReplaceable(message,clip)).length;
-        },0);
-        say('识别到 '+count+' 条气泡 · '+results.length+' 个视频片段。'+
-          (replaced?'应用会替换 '+replaced+' 条现有台词；图片和视频消息保留。':'确认后添加到时间轴。'));
+        const backup=review.querySelector('[data-backup]');
+        const compare=review.querySelector('[data-compare]');
+        const changes=review.querySelector('[data-changes]');
+        const checklist=review.querySelector('[data-apply-list]');
+        checklist.replaceChildren();
+        for(const result of results){
+          const clip=all.find(c=>c.id===result.id);
+          result.include=true;
+          result.number=all.indexOf(clip)+1;
+          result.source=ProjectMedia.find(clip.assetId)?.name||'视频';
+          result.original=clip.messages.filter(m=>isReplaceable(m,clip));
+          const label=document.createElement('label');
+          const box=document.createElement('input');
+          box.type='checkbox';
+          box.checked=true;
+          box.onchange=()=>{result.include=box.checked;refreshLines();};
+          label.append(box,'片段 '+result.number+' · '+result.source+'（原 '+result.original.length+' → 新 '+result.messages.length+'）');
+          checklist.append(label);
+        }
+        function renderChanges(){
+          if(!compare.open)return;
+          const fragment=document.createDocumentFragment();
+          function line(value){
+            const node=document.createElement('p');
+            node.textContent=value;
+            fragment.append(node);
+          }
+          const timed=m=>Number.isFinite(m.speechEnd)&&m.speechEnd>m.at;
+          const overlaps=(a,b)=>timed(a)&&timed(b)&&a.at<b.speechEnd&&b.at<a.speechEnd;
+          const describe=m=>m.at.toFixed(3)+'–'+(timed(m)?m.speechEnd.toFixed(3):'未知')+' 秒 · '+
+            (m.role==='user'?'用户':'角色')+' · '+(m.text||'');
+          for(const {number,source,original,messages} of selected()){
+            line('片段 '+number+' · '+source);
+            const matches=original.map(old=>messages.filter(m=>overlaps(old,m)));
+            original.forEach((old,i)=>{
+              const hit=matches[i];
+              const unique=hit.length===1&&matches.filter(group=>group.includes(hit[0])).length===1;
+              if(unique)line('覆盖 · 原 '+describe(old)+' → 新 '+describe(hit[0]));
+              else if(!timed(old)||hit.length)line('无法对应 · 将移除原句 '+describe(old));
+              else line('未覆盖 · 将移除原句 '+describe(old));
+            });
+            for(const m of messages){
+              const links=matches.filter(group=>group.includes(m));
+              if(!links.length)line((timed(m)?'新增':'无法对应 · 新句')+' · '+describe(m));
+              else if(links.length>1||links[0].length>1)line('无法对应 · 新句 '+describe(m));
+            }
+          }
+          changes.replaceChildren(fragment);
+        }
+        compare.ontoggle=renderChanges;
+        backup.onclick=()=>{
+          const clips=selected().filter(r=>r.original.length).map(r=>({
+            clip:r.number,id:r.id,source:r.source,
+            lines:r.original.map(m=>({start:m.at,end:Number.isFinite(m.speechEnd)?m.speechEnd:null,
+              role:m.role,speakerId:m.speakerId??null,text:m.text??''}))
+          }));
+          const blob=new Blob([JSON.stringify({version:1,timebase:'source-seconds',clips},null,2)],{type:'application/json;charset=utf-8'});
+          const link=document.createElement('a');
+          link.href=URL.createObjectURL(blob);
+          link.download='Frame-原台词-'+Date.now()+'.json';
+          link.click();
+          setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+        };
+        function updateScope(){
+          const chosen=selected();
+          const count=chosen.reduce((sum,r)=>sum+r.messages.length,0);
+          const replaced=chosen.reduce((sum,r)=>sum+r.original.length,0);
+          backup.disabled=!replaced;
+          start.textContent=replaced?'确认替换台词':'应用气泡';
+          const limit=overflow();
+          if(!chosen.length)say('请至少勾选一个应用片段。',true);
+          else if(limit)say('应用后单个片段将超过 200 条消息。请取消勾选超限片段或缩短识别范围。',true);
+          else say('已选 '+chosen.length+' / '+results.length+' 个片段 · 写入 '+count+' 句。'+
+            (replaced?'将替换 '+replaced+' 条原台词，包括未覆盖和无法对应的句子。建议先备份。':'未选片段保持不变。'));
+          renderChanges();
+          return !chosen.length||limit;
+        }
         const mode=review.querySelector('[data-voice]');
         let audio,source,playing;
         const pending=review.querySelector('[data-pending]');
@@ -2160,7 +2237,7 @@ const StoryEditor = (() => {
           }
           if(filtered&&!count){filtered=false;return updateFilter();}
           summary.textContent='当前范围 '+total+' 句 · 待核对 '+count+' 句'+
-            (clipFilter.value?'。筛选仅影响查看与文字替换，分配模式、互换和应用仍针对全部片段。':'');
+            (clipFilter.value?'。筛选仅影响查看与文字替换，分配模式、互换针对全部片段，应用以勾选为准。':'');
           pending.disabled=!count;
           pending.textContent=filtered?'显示全部（剩 '+count+' 条）':'仅待核对（'+count+'）';
           pending.setAttribute('aria-pressed',String(filtered));
@@ -2263,7 +2340,7 @@ const StoryEditor = (() => {
             evidence.append(title);
             text.append(field,evidence);
             row.append(at,badge,text,keep);
-            return {row,assign,pitch,message,badge,field,clipKey,keep,evidence};
+            return {row,assign,pitch,message,badge,field,clipKey,keep,evidence,result:results[index]};
           });
         });
         const find=review.querySelector('[data-find-line]');
@@ -2274,13 +2351,13 @@ const StoryEditor = (() => {
         const next=review.querySelector('[data-next-line]');
         let hits=[],cursor=-1,lastBatch=[];
         function refreshLines(){
-          const invalid=rows.filter(item=>!item.message.text.trim());
+          const invalid=rows.filter(item=>item.result.include&&!item.message.text.trim());
           if(invalid.some(item=>item.row.hidden)){
             clipFilter.value="";
             filtered=false;
             return updateFilter();
           }
-          start.disabled=overflow()||invalid.length>0;
+          start.disabled=updateScope()||invalid.length>0;
           review.querySelector('[data-line-error]').textContent=invalid.length?
             '有 '+invalid.length+' 句为空，请补全后应用。':'';
           hits=[];
@@ -2359,15 +2436,15 @@ const StoryEditor = (() => {
         };
         review.querySelector('ol').replaceChildren(...rows.map(r=>r.row));
         review.hidden=false;
-        if(overflow())say('应用后单个片段将超过 200 条消息。请缩短识别范围，原有消息已保留。',true);
-        start.textContent=replaced?'确认替换台词':'应用气泡';
       }catch(error){
+        results=null;
+        review.hidden=true;
         if(dialog.open)say(/network|failed to fetch|load|超时/i.test(error.message)
           ? '无法下载识别组件或模型。请确认 Frame 能正常打开后重试，或导入 SRT 字幕。原有气泡不变。'
           : error.message,true);
       }finally{
         running=false;
-        start.disabled=!!results&&(overflow()||results.some(r=>r.messages.some(m=>!m.text.trim())));
+        if(!results)start.disabled=false;
         dialog.querySelector('[data-close]').textContent=results?'取消应用':'关闭';
         if(!results){start.textContent=startLabel();range.disabled=dialog.querySelector('[data-language]').disabled=false;}
       }

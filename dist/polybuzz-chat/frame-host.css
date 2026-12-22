@@ -612,3 +612,10 @@ dialog.recognition-dialog {width:min(487px,calc(100vw - 20px));max-height:min(86
 .recognition-review [data-review-count]:focus {outline:2px solid var(--accent,#2862d3)}
 .voice-evidence {font-size:13px;margin-top:4px}
 .voice-evidence summary {cursor:pointer;min-height:24px}
+.voice-scope {margin:8px 0;overflow-wrap:anywhere;font-size:14px}
+.voice-scope summary {cursor:pointer;padding:5px 0;font-weight:600}
+.voice-scope [data-apply-list],.voice-scope [data-changes] {max-height:160px;overflow:auto}
+.voice-scope [data-apply-list] label {display:block;padding:5px 0}
+.voice-scope input[type=checkbox] {width:18px;height:18px;vertical-align:middle;margin-right:6px}
+.voice-scope [data-changes] p {white-space:pre-wrap;margin:5px 0}
+.voice-scope [data-backup] {white-space:normal;max-width:100%}
