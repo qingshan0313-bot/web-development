@@ -16245,10 +16245,31 @@ function normalizeAccountPreset(tool, input) {
   return settings;
 }
 
-return { ACCOUNT_PRESET_PATH, ACCOUNT_PRESET_TOOLS, ACCOUNT_PRESET_BYTES, accountPresetControlIds, normalizeAccountPreset };
+const ACCOUNT_PRESET_BACKUP_FORMAT = "frame-account-presets";
+const ACCOUNT_PRESET_BACKUP_BYTES = ACCOUNT_PRESET_BYTES * 100 + 65536;
+
+function normalizeAccountPresetBackup(tool, input) {
+  if (!isObject(input) || input.format !== ACCOUNT_PRESET_BACKUP_FORMAT || input.version !== 1 ||
+      input.tool !== tool || !Array.isArray(input.presets) || input.presets.length > 100)
+    throw new Error("请选择本工具的有效 Frame 预设备份文件。");
+  const seen = new Set();
+  const presets = input.presets.map(entry => {
+    const name = typeof entry?.name === "string" ? entry.name.trim() : "";
+    if (!name || name.length > 60 || /[\x00-\x1f\x7f]/.test(name) || seen.has(name.toLowerCase()))
+      throw new Error("备份中存在无效或重复的预设名称。");
+    seen.add(name.toLowerCase());
+    const settings = normalizeAccountPreset(tool, entry.settings);
+    if (new TextEncoder().encode(JSON.stringify({name, settings})).byteLength > ACCOUNT_PRESET_BYTES)
+      throw new Error("备份中有预设超过 256 KiB。");
+    return { name, settings };
+  });
+  return { format: ACCOUNT_PRESET_BACKUP_FORMAT, version: 1, tool, presets };
+}
+
+return { ACCOUNT_PRESET_PATH, ACCOUNT_PRESET_TOOLS, ACCOUNT_PRESET_BYTES, accountPresetControlIds, normalizeAccountPreset, ACCOUNT_PRESET_BACKUP_FORMAT, ACCOUNT_PRESET_BACKUP_BYTES, normalizeAccountPresetBackup };
 })();
 const account_preset_uiModule = (() => {
-const { ACCOUNT_PRESET_BYTES, ACCOUNT_PRESET_PATH } = account_preset_modelModule;
+const { ACCOUNT_PRESET_BYTES, ACCOUNT_PRESET_PATH, ACCOUNT_PRESET_BACKUP_FORMAT, ACCOUNT_PRESET_BACKUP_BYTES, normalizeAccountPresetBackup } = account_preset_modelModule;
 
 function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toast, cleanup }) {
   const dialog = document.createElement("dialog");
@@ -16273,6 +16294,11 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
         <button class="button secondary" type="button" data-preset-action="update">更新所选</button>
         <button class="button secondary" type="button" data-preset-action="delete">删除</button>
       </div>
+      <div class="account-preset-actions">
+        <button class="button secondary" type="button" data-preset-action="import">导入备份</button>
+        <button class="button secondary" type="button" data-preset-action="export">导出备份</button>
+        <input type="file" accept=".json,application/json" data-preset-file hidden>
+      </div>
       <p class="account-preset-note">${tool === "choices" ? "问题、选项、最终选项、外观、动画和导出设置都会一起保存，可以在其他设备恢复。" : "账号预设可在其他设备使用。图片、视频和 API Key 保留在本机。"}</p>
     </div>`;
   document.body.append(dialog);
@@ -16281,7 +16307,8 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
   const $ = (selector) => dialog.querySelector(selector);
   const status = $(".account-preset-status");
   const form = $("form");
-  const name = $("input");
+  const name = $("input[type=text]");
+  const backupFile = $("[data-preset-file]");
   const list = $("select");
   const controls = $("[data-preset-controls]");
   const signIn = $("[data-preset-signin]");
@@ -16301,6 +16328,8 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
     list.disabled = busy || map.size === 0;
     $("button[type=submit]").disabled = busy;
     reload.disabled = busy;
+    $("[data-preset-action=import]").disabled = busy;
+    $("[data-preset-action=export]").disabled = busy || !map.size;
     for (const action of ["apply", "update", "delete"])
       $(`[data-preset-action=${action}]`).disabled = busy || !selected();
   }
@@ -16393,10 +16422,73 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
     });
   }, { signal });
 
+  backupFile.addEventListener("change", () => {
+    const file = backupFile.files?.[0];
+    backupFile.value = "";
+    if (!file || busy || !signedIn) return;
+    run(async () => {
+      if (file.size > ACCOUNT_PRESET_BACKUP_BYTES) throw new Error("备份文件过大。");
+      let input;
+      try { input = JSON.parse(await file.text()); }
+      catch { throw new Error("无法读取 JSON 预设备份。"); }
+      const backup = normalizeAccountPresetBackup(tool, input);
+      const { presets } = await request("GET");
+      if (!Array.isArray(presets)) throw new Error("账号预设列表读取失败。");
+      map.clear();
+      presets.forEach(preset => map.set(preset.id, preset));
+      render();
+      const names = new Set(presets.map(preset => preset.name.toLowerCase()));
+      const pending = backup.presets.filter(preset => !names.has(preset.name.toLowerCase()));
+      const skipped = backup.presets.length - pending.length;
+      if (!pending.length) { status.textContent = "没有需要导入的新预设（同名预设已保留）。"; return; }
+      if (pending.length + presets.length > 100) throw new Error("导入后会超过 100 个预设，请先选择需要保留的预设。");
+      if (!window.confirm(`导入 ${pending.length} 个预设？${skipped ? "同名预设将跳过，不会覆盖。" : "现有预设不会被删除或覆盖。"}`)) {
+        status.textContent = "已取消导入。"; return;
+      }
+      let imported = 0;
+      try {
+        for (const entry of pending) {
+          status.textContent = `正在导入 ${imported + 1}/${pending.length}…`;
+          const { preset } = await request("POST", null, entry);
+          map.set(preset.id, preset);
+          imported++;
+          render(preset.id);
+        }
+      } catch (error) {
+        throw Object.assign(new Error(`已导入 ${imported}/${pending.length} 个预设；${error.message}。重新导入会跳过已保存的同名预设。`), { status: error.status });
+      }
+      status.textContent = `已导入 ${imported} 个预设${skipped ? "，跳过 " + skipped + " 个同名预设" : ""}。`;
+    });
+  }, { signal });
+
   dialog.addEventListener("click", (event) => {
     const action = event.target.closest("[data-preset-action]")?.dataset.presetAction;
     if (action === "close") { dialog.close(); return; }
     if (action === "reload") { load(); return; }
+    if (action === "import") { if (signedIn && !busy) backupFile.click(); return; }
+    if (action === "export" && signedIn && !busy) {
+      run(async () => {
+        const { presets } = await request("GET");
+        const entries = [];
+        for (const entry of presets) {
+          const { preset } = await request("GET", entry);
+          entries.push({ name: preset.name, settings: preset.settings });
+        }
+        const backup = normalizeAccountPresetBackup(tool, {
+          format: ACCOUNT_PRESET_BACKUP_FORMAT, version: 1, tool, presets: entries,
+        });
+        const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `Frame-${tool}-预设备份.json`;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        status.textContent = `已准备 ${entries.length} 个预设的备份下载。`;
+      });
+      return;
+    }
     const preset = selected();
     if (!preset || busy) return;
     if (action === "apply") {
