@@ -1,6 +1,6 @@
 import {
   CHOICE_DEFAULTS, CHOICE_FONTS, CHOICE_LIMIT, CHOICE_MODES, CHOICE_PRESETS,
-  CHOICE_SIZES, buildChoiceSchedule, choiceHasAlpha, choicePreset,
+  CHOICE_SIZES, buildChoiceSchedule, choiceHasAlpha, choicePreset, choiceTypography,
 } from "./choice-model.js";
 import { measureChoices, renderChoices } from "./choice-renderer.js";
 import { createChoiceAudio, choiceAudioWav } from "./choice-audio.js";
@@ -17,7 +17,13 @@ const frameCount = (schedule, fps) => Math.ceil(schedule.duration * fps - 1e-7);
 export function setupChoiceEditor(api) {
   const { mountTool, canvasPreview, field, input, select, escapeHTML, icon,
     createTimeline, on, addCleanup, registerUndo, runOperation } = api;
-  let project = structuredClone(CHOICE_DEFAULTS);
+  const initialPreset = "twilight";
+  let project = {
+    ...structuredClone(CHOICE_DEFAULTS), ...choicePreset(initialPreset), preset: initialPreset,
+    width: 86, height: 84, gap: 16, size: 30, weight: 700, questionColor: "#ffffff",
+  };
+  let family = CHOICE_PRESETS[initialPreset].family;
+  let thumbnailKey = "";
   let schedule, layout, timeline, audioContext, audioSource;
   let tab = "content";
 
@@ -108,12 +114,21 @@ export function setupChoiceEditor(api) {
     `<aside class="choice-tools settings-panel" id="choice-tools" aria-labelledby="choice-tools-heading">
       <div class="panel-heading"><h2 id="choice-tools-heading" tabindex="-1">预设与导出</h2><button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog" title="保存问题、选项、动画和导出设置">账号预设</button></div>
       <div class="choice-tools-body">
-        <p class="choice-preset-hint">用「账号预设」一起保存问题、选项、动画和导出设置。</p>
-        ${heading("底板预设 · 只改外观")}
+        <div class="choice-gallery-heading"><h3>气泡样式</h3><button type="button" data-choice-result>预览选中效果</button></div>
+        <div class="choice-families" role="group" aria-label="气泡系列">
+          <button type="button" data-family="pink">粉色</button>
+          <button type="button" data-family="violet">紫色</button>
+          <button type="button" data-family="classic">经典</button>
+        </div>
+        <div class="choice-style-options">
+          <label class="choice-check"><input type="checkbox" id="choice-type-follow" checked>套用推荐排版</label>
+          ${check("显示装饰", "ornaments")}
+        </div>
         <div class="choice-presets">${Object.entries(CHOICE_PRESETS).map(([key, preset]) => `
           <button type="button" data-choice-preset="${key}" class="choice-preset" aria-pressed="false">
-            <canvas width="264" height="116" aria-hidden="true"></canvas><span>${preset.label}</span>
+            <canvas width="560" height="244" aria-hidden="true"></canvas><span>${preset.label}</span>
           </button>`).join("")}</div>
+        <p class="choice-style-note" role="status"></p>
         <section class="choice-export-fields" aria-labelledby="choice-export-heading">
           <h3 class="choice-section-heading" id="choice-export-heading">导出设置</h3>
           ${output}
@@ -249,6 +264,7 @@ export function setupChoiceEditor(api) {
     if (rebuildRows) renderRows();
     syncFields();
     syncPreview();
+    drawGallery();
   }
 
   selectTab(tab);
@@ -256,23 +272,60 @@ export function setupChoiceEditor(api) {
   timeline = createTimeline({
     duration: () => schedule.duration,
     segments: () => schedule.segments,
-    draw: (time) => renderChoices(ctx, project, schedule, layout, time),
+    draw: (time) => {
+      renderChoices(ctx, project, schedule, layout, time);
+      const label = time >= schedule.chosenAt && schedule.chosenAt > 0 ? "回到开场" : "预览选中效果";
+      const result = $("[data-choice-result]", tools);
+      if (result.textContent !== label) result.textContent = label;
+    },
     loop: () => project.loop,
     onPlay: startSound,
     onPause: stopSound,
   });
 
-  for (const button of $$("[data-choice-preset]", tools)) {
-    const sample = {
-      ...structuredClone(CHOICE_DEFAULTS), ...choicePreset(button.dataset.choicePreset),
-      showQuestion: false, letters: false, options: [{ text: "Aa" }],
-      final: 0, width: 82, height: 340, size: 152, alignment: "center", format: "png",
-      radius: CHOICE_PRESETS[button.dataset.choicePreset].radius * 2.8,
-      stroke: CHOICE_PRESETS[button.dataset.choicePreset].stroke * 2.1,
-    };
-    const preview = $("canvas", button).getContext("2d");
-    renderChoices(preview, sample, buildChoiceSchedule(sample), measureChoices(preview, sample), 0);
+  function drawGallery() {
+    const active = CHOICE_PRESETS[project.preset];
+    $(".choice-style-note", tools).textContent = "当前 · " + active.label +
+      (project.options.some(o => o.colors) ? "　单独配色优先" : "　上方为常态，下方为选中效果");
+    const other = project.options.findIndex((_, index) => index !== project.final);
+    const snippets = [other < 0 ? 0 : other, project.final].map(index => {
+      const value = Array.from(project.options[index].text.trim());
+      return value.length > 12 ? value.slice(0, 11).join("") + "…" : value.join("") || "选项";
+    });
+    const follow = $("#choice-type-follow").checked;
+    const nextKey = JSON.stringify([family, snippets, follow, project.ornaments, project.font, project.letters, project.alignment]);
+    if (nextKey === thumbnailKey) return;
+    thumbnailKey = nextKey;
+    for (const button of $$("[data-family]", tools))
+      button.setAttribute("aria-pressed", String(button.dataset.family === family));
+    for (const button of $$("[data-choice-preset]", tools)) {
+      const key = button.dataset.choicePreset;
+      button.hidden = (CHOICE_PRESETS[key].family || "classic") !== family;
+      if (button.hidden) continue;
+      const sample = {
+        ...CHOICE_DEFAULTS, ...choicePreset(key), preset: key, showQuestion: false,
+        letters: project.letters, alignment: project.alignment, font: project.font,
+        options: snippets.map(text => ({ text })), final: 1, width: 90, height: 100,
+        gap: 16, size: 39, weight: 700, format: "png", ornaments: project.ornaments,
+        ...(follow ? choiceTypography(key) : {}),
+      };
+      const preview = $("canvas", button).getContext("2d");
+      const timing = buildChoiceSchedule(sample);
+      renderChoices(preview, sample, timing, measureChoices(preview, sample, .9), timing.duration);
+    }
   }
+
+  on(tools, "click", (event) => {
+    const tab = event.target.closest("[data-family]");
+    if (tab) {
+      family = tab.dataset.family;
+      drawGallery();
+    }
+    if (event.target.closest("[data-choice-result]")) {
+      timeline.seek(timeline.getCurrentTime() >= schedule.chosenAt && schedule.chosenAt > 0
+        ? 0 : Math.min(schedule.duration, schedule.chosenAt + .4));
+    }
+  });
 
   const changeSetting = ({ target }) => {
     const key = target.dataset.choiceKey;
@@ -298,10 +351,16 @@ export function setupChoiceEditor(api) {
   };
   on(settings, "input", changeSetting);
   on(tools, "input", changeSetting);
+  on($("#choice-type-follow"), "change", drawGallery);
   on(tools, "click", (event) => {
     const preset = event.target.closest("[data-choice-preset]")?.dataset.choicePreset;
     if (!preset) return;
-    Object.assign(project, choicePreset(preset), { preset });
+    const themed = !!CHOICE_PRESETS[preset].family;
+    const previous = CHOICE_PRESETS[project.preset];
+    if (project.questionColor === (previous.family ? "#ffffff" : CHOICE_DEFAULTS.questionColor))
+      project.questionColor = themed ? "#ffffff" : CHOICE_DEFAULTS.questionColor;
+    const type = $("#choice-type-follow").checked ? choiceTypography(preset) : {};
+    Object.assign(project, { shadow: 0 }, choicePreset(preset), type, { preset });
     update();
   });
   on($("#choice-tools-jump"), "click", () => {
@@ -429,6 +488,7 @@ export function setupChoiceEditor(api) {
 
   function restoreProject(state) {
     project = state;
+    family = CHOICE_PRESETS[project.preset]?.family || "classic";
     feedback.textContent = "";
     update(true);
   }

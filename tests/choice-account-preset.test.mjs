@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CHOICE_DEFAULTS, CHOICE_SIZES, choiceHasAlpha, choicePreset } from "../src/choice-model.js";
+import { CHOICE_DEFAULTS, CHOICE_SIZES, CHOICE_PRESETS, choiceTypography, choiceHasAlpha, choicePreset } from "../src/choice-model.js";
 import { normalizeAccountPreset } from "../src/account-preset-model.js";
 
 test("Only a fresh choices project defaults to vertical HD and alpha MOV", () => {
@@ -28,4 +28,16 @@ test("Account presets round-trip choice content, per-option colors, motion and e
   assert.deepEqual(normalizeAccountPreset("choices", JSON.parse(JSON.stringify(once))), once);
   assert.deepEqual(Object.assign({},project,choicePreset("mint")).options, project.options);
   assert.equal(Object.assign({},project,choicePreset("mint")).format, project.format);
+});
+
+test("Themed bubbles retain typography and decoration settings across saves", () => {
+  for (const [preset, style] of Object.entries(CHOICE_PRESETS)) {
+    if (!style.family) continue;
+    const project = { ...structuredClone(CHOICE_DEFAULTS), preset, ...choicePreset(preset),
+      ...choiceTypography(preset), ornaments: false };
+    const saved = normalizeAccountPreset("choices", { project }).project;
+    for (const field of ["preset", "active", "ornaments", "font", "alignment", "letters", "options", "mode", "format"]) {
+      assert.deepEqual(saved[field], project[field], preset + " " + field);
+    }
+  }
 });

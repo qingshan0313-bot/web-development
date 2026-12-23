@@ -4251,7 +4251,37 @@ return { setupChatEditor };
 const choice_modelModule = (() => {
 const CHOICE_LIMIT = 8;
 
+// Palette accents are renderer metadata. Saved projects only need the preset key.
+function story(label, family, fill, text, active, border, badge, radius, extra = {}) {
+  return { label, family, badge, finish: "flat", shape: "rounded", fill, text, active, border,
+    activeText: "#ffffff", opacity: 96, stroke: 1, radius, shadow: 7, ...extra };
+}
+
 const CHOICE_PRESETS = {
+  cupid: story("丘比特", "pink", "#260d21", "#fff7fb", "#f94883", "#dfb7ce", "#71364f", 34,
+    { opacity: 88, end: "#ff6393" }),
+  blush: story("樱吹雪", "pink", "#fff8fa", "#6e2949", "#c82e65", "#f5adc6", "#ffdae8", 28,
+    { motif: "petals", end: "#eb4b87", baseEnd: "#ffe4ef", mark: "heart" }),
+  berry: story("覆盆子", "pink", "#620f39", "#fff1f5", "#ffb2ce", "#f899b9", "#932655", 64,
+    { motif: "ribbon", baseEnd: "#3a0e2a", activeText: "#540e35", shape: "pill", stroke: 2 }),
+  peach: story("蜜桃信笺", "pink", "#fff2e6", "#6c2e30", "#ce3e57", "#f09a83", "#ffd3c8", 14,
+    { motif: "letter", shape: "ticket", mark: "heart", end: "#f06466" }),
+  rose: story("绯红剧场", "pink", "#301323", "#ffe7ed", "#a7194a", "#efa394", "#753344", 8,
+    { motif: "deco", baseEnd: "#64223e", end: "#d63959", mark: "gem", stroke: 2 }),
+  candy: story("莓果汽水", "pink", "#ffdfef", "#571741", "#a32bb0", "#692556", "#ffb1d4", 26,
+    { motif: "pop", stroke: 3, end: "#ed3384", mark: "heart", shadow: 0 }),
+  twilight: story("星河夜幕", "violet", "#23153f", "#faf5ff", "#723ad4", "#bc99fd", "#53368b", 30,
+    { motif: "stars", baseEnd: "#402365", end: "#b04de1", mark: "gem", opacity: 92 }),
+  lilac: story("月光芋泥", "violet", "#fbf8ff", "#432a68", "#603dc9", "#c9abff", "#e3d4ff", 64,
+    { motif: "moon", baseEnd: "#eae0ff", shape: "pill", end: "#9353dc" }),
+  iris: story("鸢尾花", "violet", "#32235d", "#faf5ff", "#e1caff", "#a794eb", "#605091", 38,
+    { motif: "deco", shape: "bevel", activeText: "#301962", mark: "gem", stroke: 2 }),
+  aurora: story("极光紫", "violet", "#160f35", "#ffffff", "#4738ce", "#bd85ff", "#4a2c76", 64,
+    { motif: "stars", shape: "pill", finish: "neon", stroke: 2, end: "#cf46cb" }),
+  mist: story("紫藤薄雾", "violet", "#ede6ff", "#321c53", "#8547b4", "#ffffff", "#d3c2f8", 24,
+    { motif: "petals", opacity: 85, baseEnd: "#ffebf9", end: "#c04394", mark: "heart", stroke: 2 }),
+  eclipse: story("月蚀", "violet", "#18152a", "#f5eefe", "#bcabff", "#968eb0", "#433d60", 12,
+    { motif: "moon", activeText: "#201732", opacity: 91, mark: "gem", end: "#e4d9ff" }),
   softOutline: {
     label: "轻透线框", finish: "flat", shape: "rounded",
     fill: "#6e8aa4", border: "#59738e", text: "#223a53",
@@ -4290,8 +4320,15 @@ const CHOICE_FONTS = {
 };
 
 function choicePreset(key) {
-  const { label, ...style } = CHOICE_PRESETS[key];
+  const { label, family, badge, end, baseEnd, mark, motif, ...style } = CHOICE_PRESETS[key];
   return { activeOpacity: 100, ...style, hoverColor: style.active };
+}
+
+function choiceTypography(key) {
+  const centered = ["blush", "rose", "iris", "lilac", "aurora"].includes(key);
+  const serif = ["peach", "rose", "iris"].includes(key);
+  return { letters: !centered, alignment: centered ? "center" : "left",
+    font: serif ? "serif" : "sans", weight: 700 };
 }
 
 const CHOICE_DEFAULTS = {
@@ -4314,6 +4351,7 @@ const CHOICE_DEFAULTS = {
   y: 50,
   alignment: "left",
   letters: true,
+  ornaments: true,
   font: "sans",
   size: 28,
   weight: 500,
@@ -4422,10 +4460,10 @@ function getChoiceFrame(project, schedule, seconds) {
   return { selected, hover, hoverPulse, bounce, from, to: step?.option ?? project.final, progress, since };
 }
 
-return { CHOICE_LIMIT, CHOICE_PRESETS, CHOICE_MODES, CHOICE_SIZES, CHOICE_FONTS, choicePreset, CHOICE_DEFAULTS, choiceHasAlpha, buildChoiceSchedule, getChoiceFrame };
+return { CHOICE_LIMIT, CHOICE_PRESETS, CHOICE_MODES, CHOICE_SIZES, CHOICE_FONTS, choicePreset, choiceTypography, CHOICE_DEFAULTS, choiceHasAlpha, buildChoiceSchedule, getChoiceFrame };
 })();
 const choice_rendererModule = (() => {
-const { CHOICE_FONTS, choiceHasAlpha, getChoiceFrame } = choice_modelModule;
+const { CHOICE_PRESETS, CHOICE_FONTS, choiceHasAlpha, getChoiceFrame } = choice_modelModule;
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -4471,9 +4509,9 @@ function fitText(ctx, text, width, height, requestedSize, weight, family) {
   return { lines, font, lineHeight };
 }
 
-function measureChoices(ctx, project) {
+function measureChoices(ctx, project, previewUnit) {
   const { width, height } = ctx.canvas;
-  const unit = Math.min(width, height) / 720;
+  const unit = previewUnit ?? Math.min(width, height) / 720;
   const question = project.showQuestion ? project.question.trim() : "";
   const questionHeight = question ? Math.min(height * 0.22, project.questionSize * unit * 2.65) : 0;
   const questionGap = question ? 24 * unit : 0;
@@ -4500,13 +4538,20 @@ function measureChoices(ctx, project) {
   const topEdge = verticalMargin + cardHeight * scaleRoom / 2;
   const groupTop = clamp(height * project.y / 100 - groupHeight / 2, topEdge, height - topEdge - groupHeight);
   const padding = Math.min(cardWidth * 0.09, 25 * unit);
-  const letterWidth = project.letters ? Math.min(cardWidth * 0.18, 44 * unit) : 0;
+  const theme = CHOICE_PRESETS[project.preset];
+  const themed = theme?.family;
+  const ornament = theme?.motif && project.ornaments !== false ? Math.min(cardHeight * .53, cardWidth * .105) : 0;
+  const letterWidth = project.letters ? (themed
+    ? Math.min(cardWidth * .25, cardHeight * .82, 72 * unit)
+    : Math.min(cardWidth * 0.18, 44 * unit)) : 0;
   const family = CHOICE_FONTS[project.font];
-  const textWidth = cardWidth - 2 * padding - letterWidth * (project.alignment === "center" ? 2 : 1);
+  const textWidth = project.alignment === "center"
+    ? cardWidth - 2 * (padding + Math.max(letterWidth, ornament))
+    : cardWidth - 2 * padding - letterWidth - ornament;
   return {
-    unit, groupTop, questionHeight, centerX, cardWidth, cardHeight, padding, letterWidth,
+    unit, ornament, groupTop, questionHeight, centerX, cardWidth, cardHeight, padding, letterWidth,
     heading: fitText(ctx, question, Math.min(groupWidth, 2 * (Math.min(centerX, width - centerX) - horizontalMargin)),
-      questionHeight || 1, project.questionSize * unit, 700, family),
+      questionHeight || 1, project.questionSize * unit, 700, themed ? CHOICE_FONTS.serif : family),
     cards: project.options.map((option, index) => ({
       x: centerX + (columns === 2 && !(count % 2 && index === count - 1)
         ? (index % 2 ? 1 : -1) * (cardWidth + horizontalGap) / 2 : 0),
@@ -4517,11 +4562,14 @@ function measureChoices(ctx, project) {
   };
 }
 
-function cardPath(ctx, width, height, radius, shape) {
+function cardPath(ctx, width, height, radius, shape, motif) {
   const x = -width / 2, y = -height / 2;
   let r = Math.min(radius, width / 2, height / 2);
   ctx.beginPath();
-  if (shape === "bevel") {
+  if (shape === "rounded" && motif === "petals") {
+    const corner = Math.min(height / 2, width / 2, 1.8 * r);
+    ctx.roundRect(x, y, width, height, [corner, r * .35, corner, r * .35]);
+  } else if (shape === "bevel") {
     ctx.moveTo(x + r, y);
     ctx.lineTo(-x - r, y);
     ctx.lineTo(-x, y + r);
@@ -4562,7 +4610,7 @@ function surfaceFill(ctx, color, height, finish) {
   return gradient;
 }
 
-function drawText(ctx, text, x, y, color, alignment = "center", snap = false) {
+function drawText(ctx, text, x, y, color, alignment = "center", snap = false, outline = false) {
   ctx.font = text.font;
   ctx.textBaseline = "middle";
   ctx.textAlign = alignment;
@@ -4573,6 +4621,7 @@ function drawText(ctx, text, x, y, color, alignment = "center", snap = false) {
   text.lines.forEach((line, index) => {
     const baseline = y + (index - (text.lines.length - 1) / 2) * text.lineHeight;
     const pixel = (value, shift) => Math.round(value + shift) - shift;
+    if (outline) ctx.strokeText(line, x, baseline);
     ctx.fillText(line, transform ? pixel(x, transform.e) : x,
       transform ? pixel(baseline, transform.f) : baseline);
   });
@@ -4606,6 +4655,123 @@ function cursor(ctx, x, y, unit, opacity, project) {
   ctx.restore();
 }
 
+function storyFill(ctx, color, end, width, height, finish) {
+  if (!end) return surfaceFill(ctx, color, height, finish);
+  const gradient = ctx.createLinearGradient(-width / 2, -height / 2, width / 2, height / 2);
+  gradient.addColorStop(0, color);
+  gradient.addColorStop(1, end);
+  return gradient;
+}
+
+function ornamentArt(ctx, motif, x, size, ink, chosen) {
+  if (!motif || !size) return;
+  ctx.save();
+  ctx.translate(x, 0);
+  ctx.scale(size, size);
+  ctx.fillStyle = ctx.strokeStyle = ink;
+  ctx.globalAlpha *= chosen ? .98 : .72;
+  ctx.lineWidth = .035;
+  const sparkle = (x, y, r) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y-r);
+    ctx.quadraticCurveTo(x+.06*r,y-.08*r,x+.78*r,y);
+    ctx.quadraticCurveTo(x+.06*r,y+.08*r,x,y+r);
+    ctx.quadraticCurveTo(x-.06*r,y+.08*r,x-.78*r,y);
+    ctx.quadraticCurveTo(x-.06*r,y-.08*r,x,y-r);
+    ctx.fill();
+  };
+  if (motif === "stars") {
+    sparkle(-.05, .03, .45);
+    sparkle(.31, -.31, .17);
+    sparkle(-.4, .28, .13);
+  } else if (motif === "moon") {
+    ctx.beginPath();
+    ctx.arc(-.06, 0, .34, -.46*Math.PI, 1.24*Math.PI, true);
+    ctx.bezierCurveTo(-.28,.21,.12,.34,.22,.19);
+    ctx.arc(-.06,0,.34,.2*Math.PI,.03*Math.PI,true);
+    ctx.bezierCurveTo(.03,.11,-.19,-.15,-.017,-.337);
+    ctx.fill();
+    sparkle(.24,-.22,.18);
+  } else if (motif === "petals") {
+    ctx.rotate(-.3);
+    for (let i=0;i<5;i++) {
+      ctx.rotate(2*Math.PI/5);
+      ctx.beginPath();
+      ctx.moveTo(0,-.055);
+      ctx.bezierCurveTo(-.12,-.11,-.2,-.48,0,-.36);
+      ctx.bezierCurveTo(.2,-.48,.12,-.11,0,-.055);
+      ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(0,0,.045,0,2*Math.PI); ctx.fill();
+  } else if (motif === "letter") {
+    ctx.rotate(-.16);
+    ctx.beginPath(); ctx.roundRect(-.37,-.24,.74,.48,.05); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-.35,-.2); ctx.lineTo(0,.05); ctx.lineTo(.35,-.2); ctx.stroke();
+  } else if (motif === "deco") {
+    for (const dx of [-.14,.14]) {
+      ctx.beginPath(); ctx.moveTo(dx,-.36); ctx.lineTo(dx+.21,0);
+      ctx.lineTo(dx,.36); ctx.lineTo(dx-.21,0); ctx.closePath(); ctx.stroke();
+    }
+  } else if (motif === "pop") {
+    ctx.lineWidth=.075; ctx.lineCap="round";
+    for (const angle of [-.75,0,.75]) {
+      ctx.save(); ctx.rotate(angle); ctx.beginPath(); ctx.moveTo(.14,0); ctx.lineTo(.39,0); ctx.stroke(); ctx.restore();
+    }
+  } else {
+    ctx.lineWidth=.055; ctx.lineJoin="round";
+    ctx.beginPath(); ctx.moveTo(-.15,-.23); ctx.lineTo(.1,0); ctx.lineTo(-.15,.23); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function storyBadge(ctx, theme, index, chosen, x, r, color, active, family) {
+  ctx.save();
+  ctx.translate(x, 0);
+  if (["letter","deco","moon","ribbon"].includes(theme.motif)) {
+    ctx.font = `italic 600 ${r * 1.32}px Georgia,serif`;
+    ctx.fillStyle = ctx.strokeStyle = color;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(String.fromCharCode(65 + index), -r*.23, r*.08);
+    ctx.lineWidth = r*.046;
+    if (theme.motif === "letter") ctx.setLineDash([r*.15,r*.12]);
+    ctx.beginPath(); ctx.moveTo(r*.98,-r*.84); ctx.lineTo(r*.98,r*.84); ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  ctx.beginPath();
+  if (theme.mark === "gem") {
+    ctx.rotate(Math.PI / 4);
+    ctx.roundRect(-r * .82, -r * .82, r * 1.64, r * 1.64, r * .32);
+    ctx.rotate(-Math.PI / 4);
+  } else {
+    ctx.arc(0, 0, r, 0, 2 * Math.PI);
+  }
+  ctx.fillStyle = chosen ? color : theme.badge;
+  ctx.fill();
+  if (!chosen) {
+    drawText(ctx, {font: `700 ${r * 1.02}px ${family}`, lines: [String.fromCharCode(65 + index)], lineHeight: 0}, 0, r * .04, color);
+  } else {
+    ctx.scale(r, r);
+    ctx.beginPath();
+    if (theme.mark === "heart") {
+      ctx.moveTo(0, .55);
+      ctx.bezierCurveTo(-1.24, -.26, -.43, -.92, 0, -.36);
+      ctx.bezierCurveTo(.43, -.92, 1.24, -.26, 0, .55);
+      ctx.fillStyle = active;
+      ctx.fill();
+    } else {
+      ctx.moveTo(-.47, 0);
+      ctx.lineTo(-.12, .34);
+      ctx.lineTo(.48, -.36);
+      ctx.strokeStyle = active;
+      ctx.lineWidth = .18;
+      ctx.lineJoin = ctx.lineCap = "round";
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 function renderChoices(ctx, project, schedule, layout, seconds, { exportText = false } = {}) {
   const { width, height } = ctx.canvas;
   ctx.clearRect(0, 0, width, height);
@@ -4615,14 +4781,28 @@ function renderChoices(ctx, project, schedule, layout, seconds, { exportText = f
   }
   const frame = getChoiceFrame(project, schedule, seconds);
   const { centerX, cardWidth, cardHeight, unit, padding, letterWidth, cards } = layout;
-  drawText(ctx, layout.heading, centerX, layout.groupTop + layout.questionHeight / 2, project.questionColor, "center", exportText);
+  const theme = CHOICE_PRESETS[project.preset];
+  const story = !!theme?.family;
+  ctx.save();
+  if (story) {
+    ctx.lineJoin = "round";
+    ctx.lineWidth = Math.max(1.5, project.questionSize * .095) * unit;
+    ctx.strokeStyle = "#28172a";
+    ctx.shadowColor = "#18081a66";
+    ctx.shadowBlur = 5 * unit;
+    ctx.shadowOffsetY = 2 * unit;
+  }
+  drawText(ctx, layout.heading, centerX, layout.groupTop + layout.questionHeight / 2, project.questionColor, "center", exportText, story);
+  ctx.restore();
 
   cards.forEach((card, index) => {
     const chosen = frame.selected && index === project.final;
     const hovering = !frame.selected && frame.hover === index;
     const emphasis = chosen ? 1 : hovering ? (project.mode === "highlight" ? 0.52 : 0.33) * frame.hoverPulse : 0;
     const bounceSize = project.mode === "scale" ? Math.min(project.scale, 6) : 6;
-    const scale = 1 + (chosen ? frame.bounce * bounceSize :
+    const lift = story && chosen && project.mode === "reveal" && project.columns === 1
+      ? Math.min(.035, (width - 2 * Math.abs(card.x - width / 2) - 6 * unit) / cardWidth - 1, project.gap / project.height) : 0;
+    const scale = 1 + Math.max(0, lift) + (chosen ? frame.bounce * bounceSize :
       hovering && project.mode === "scale" ? project.scale * frame.hoverPulse : 0) / 100;
     const { fill = project.fill, border = project.border, text = project.text, active = project.active, activeText = project.activeText } = card.style;
 
@@ -4630,22 +4810,25 @@ function renderChoices(ctx, project, schedule, layout, seconds, { exportText = f
     const highlight = chosen ? active : project.hoverColor;
     ctx.translate(card.x, card.y);
     ctx.scale(scale, scale);
-    cardPath(ctx, cardWidth, cardHeight, project.radius * unit, project.shape);
-    ctx.shadowColor = "#10193270";
+    cardPath(ctx, cardWidth, cardHeight, project.radius * unit, project.shape, theme?.motif);
+    const fade = story && frame.selected && !chosen ? (project.preset === "cupid" ? .65 : .82) : 1;
+    const painted = !card.style.fill && project.fill === theme?.fill && project.finish === theme?.finish;
+    const accent = !card.style.active && highlight === theme?.active && project.finish === theme?.finish;
+    ctx.shadowColor = story ? "#27112c50" : "#10193270";
     ctx.shadowBlur = project.shadow * unit;
     ctx.shadowOffsetY = project.shadow * unit * 0.38;
-    ctx.globalAlpha = project.opacity / 100 * (1 - emphasis);
-    ctx.fillStyle = surfaceFill(ctx, fill, cardHeight, project.finish);
+    ctx.globalAlpha = fade * project.opacity / 100 * (1 - emphasis);
+    ctx.fillStyle = storyFill(ctx, fill, painted && theme?.baseEnd, cardWidth, cardHeight, project.finish);
     ctx.fill();
     ctx.shadowBlur = 0;
     ctx.shadowOffsetY = 0;
     ctx.globalAlpha = project.activeOpacity / 100 * emphasis;
-    ctx.fillStyle = surfaceFill(ctx, highlight, cardHeight, project.finish);
+    ctx.fillStyle = storyFill(ctx, highlight, accent && theme?.end, cardWidth, cardHeight, project.finish);
     ctx.fill();
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = fade;
     if (project.stroke) {
-      ctx.strokeStyle = chosen || hovering ? highlight : border;
-      ctx.lineWidth = project.stroke * unit;
+      ctx.strokeStyle = story && chosen ? activeText : chosen || hovering ? highlight : border;
+      ctx.lineWidth = (story && chosen ? Math.max(2.5, project.stroke) : project.stroke) * unit;
       if (project.finish === "neon") {
         ctx.shadowColor = ctx.strokeStyle;
         ctx.shadowBlur = 12 * unit;
@@ -4653,7 +4836,43 @@ function renderChoices(ctx, project, schedule, layout, seconds, { exportText = f
       ctx.stroke();
       ctx.shadowBlur = 0;
     }
-    if (project.letters) {
+    if (story && project.ornaments !== false) {
+      const ink = chosen ? activeText : text;
+      if (theme.motif === "petals" || theme.motif === "stars") {
+        ctx.save();
+        ctx.clip();
+        const glow = ctx.createRadialGradient(cardWidth*.38,0,0,cardWidth*.38,0,cardHeight*1.4);
+        glow.addColorStop(0, chosen ? "#ffffff35" : theme.active+"2a");
+        glow.addColorStop(1, "#ffffff00");
+        ctx.fillStyle=glow;
+        ctx.globalAlpha *= (chosen ? project.activeOpacity : project.opacity)/100;
+        ctx.fillRect(-cardWidth/2,-cardHeight/2,cardWidth,cardHeight);
+        ctx.restore();
+      }
+      const offset = cardWidth/2 - padding - layout.ornament*.36;
+      if (theme.motif === "deco" && project.stroke) {
+        const inset = Math.min(5 * unit, cardHeight * .08);
+        ctx.save();
+        cardPath(ctx,cardWidth-2*inset,cardHeight-2*inset,Math.max(0,project.radius*unit-inset),project.shape);
+        ctx.lineWidth = unit;
+        ctx.globalAlpha *= .5;
+        ctx.strokeStyle = chosen ? ink : border;
+        ctx.stroke();
+        ctx.restore();
+      }
+      ornamentArt(ctx, theme.motif, offset, layout.ornament, ink, chosen);
+      if (!project.letters && project.alignment === "center") {
+        ctx.save();
+        ctx.scale(-1,1);
+        ornamentArt(ctx, theme.motif, offset, layout.ornament, ink, chosen);
+        ctx.restore();
+      }
+    }
+    if (story && project.letters) {
+      const radius = letterWidth * .365;
+      storyBadge(ctx, theme, index, chosen, -cardWidth / 2 + padding + radius, radius,
+        chosen ? activeText : text, active, CHOICE_FONTS[project.font]);
+    } else if (project.letters) {
       const font = `700 ${Math.min(project.size * 0.73 * unit, cardHeight * 0.42)}px ${CHOICE_FONTS[project.font]}`;
       ctx.globalAlpha = 0.67;
       drawText(ctx, {font, lines:[String.fromCharCode(65 + index)], lineHeight:0},
@@ -4741,7 +4960,7 @@ return { createChoiceAudio, choiceAudioWav };
 const choice_uiModule = (() => {
 const {
   CHOICE_DEFAULTS, CHOICE_FONTS, CHOICE_LIMIT, CHOICE_MODES, CHOICE_PRESETS,
-  CHOICE_SIZES, buildChoiceSchedule, choiceHasAlpha, choicePreset,
+  CHOICE_SIZES, buildChoiceSchedule, choiceHasAlpha, choicePreset, choiceTypography,
 } = choice_modelModule;
 const { measureChoices, renderChoices } = choice_rendererModule;
 const { createChoiceAudio, choiceAudioWav } = choice_audioModule;
@@ -4758,7 +4977,13 @@ const frameCount = (schedule, fps) => Math.ceil(schedule.duration * fps - 1e-7);
 function setupChoiceEditor(api) {
   const { mountTool, canvasPreview, field, input, select, escapeHTML, icon,
     createTimeline, on, addCleanup, registerUndo, runOperation } = api;
-  let project = structuredClone(CHOICE_DEFAULTS);
+  const initialPreset = "twilight";
+  let project = {
+    ...structuredClone(CHOICE_DEFAULTS), ...choicePreset(initialPreset), preset: initialPreset,
+    width: 86, height: 84, gap: 16, size: 30, weight: 700, questionColor: "#ffffff",
+  };
+  let family = CHOICE_PRESETS[initialPreset].family;
+  let thumbnailKey = "";
   let schedule, layout, timeline, audioContext, audioSource;
   let tab = "content";
 
@@ -4849,12 +5074,21 @@ function setupChoiceEditor(api) {
     `<aside class="choice-tools settings-panel" id="choice-tools" aria-labelledby="choice-tools-heading">
       <div class="panel-heading"><h2 id="choice-tools-heading" tabindex="-1">预设与导出</h2><button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog" title="保存问题、选项、动画和导出设置">账号预设</button></div>
       <div class="choice-tools-body">
-        <p class="choice-preset-hint">用「账号预设」一起保存问题、选项、动画和导出设置。</p>
-        ${heading("底板预设 · 只改外观")}
+        <div class="choice-gallery-heading"><h3>气泡样式</h3><button type="button" data-choice-result>预览选中效果</button></div>
+        <div class="choice-families" role="group" aria-label="气泡系列">
+          <button type="button" data-family="pink">粉色</button>
+          <button type="button" data-family="violet">紫色</button>
+          <button type="button" data-family="classic">经典</button>
+        </div>
+        <div class="choice-style-options">
+          <label class="choice-check"><input type="checkbox" id="choice-type-follow" checked>套用推荐排版</label>
+          ${check("显示装饰", "ornaments")}
+        </div>
         <div class="choice-presets">${Object.entries(CHOICE_PRESETS).map(([key, preset]) => `
           <button type="button" data-choice-preset="${key}" class="choice-preset" aria-pressed="false">
-            <canvas width="264" height="116" aria-hidden="true"></canvas><span>${preset.label}</span>
+            <canvas width="560" height="244" aria-hidden="true"></canvas><span>${preset.label}</span>
           </button>`).join("")}</div>
+        <p class="choice-style-note" role="status"></p>
         <section class="choice-export-fields" aria-labelledby="choice-export-heading">
           <h3 class="choice-section-heading" id="choice-export-heading">导出设置</h3>
           ${output}
@@ -4990,6 +5224,7 @@ function setupChoiceEditor(api) {
     if (rebuildRows) renderRows();
     syncFields();
     syncPreview();
+    drawGallery();
   }
 
   selectTab(tab);
@@ -4997,23 +5232,60 @@ function setupChoiceEditor(api) {
   timeline = createTimeline({
     duration: () => schedule.duration,
     segments: () => schedule.segments,
-    draw: (time) => renderChoices(ctx, project, schedule, layout, time),
+    draw: (time) => {
+      renderChoices(ctx, project, schedule, layout, time);
+      const label = time >= schedule.chosenAt && schedule.chosenAt > 0 ? "回到开场" : "预览选中效果";
+      const result = $("[data-choice-result]", tools);
+      if (result.textContent !== label) result.textContent = label;
+    },
     loop: () => project.loop,
     onPlay: startSound,
     onPause: stopSound,
   });
 
-  for (const button of $$("[data-choice-preset]", tools)) {
-    const sample = {
-      ...structuredClone(CHOICE_DEFAULTS), ...choicePreset(button.dataset.choicePreset),
-      showQuestion: false, letters: false, options: [{ text: "Aa" }],
-      final: 0, width: 82, height: 340, size: 152, alignment: "center", format: "png",
-      radius: CHOICE_PRESETS[button.dataset.choicePreset].radius * 2.8,
-      stroke: CHOICE_PRESETS[button.dataset.choicePreset].stroke * 2.1,
-    };
-    const preview = $("canvas", button).getContext("2d");
-    renderChoices(preview, sample, buildChoiceSchedule(sample), measureChoices(preview, sample), 0);
+  function drawGallery() {
+    const active = CHOICE_PRESETS[project.preset];
+    $(".choice-style-note", tools).textContent = "当前 · " + active.label +
+      (project.options.some(o => o.colors) ? "　单独配色优先" : "　上方为常态，下方为选中效果");
+    const other = project.options.findIndex((_, index) => index !== project.final);
+    const snippets = [other < 0 ? 0 : other, project.final].map(index => {
+      const value = Array.from(project.options[index].text.trim());
+      return value.length > 12 ? value.slice(0, 11).join("") + "…" : value.join("") || "选项";
+    });
+    const follow = $("#choice-type-follow").checked;
+    const nextKey = JSON.stringify([family, snippets, follow, project.ornaments, project.font, project.letters, project.alignment]);
+    if (nextKey === thumbnailKey) return;
+    thumbnailKey = nextKey;
+    for (const button of $$("[data-family]", tools))
+      button.setAttribute("aria-pressed", String(button.dataset.family === family));
+    for (const button of $$("[data-choice-preset]", tools)) {
+      const key = button.dataset.choicePreset;
+      button.hidden = (CHOICE_PRESETS[key].family || "classic") !== family;
+      if (button.hidden) continue;
+      const sample = {
+        ...CHOICE_DEFAULTS, ...choicePreset(key), preset: key, showQuestion: false,
+        letters: project.letters, alignment: project.alignment, font: project.font,
+        options: snippets.map(text => ({ text })), final: 1, width: 90, height: 100,
+        gap: 16, size: 39, weight: 700, format: "png", ornaments: project.ornaments,
+        ...(follow ? choiceTypography(key) : {}),
+      };
+      const preview = $("canvas", button).getContext("2d");
+      const timing = buildChoiceSchedule(sample);
+      renderChoices(preview, sample, timing, measureChoices(preview, sample, .9), timing.duration);
+    }
   }
+
+  on(tools, "click", (event) => {
+    const tab = event.target.closest("[data-family]");
+    if (tab) {
+      family = tab.dataset.family;
+      drawGallery();
+    }
+    if (event.target.closest("[data-choice-result]")) {
+      timeline.seek(timeline.getCurrentTime() >= schedule.chosenAt && schedule.chosenAt > 0
+        ? 0 : Math.min(schedule.duration, schedule.chosenAt + .4));
+    }
+  });
 
   const changeSetting = ({ target }) => {
     const key = target.dataset.choiceKey;
@@ -5039,10 +5311,16 @@ function setupChoiceEditor(api) {
   };
   on(settings, "input", changeSetting);
   on(tools, "input", changeSetting);
+  on($("#choice-type-follow"), "change", drawGallery);
   on(tools, "click", (event) => {
     const preset = event.target.closest("[data-choice-preset]")?.dataset.choicePreset;
     if (!preset) return;
-    Object.assign(project, choicePreset(preset), { preset });
+    const themed = !!CHOICE_PRESETS[preset].family;
+    const previous = CHOICE_PRESETS[project.preset];
+    if (project.questionColor === (previous.family ? "#ffffff" : CHOICE_DEFAULTS.questionColor))
+      project.questionColor = themed ? "#ffffff" : CHOICE_DEFAULTS.questionColor;
+    const type = $("#choice-type-follow").checked ? choiceTypography(preset) : {};
+    Object.assign(project, { shadow: 0 }, choicePreset(preset), type, { preset });
     update();
   });
   on($("#choice-tools-jump"), "click", () => {
@@ -5170,6 +5448,7 @@ function setupChoiceEditor(api) {
 
   function restoreProject(state) {
     project = state;
+    family = CHOICE_PRESETS[project.preset]?.family || "classic";
     feedback.textContent = "";
     update(true);
   }

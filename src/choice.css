@@ -455,3 +455,30 @@
   font-size: 12px;
   line-height: 1.55;
 }
+
+.choice-gallery-heading,.choice-families {display:flex;align-items:center;gap:4px}
+.choice-gallery-heading {justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
+.choice-gallery-heading h3 {margin:0;font-size:15px}
+.choice-gallery-heading button {color:#2654ad;background:transparent;border:0;padding:6px 0;font-size:13px}
+.choice-families {background:#f2f4f8;border-radius:10px;padding:4px;margin-bottom:12px}
+.choice-families button {flex:1;padding:7px 2px;border:0;background:transparent;border-radius:7px;color:#516079;font-size:14px}
+.choice-families button[aria-pressed=true] {background:white;color:#22314d;font-weight:650;box-shadow:0 1px 4px #1c255217}
+.choice-families button:not([data-family=classic])::before {content:"";display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:50%;background:#e4518c}
+.choice-families button[data-family=violet]::before {background:#8655da}
+.choice-presets {grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.choice-preset {padding:0;border-radius:11px;position:relative;align-items:stretch}
+.choice-preset[hidden] {display:none}
+.choice-preset canvas {border-radius:0;background:linear-gradient(135deg,#ede7fb,#f7f3fc 60%,#eddef4)}
+.choice-preset[data-choice-preset=outline] canvas {background:#413c59}
+.choice-preset span {display:flex;align-items:center;justify-content:center;gap:4px;font-size:13px;min-height:30px;margin:0}
+.choice-preset[aria-pressed=true] span {font-weight:650;color:#2258b7}
+.choice-preset[aria-pressed=true] span::before {content:"✓"}
+.choice-preset[aria-pressed=true] {outline:2px solid #4077da;outline-offset:-2px}
+.choice-tools-body button:focus-visible {outline:3px solid #1b52a2;outline-offset:1px}
+.choice-style-note {font-size:12px;color:#586783;line-height:1.55;margin:10px 0}
+.choice-tools-body {container-type:inline-size}
+@container (max-width: 255px) {
+  .choice-presets {grid-template-columns:1fr;max-height:330px;overflow-y:auto}
+}
+.choice-style-options {display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
+.choice-style-options .choice-check {font-size:13px;margin:0;min-height:24px}
