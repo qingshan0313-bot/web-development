@@ -1677,6 +1677,11 @@ export function setupSmartEditor(api) {
       renderAssets();
       toast(`已应用到 ${count} 个素材。`);
     } else if (action === "presets") {
+      // Use a single preset entry on Sites; retain standalone provider compatibility.
+      if (location.hostname.endsWith(".chatgpt.site")) {
+        document.querySelector("[data-account-preset-open]")?.click();
+        return;
+      }
       $("#smart-presets-dialog").showModal();
       void requestPresets();
     } else if (action === "logout-account") {
@@ -1809,10 +1814,12 @@ export function setupSmartEditor(api) {
       apply(state) {
         if (analysisController || loading || exporting)
           throw new Error("请等当前处理完成后再应用预设。");
-        session.settings = state.settings;
-        session.options = state.options;
-        settingsError = "";
-        sequenceEdited = true;
+        if (!state.legacyUniformOnly) {
+          session.settings = state.settings;
+          session.options = state.options;
+          settingsError = "";
+          sequenceEdited = true;
+        }
         privateUniform = true;
         Object.assign(uniformValues, state.uniform.values);
         uniformEnabled.clear();

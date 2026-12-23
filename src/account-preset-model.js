@@ -125,6 +125,9 @@ export function normalizeAccountPreset(tool, input) {
   }
   if (tool === "chat") return { project: normalizeChatProject(input.project) };
   if (tool === "mix") return { settings: normalizeMixSettings(input.settings) };
+  if (tool === "smart" && input.legacyUniformOnly === true) return {
+    legacyUniformOnly: true, uniform: normalizeSmartUniform(input.uniform),
+  };
   if (tool === "smart") return {
     settings: normalizeSmartSettings(input.settings),
     options: normalizeSmartOptions(input.options),

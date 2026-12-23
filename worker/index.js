@@ -1,3 +1,4 @@
+import { recoverLegacySmartPresets } from "../src/smart-preset-recovery.js";
 import { accountPresetSqlStore, handleAccountPresets } from "../src/account-preset-api.js";
 import { ACCOUNT_PRESET_PATH } from "../src/account-preset-model.js";
 import { handleSmartPresets, SMART_PRESET_PATH } from "../src/smart-preset-api.js";
@@ -21,9 +22,14 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/auth/config") return siteAuthConfig(request);
-    if (pathname === ACCOUNT_PRESET_PATH)
-      return handleAccountPresets(request, request.headers.get("oai-authenticated-user-id"),
-        env.DB && accountPresetSqlStore(env.DB));
+    if (pathname === ACCOUNT_PRESET_PATH) {
+      const owner = request.headers.get("oai-authenticated-user-id");
+      if (owner && env.DB && request.method === "GET" && new URL(request.url).searchParams.get("tool") === "smart") {
+        try { await recoverLegacySmartPresets(env.DB, owner); }
+        catch { return Response.json({ error: "旧版智能命名预设恢复暂不可用，请稍后重试。" }, { status: 503, headers: { "Cache-Control": "private, no-store" } }); }
+      }
+      return handleAccountPresets(request, owner, env.DB && accountPresetSqlStore(env.DB));
+    }
     if (pathname === SMART_PRESET_PATH) return handleSmartPresets(request, env.DB);
     if (isSmartRelayPath(pathname))
       return handleSmartRelay(request, { maxConcurrent: 2 });
