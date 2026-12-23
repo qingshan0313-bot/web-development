@@ -627,3 +627,12 @@ dialog.recognition-dialog {width:min(487px,calc(100vw - 20px));max-height:min(86
 .voice-timing [role=alert] {color:#ad2828}
 .recognition-review ol:has(.voice-timing[open]) {max-height:min(48vh,430px)}
 .recognition-review li:has(.voice-timing[open]) > span {grid-row:2;grid-column:1/-1;min-width:0}
+.voice-batch {margin:8px 0;font-size:14px}
+.voice-batch summary {cursor:pointer;font-weight:600;padding:5px 0}
+.voice-range {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:8px}
+.voice-range label,.voice-range select {display:block;min-width:0;width:100%;box-sizing:border-box}
+.voice-range select {text-overflow:ellipsis}
+.voice-batch [data-range-count] {margin:6px 0;font-size:13px}
+.voice-batch button {max-width:100%;white-space:normal}
+.voice-batch [data-swap-clip] {margin-top:8px}
+.recognition-review li.voice-selected {outline:2px solid var(--accent,#2862d3);outline-offset:-2px}

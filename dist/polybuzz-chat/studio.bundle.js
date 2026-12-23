@@ -8841,6 +8841,20 @@ const StoryEditor = (() => {
           <details data-compare><summary>按原片时间对照新旧台词</summary><div data-changes></div></details>
         </details>
         <select data-review-clip aria-label="按原片筛选"><option value="">全部片段</option></select>
+        <details class="voice-batch">
+          <summary>批量分配身份</summary>
+          <div class="voice-range">
+            <label>从<select data-first-line></select></label>
+            <label>到<select data-last-line></select></label>
+          </div>
+          <div data-range-count role="status"></div>
+          <div class="voice-tools">
+            <button type="button" data-set-role="char" disabled>选中设为角色</button>
+            <button type="button" data-set-role="user" disabled>选中设为用户</button>
+            <button type="button" data-clear-range disabled>清除选择</button>
+          </div>
+          <button type="button" data-swap-clip disabled>请先筛选一个片段</button>
+        </details>
         <button type="button" data-undo-cut hidden>撤销分句调整</button>
         <p data-review-count role="status" tabindex="-1"></p>
         <details class="voice-search"><summary>查找与替换台词</summary>
@@ -9020,6 +9034,69 @@ const StoryEditor = (() => {
         const summary=review.querySelector('[data-review-count]');
         clipFilter.hidden=results.length<2;
         clipFilter.onchange=()=>{stopSample();filtered=false;updateFilter();};
+        const batch=review.querySelector('.voice-batch');
+        const firstLine=batch.querySelector('[data-first-line]');
+        const lastLine=batch.querySelector('[data-last-line]');
+        const countLabel=batch.querySelector('[data-range-count]');
+        const clearRange=batch.querySelector('[data-clear-range]');
+        const roleButtons=batch.querySelectorAll('[data-set-role]');
+        const swapClip=batch.querySelector('[data-swap-clip]');
+        function selectedRows(){
+          if(!firstLine.value||!lastLine.value)return [];
+          const a=Number(firstLine.value)-1,b=Number(lastLine.value)-1;
+          return rows.slice(Math.min(a,b),Math.max(a,b)+1).filter(item=>!item.row.hidden);
+        }
+        function markRange(){
+          const selection=new Set(selectedRows());
+          for(const item of rows)item.row.classList.toggle('voice-selected',selection.has(item));
+          countLabel.textContent=selection.size?'已选 '+selection.size+' 句 · 仅含可见台词':'请选择首尾句，仅包含可见台词';
+          clearRange.disabled=!firstLine.value&&!lastLine.value;
+          for(const button of roleButtons)button.disabled=!selection.size;
+        }
+        function resetRange(){
+          firstLine.value=lastLine.value='';
+          markRange();
+        }
+        function clipRows(){
+          return rows.filter(item=>item.clipKey===(clipFilter.value||(results.length===1?'1':'')));
+        }
+        function lineLabel(item,index){
+          const {message,result}=item;
+          return (index+1)+' · 片段 '+result.number+' · '+message.at.toFixed(2)+'s · '+message.text.slice(0,36);
+        }
+        function populateRange(){
+          resetRange();
+          if(!batch.open)return;
+          const options=[new Option('选择句子','')];
+          rows.forEach((item,index)=>{
+            if(!item.row.hidden)options.push(new Option(lineLabel(item,index),String(index+1)));
+          });
+          firstLine.replaceChildren(...options);
+          lastLine.replaceChildren(...options.map(option=>option.cloneNode(true)));
+          const group=clipRows();
+          swapClip.disabled=!group.length;
+          swapClip.textContent=group.length?'互换片段 '+group[0].result.number+' 全部 '+group.length+' 句':'请先筛选一个片段';
+        }
+        batch.ontoggle=populateRange;
+        firstLine.onchange=lastLine.onchange=markRange;
+        clearRange.onclick=()=>{resetRange();firstLine.focus();};
+        for(const button of roleButtons)button.onclick=()=>{
+          const selection=selectedRows();
+          if(!selection.length)return;
+          remember();
+          selection.forEach(item=>item.assign(button.dataset.setRole==='user'));
+          updateFilter();
+          countLabel.textContent='已将 '+selection.length+' 句设为'+(button.dataset.setRole==='user'?'用户':'角色')+'，可撤销分配。';
+          firstLine.focus();
+        };
+        swapClip.onclick=()=>{
+          const group=clipRows();
+          if(!group.length)return;
+          remember();
+          group.forEach(({assign,message,badge})=>assign(message.role!=='user',badge.dataset.uncertain==='true'));
+          updateFilter();
+          countLabel.textContent='已互换片段 '+group[0].result.number+' 的 '+group.length+' 句，可撤销分配。';
+        };
         let filtered=false;
         function updateFilter(){
           let count=0,total=0;
@@ -9032,10 +9109,11 @@ const StoryEditor = (() => {
           }
           if(filtered&&!count){filtered=false;return updateFilter();}
           summary.textContent='当前范围 '+total+' 句 · 待核对 '+count+' 句'+
-            (clipFilter.value?'。筛选仅影响查看与文字替换，分配模式、互换针对全部片段，应用以勾选为准。':'');
+            (clipFilter.value?'。分配模式与「互换全部」影响所有片段，应用以勾选为准。':'');
           pending.disabled=!count;
           pending.textContent=filtered?'显示全部（剩 '+count+' 条）':'仅待核对（'+count+'）';
           pending.setAttribute('aria-pressed',String(filtered));
+          populateRange();
           refreshLines();
         }
         pending.onclick=()=>{filtered=!filtered;updateFilter();};
@@ -9126,6 +9204,13 @@ const StoryEditor = (() => {
             field.value=message.text;
             field.oninput=()=>{
               message.text=field.value;
+              if(batch.open){
+                const index=rows.indexOf(item);
+                for(const select of [firstLine,lastLine]){
+                  const option=select.querySelector('option[value="'+(index+1)+'"]');
+                  if(option)option.textContent=lineLabel(item,index);
+                }
+              }
               if(lastBatch.some(change=>change.field===field)){
                 lastBatch=[];
                 undoLines.disabled=true;
@@ -9313,12 +9398,14 @@ const StoryEditor = (() => {
             field.value=message.text=before.replaceAll(find.value,()=>replacement.value);
           }
           undoLines.disabled=false;
+          populateRange();
           refreshLines();
         };
         undoLines.onclick=()=>{
           for(const {message,field,before} of lastBatch)field.value=message.text=before;
           lastBatch=[];
           undoLines.disabled=true;
+          populateRange();
           refreshLines();
         };
         const pitches=rows.map(r=>r.pitch).filter(Boolean);
