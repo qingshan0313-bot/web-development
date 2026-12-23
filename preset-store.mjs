@@ -329,7 +329,7 @@ function accountFirestoreStore(owner, tool) {
     if (!response.ok) throw new Error("无法读取账号预设。");
     return (await response.json()).find((entry) => entry.document)?.document;
   }
-  async function list() {
+  async function listCurrent() {
     const query = new URLSearchParams({ pageSize: "100" });
     for (const key of ["id", "name", "updatedAt"]) query.append("mask.fieldPaths", key);
     const response = await call(`/items?${query}`);
@@ -340,6 +340,67 @@ function accountFirestoreStore(owner, tool) {
       const { settings, ...metadata } = accountFirestoreItem(doc);
       return metadata;
     }).sort((a, b) => b.updatedAt - a.updatedAt || b.id.localeCompare(a.id));
+  }
+  // Restore old Cloud Run presets under the same verified Google owner.
+  // Atomically create the new record and its recovery marker; never delete or
+  // overwrite a legacy document, and never restore a deliberately deleted import.
+  async function recoverLegacy() {
+    if (tool !== "smart") return;
+    const legacy = await firestoreList(owner);
+    if (!legacy.length) return;
+    const [project, token] = await Promise.all([getGcpProjectId(), getGcpAccessToken()]);
+    const root = `projects/${project}/databases/(default)/documents`;
+    const parent = `${root}/frame_account_presets/${ownerDocId(owner)}/tools/smart`;
+    const endpoint = `https://firestore.googleapis.com/v1/${root}`;
+    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    const recovered = new Set();
+    let pageToken;
+    do {
+      const query = new URLSearchParams({ pageSize: "100" });
+      if (pageToken) query.set("pageToken", pageToken);
+      const markers = await call(`/recovery?${query}`);
+      if (markers.status === 404) break;
+      if (!markers.ok) throw new Error("旧预设恢复记录读取失败。");
+      const page = await markers.json();
+      for (const doc of page.documents || []) recovered.add(doc.name.split("/").at(-1));
+      pageToken = page.nextPageToken;
+    } while (pageToken);
+    const pending = legacy.filter(old => !recovered.has(old.id));
+    if (!pending.length) return;
+    let items = await listCurrent();
+    for (const old of pending) {
+      if (!/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(old.id)) continue;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const existing = items.find(item => item.id === old.id);
+        const taken = items.some(item => item.name.toLowerCase() === old.name.toLowerCase());
+        const name = taken ? `${old.name.slice(0, 17)}（旧版 ${old.id}）` : old.name;
+        const key = crypto.createHash("sha256").update(name.toLowerCase()).digest("hex");
+        const markerWrite = { update: { name: `${parent}/recovery/${old.id}`, fields: { legacyId: { stringValue: old.id } } }, currentDocument: { exists: false } };
+        const writes = existing ? [markerWrite] : [
+          { update: { name: `${parent}/items/${key}`, fields: {
+            id: { stringValue: old.id }, name: { stringValue: name },
+            settings: { stringValue: JSON.stringify({ legacyUniformOnly: true, uniform: { values: old.values, enabled: old.enabled } }) },
+            updatedAt: { integerValue: String(Math.max(1, old.createdAt || 0)) },
+          } }, currentDocument: { exists: false } },
+          markerWrite,
+        ];
+        const response = await fetch(`${endpoint}:commit`, { method: "POST", headers,
+          body: JSON.stringify({ writes }), signal: AbortSignal.timeout(8000) });
+        if (response.ok) { items = await listCurrent(); break; }
+        if ([409, 412].includes(response.status)) {
+          const currentMarker = await call(`/recovery/${old.id}`);
+          if (currentMarker.ok) break;
+          if (currentMarker.status !== 404) throw new Error("旧预设恢复记录读取失败。");
+          items = await listCurrent();
+          if (attempt < 2) continue;
+        }
+        throw new Error("旧版智能命名预设恢复失败，请刷新重试。");
+      }
+    }
+  }
+  async function list() {
+    await recoverLegacy();
+    return listCurrent();
   }
   async function modify(id, revision, method, update) {
     const doc = await find(id);
@@ -358,6 +419,7 @@ function accountFirestoreStore(owner, tool) {
   return {
     list,
     async get(id) {
+      await recoverLegacy();
       const doc = await find(id);
       return doc && accountFirestoreItem(doc);
     },

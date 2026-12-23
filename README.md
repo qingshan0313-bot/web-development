@@ -89,3 +89,5 @@ GitHub 的 main 分支是 Frame 的默认源码。先在 GitHub 对应的检出�
 账号预设是独立的持久数据，不随源码构建、分支或发布替换。保留站点 project_id、DB 绑定、账号 ID、已应用的迁移和既有数据。智能命名旧表 `smart_presets` 的统一字段预设通过 `smart_preset_recovery` 一次性按账号恢复到统一预设，原表记录保留。旧预设应用只修改原来保存过的统一字段，不重置命名模板或字段选项。
 
 发布涉及登录、预设、数据库或参数模型时，必须先核对既有记录数量、跑旧版到新版的迁移/读取测试，确认非破坏性迁移及账号隔离，然后验证同一账号更新前后的预设数量与应用效果。线上数据无法读取、迁移状态不明确或恢复未验收时，暂停发布。严禁将生产预设内容提交至源码仓库。
+
+Cloud Run 与 Sites 的登录和数据库相互独立：Cloud Run 从同一 Google 账号的 Firestore 旧路径 `smart_presets/<owner>/items` 恢复到 `frame_account_presets/<owner>/tools/smart/items`，恢复标记与新记录通过原子提交创建。不得用 Sites 的账号 ID 或记录替换 Cloud Run 数据。发布验收必须分别在两端登录后核对实际预设列表；仅验证其中一端不算完成。
