@@ -174,7 +174,7 @@ if (sitesBuild) {
   await writeFile(new URL("index.js", serverOutput), workerEntry.replaceAll("../src/", "./"));
   const relay = await readFile(new URL("worker/smart-relay-core.mjs", root), "utf8");
   await writeFile(new URL("smart-relay-core.mjs", serverOutput), relay.replaceAll("../src/", "./"));
-  for (const file of ["spark-request.js", "smart-model.js", "smart-preset-api.js", "account-preset-api.js", "account-preset-model.js", "chat-model.js", "choice-model.js", "mix-model.js"])
+  for (const file of ["spark-request.js", "smart-model.js", "smart-preset-api.js", "smart-preset-recovery.js", "account-preset-api.js", "account-preset-model.js", "chat-model.js", "choice-model.js", "mix-model.js"])
     await copyFile(new URL(`src/${file}`, root), new URL(file, serverOutput));
   await writeFile(new URL("wrangler.json", serverOutput), JSON.stringify({
     main: "index.js",

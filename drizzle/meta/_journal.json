@@ -15,6 +15,13 @@
       "when": 1796601600000,
       "tag": "0001_account_presets",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797984000000,
+      "tag": "0002_smart_preset_recovery",
+      "breakpoints": true
     }
   ]
 }

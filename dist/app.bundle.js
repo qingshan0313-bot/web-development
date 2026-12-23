@@ -15903,6 +15903,12 @@ function setupSmartEditor(api) {
       renderAssets();
       toast(`已应用到 ${count} 个素材。`);
     } else if (action === "presets") {
+      // Hosted sites now use the single account preset entry; standalone Node
+      // keeps its original provider-backed legacy dialog.
+      if (location.hostname.endsWith(".chatgpt.site")) {
+        document.querySelector("[data-account-preset-open]")?.click();
+        return;
+      }
       $("#smart-presets-dialog").showModal();
       void requestPresets();
     } else if (action === "logout-account") {
@@ -16035,10 +16041,12 @@ function setupSmartEditor(api) {
       apply(state) {
         if (analysisController || loading || exporting)
           throw new Error("请等当前处理完成后再应用预设。");
-        session.settings = state.settings;
-        session.options = state.options;
-        settingsError = "";
-        sequenceEdited = true;
+        if (!state.legacyUniformOnly) {
+          session.settings = state.settings;
+          session.options = state.options;
+          settingsError = "";
+          sequenceEdited = true;
+        }
         privateUniform = true;
         Object.assign(uniformValues, state.uniform.values);
         uniformEnabled.clear();
@@ -16214,6 +16222,9 @@ function normalizeAccountPreset(tool, input) {
   }
   if (tool === "chat") return { project: normalizeChatProject(input.project) };
   if (tool === "mix") return { settings: normalizeMixSettings(input.settings) };
+  if (tool === "smart" && input.legacyUniformOnly === true) return {
+    legacyUniformOnly: true, uniform: normalizeSmartUniform(input.uniform),
+  };
   if (tool === "smart") return {
     settings: normalizeSmartSettings(input.settings),
     options: normalizeSmartOptions(input.options),
