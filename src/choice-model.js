@@ -1,6 +1,36 @@
 export const CHOICE_LIMIT = 8;
 
+// Palette accents are renderer metadata. Saved projects only need the preset key.
+function story(label, family, fill, text, active, border, badge, radius, extra = {}) {
+  return { label, family, badge, finish: "flat", shape: "rounded", fill, text, active, border,
+    activeText: "#ffffff", opacity: 96, stroke: 1, radius, shadow: 7, ...extra };
+}
+
 export const CHOICE_PRESETS = {
+  cupid: story("丘比特", "pink", "#260d21", "#fff7fb", "#f94883", "#dfb7ce", "#71364f", 34,
+    { opacity: 88, end: "#ff6393" }),
+  blush: story("樱吹雪", "pink", "#fff8fa", "#6e2949", "#c82e65", "#f5adc6", "#ffdae8", 28,
+    { motif: "petals", end: "#eb4b87", baseEnd: "#ffe4ef", mark: "heart" }),
+  berry: story("覆盆子", "pink", "#620f39", "#fff1f5", "#ffb2ce", "#f899b9", "#932655", 64,
+    { motif: "ribbon", baseEnd: "#3a0e2a", activeText: "#540e35", shape: "pill", stroke: 2 }),
+  peach: story("蜜桃信笺", "pink", "#fff2e6", "#6c2e30", "#ce3e57", "#f09a83", "#ffd3c8", 14,
+    { motif: "letter", shape: "ticket", mark: "heart", end: "#f06466" }),
+  rose: story("绯红剧场", "pink", "#301323", "#ffe7ed", "#a7194a", "#efa394", "#753344", 8,
+    { motif: "deco", baseEnd: "#64223e", end: "#d63959", mark: "gem", stroke: 2 }),
+  candy: story("莓果汽水", "pink", "#ffdfef", "#571741", "#a32bb0", "#692556", "#ffb1d4", 26,
+    { motif: "pop", stroke: 3, end: "#ed3384", mark: "heart", shadow: 0 }),
+  twilight: story("星河夜幕", "violet", "#23153f", "#faf5ff", "#723ad4", "#bc99fd", "#53368b", 30,
+    { motif: "stars", baseEnd: "#402365", end: "#b04de1", mark: "gem", opacity: 92 }),
+  lilac: story("月光芋泥", "violet", "#fbf8ff", "#432a68", "#603dc9", "#c9abff", "#e3d4ff", 64,
+    { motif: "moon", baseEnd: "#eae0ff", shape: "pill", end: "#9353dc" }),
+  iris: story("鸢尾花", "violet", "#32235d", "#faf5ff", "#e1caff", "#a794eb", "#605091", 38,
+    { motif: "deco", shape: "bevel", activeText: "#301962", mark: "gem", stroke: 2 }),
+  aurora: story("极光紫", "violet", "#160f35", "#ffffff", "#4738ce", "#bd85ff", "#4a2c76", 64,
+    { motif: "stars", shape: "pill", finish: "neon", stroke: 2, end: "#cf46cb" }),
+  mist: story("紫藤薄雾", "violet", "#ede6ff", "#321c53", "#8547b4", "#ffffff", "#d3c2f8", 24,
+    { motif: "petals", opacity: 85, baseEnd: "#ffebf9", end: "#c04394", mark: "heart", stroke: 2 }),
+  eclipse: story("月蚀", "violet", "#18152a", "#f5eefe", "#bcabff", "#968eb0", "#433d60", 12,
+    { motif: "moon", activeText: "#201732", opacity: 91, mark: "gem", end: "#e4d9ff" }),
   softOutline: {
     label: "轻透线框", finish: "flat", shape: "rounded",
     fill: "#6e8aa4", border: "#59738e", text: "#223a53",
@@ -39,8 +69,15 @@ export const CHOICE_FONTS = {
 };
 
 export function choicePreset(key) {
-  const { label, ...style } = CHOICE_PRESETS[key];
+  const { label, family, badge, end, baseEnd, mark, motif, ...style } = CHOICE_PRESETS[key];
   return { activeOpacity: 100, ...style, hoverColor: style.active };
+}
+
+export function choiceTypography(key) {
+  const centered = ["blush", "rose", "iris", "lilac", "aurora"].includes(key);
+  const serif = ["peach", "rose", "iris"].includes(key);
+  return { letters: !centered, alignment: centered ? "center" : "left",
+    font: serif ? "serif" : "sans", weight: 700 };
 }
 
 export const CHOICE_DEFAULTS = {
@@ -63,6 +100,7 @@ export const CHOICE_DEFAULTS = {
   y: 50,
   alignment: "left",
   letters: true,
+  ornaments: true,
   font: "sans",
   size: 28,
   weight: 500,
