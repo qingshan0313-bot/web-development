@@ -147,3 +147,24 @@ export function normalizeAccountPreset(tool, input) {
   }
   return settings;
 }
+
+export const ACCOUNT_PRESET_BACKUP_FORMAT = "frame-account-presets";
+export const ACCOUNT_PRESET_BACKUP_BYTES = ACCOUNT_PRESET_BYTES * 100 + 65536;
+
+export function normalizeAccountPresetBackup(tool, input) {
+  if (!isObject(input) || input.format !== ACCOUNT_PRESET_BACKUP_FORMAT || input.version !== 1 ||
+      input.tool !== tool || !Array.isArray(input.presets) || input.presets.length > 100)
+    throw new Error("请选择本工具的有效 Frame 预设备份文件。");
+  const seen = new Set();
+  const presets = input.presets.map(entry => {
+    const name = typeof entry?.name === "string" ? entry.name.trim() : "";
+    if (!name || name.length > 60 || /[\x00-\x1f\x7f]/.test(name) || seen.has(name.toLowerCase()))
+      throw new Error("备份中存在无效或重复的预设名称。");
+    seen.add(name.toLowerCase());
+    const settings = normalizeAccountPreset(tool, entry.settings);
+    if (new TextEncoder().encode(JSON.stringify({name, settings})).byteLength > ACCOUNT_PRESET_BYTES)
+      throw new Error("备份中有预设超过 256 KiB。");
+    return { name, settings };
+  });
+  return { format: ACCOUNT_PRESET_BACKUP_FORMAT, version: 1, tool, presets };
+}
