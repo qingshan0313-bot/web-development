@@ -302,17 +302,20 @@ export function setupSmartEditor(api) {
         </form>
         <div class="smart-preset-picker">
           <label class="field"><span>我的预设</span><select id="smart-preset-list"></select></label>
-          <button type="button" class="button secondary" data-smart-action="load-preset">载入预设</button>
-          <button type="button" class="smart-text-button" data-smart-action="delete-preset">删除</button>
+          <div class="smart-preset-picker-actions">
+            <button type="button" class="button secondary" data-smart-action="load-preset" disabled>载入预设</button>
+            <button type="button" class="button secondary" data-smart-action="overwrite-preset" disabled title="用当前统一修改设置覆盖所选预设">覆盖所选</button>
+            <button type="button" class="smart-text-button" data-smart-action="delete-preset" disabled>删除</button>
+          </div>
         </div>
       </div>
     </dialog>
     <dialog id="smart-overwrite-dialog" class="smart-dialog" aria-labelledby="smart-overwrite-title" aria-describedby="smart-overwrite-description">
-      <div class="smart-dialog-heading"><h3 id="smart-overwrite-title">覆盖同名预设？</h3></div>
+      <div class="smart-dialog-heading"><h3 id="smart-overwrite-title">覆盖预设？</h3></div>
       <p id="smart-overwrite-description" class="smart-note"></p>
       <form method="dialog" class="smart-optimize-actions">
         <button class="button secondary" value="cancel" autofocus>取消</button>
-        <button class="button primary" value="overwrite">覆盖原预设</button>
+        <button class="button secondary smart-overwrite-confirm" value="overwrite">覆盖原预设</button>
       </form>
     </dialog>
     <dialog id="smart-options-dialog" class="smart-dialog" aria-labelledby="smart-options-title"><form method="dialog" class="smart-dialog-heading"><h3 id="smart-options-title">管理字段选项</h3><button type="submit" class="smart-icon-button" aria-label="关闭字段选项">${icon("close")}</button></form><p class="smart-note">标签代码用于文件名，含义用于说明与 AI 判断。保存到当前浏览器，刷新后仍可使用；相同代码更新含义，不重复添加。</p><label class="field"><span>选择字段</span><select id="smart-options-field">${SMART_FIELDS.filter(({ id }) => id !== "gender").map((descriptor) => `<option value="${descriptor.id}">${escape(descriptor.label)}</option>`).join("")}</select></label><form id="smart-option-form" class="smart-option-add"><label><span>标签代码</span><input id="smart-option-value" type="text" placeholder="输入自定义代码" aria-label="新增选项代码" maxlength="64" autocomplete="off"></label><label><span>含义（可选）</span><input id="smart-option-label" type="text" placeholder="标签的说明" aria-label="新增选项含义" maxlength="80" autocomplete="off"></label><button type="submit" id="smart-option-save" class="button secondary" data-smart-action="add-option">保存标签</button></form><div id="smart-options-list"></div><button type="button" class="smart-text-button" data-smart-action="reset-options">恢复此字段默认选项</button></dialog>
@@ -530,9 +533,18 @@ export function setupSmartEditor(api) {
     list.replaceChildren(new Option(presets.length ? "选择预设" : "暂无预设", ""));
     for (const { id, name } of presets) list.add(new Option(name, id));
     list.value = selected;
-    $("[data-smart-action='load-preset']", root).disabled = !list.value;
-    const delBtn = $("[data-smart-action='delete-preset']", root);
-    if (delBtn) delBtn.disabled = !list.value;
+    syncPresetActions();
+  }
+
+  function syncPresetActions() {
+    const list = $("#smart-preset-list");
+    if (signal.aborted || !list) return;
+    const canAct = !presetsBusy && presets.some(({ id }) => id === list.value);
+    for (const action of ["load-preset", "overwrite-preset", "delete-preset"]) {
+      $(`[data-smart-action='${action}']`, root).disabled = !canAct;
+    }
+    list.disabled = presetsBusy;
+    $("#smart-presets-logout").disabled = presetsBusy;
   }
 
   function confirmPresetOverwrite(name) {
@@ -550,9 +562,13 @@ export function setupSmartEditor(api) {
     });
   }
 
-  async function requestPresets(name) {
+  async function requestPresets(name, selectedId = "") {
     if (presetsBusy) return;
+    const selected = selectedId ? presets.find(({ id }) => id === selectedId) : null;
+    if (selectedId && !selected) return;
+    if (selected) name = selected.name;
     presetsBusy = true;
+    syncPresetActions();
     const status = $("#smart-presets-status");
     const controls = $("#smart-presets-controls");
     const signIn = $("#smart-presets-signin");
@@ -567,8 +583,16 @@ export function setupSmartEditor(api) {
       signIn.hidden = true;
       if (googleBox) googleBox.hidden = true;
     }
-    status.textContent = name ? "正在保存…" : "正在读取预设…";
+    status.textContent = name ? (selected ? "等待确认覆盖…" : "正在保存…") : "正在读取预设…";
     try {
+      if (selected) {
+        if (!await confirmPresetOverwrite(selected.name)) {
+          status.textContent = "已取消覆盖，原预设未更改。";
+          return;
+        }
+        if (signal.aborted || !$("#smart-presets-dialog").open) return;
+        status.textContent = "正在覆盖预设…";
+      }
       await loadAuthConfig();
       const writePreset = (presetName, id) => fetch(id ? `${presetURL}?id=${encodeURIComponent(id)}` : presetURL, {
         signal,
@@ -576,15 +600,15 @@ export function setupSmartEditor(api) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: presetName, ...snapshot }),
       });
-      let response = name ? await writePreset(name) : await fetch(presetURL, { signal });
+      let response = name ? await writePreset(name, selectedId) : await fetch(presetURL, { signal });
       const readResponse = async (response) => {
         if (!response.headers.get("Content-Type")?.includes("application/json"))
           throw new Error("当前部署未连接账号预设服务。");
         return response.json();
       };
       let result;
-      let overwrote = false;
-      if (name && response.status === 409) {
+      let overwrote = Boolean(selected);
+      if (name && !selected && response.status === 409) {
         result = await readResponse(response);
         const conflict = result.conflict;
         if (typeof conflict?.id === "string" && typeof conflict.name === "string") {
@@ -641,6 +665,10 @@ export function setupSmartEditor(api) {
       presetsBusy = false;
       saveButton.disabled = false;
       nameInput.readOnly = false;
+      syncPresetActions();
+      if (!signal.aborted && selected && $("#smart-presets-dialog").open && !controls.hidden) {
+        $("[data-smart-action='overwrite-preset']", root).focus({ preventScroll: true });
+      }
     }
   }
 
@@ -649,6 +677,7 @@ export function setupSmartEditor(api) {
     const id = list?.value;
     if (!id || presetsBusy) return;
     presetsBusy = true;
+    syncPresetActions();
     const status = $("#smart-presets-status");
     status.textContent = "正在删除预设…";
     try {
@@ -665,6 +694,7 @@ export function setupSmartEditor(api) {
       if (!signal.aborted) status.textContent = error?.message || "删除失败，请重试。";
     } finally {
       presetsBusy = false;
+      syncPresetActions();
     }
   }
 
@@ -1466,12 +1496,7 @@ export function setupSmartEditor(api) {
     }
     void requestPresets(name);
   });
-  on($("#smart-preset-list"), "change", (event) => {
-    const empty = !event.target.value;
-    $("[data-smart-action='load-preset']", root).disabled = empty;
-    const delBtn = $("[data-smart-action='delete-preset']", root);
-    if (delBtn) delBtn.disabled = empty;
-  });
+  on($("#smart-preset-list"), "change", syncPresetActions);
   on($("#smart-option-form"), "submit", (event) => {
     event.preventDefault();
     saveOption();
@@ -1688,6 +1713,9 @@ export function setupSmartEditor(api) {
       void logoutAccount();
     } else if (action === "delete-preset") {
       void deleteSelectedPreset();
+    } else if (action === "overwrite-preset") {
+      const id = $("#smart-preset-list").value;
+      if (id) void requestPresets(undefined, id);
     } else if (action === "load-preset") {
       const preset = presets.find(({ id }) => id === $("#smart-preset-list").value);
       if (!preset) return;

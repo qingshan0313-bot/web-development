@@ -1088,3 +1088,31 @@
   .smart-range { padding: 15px 14px 0; }
   .smart-range > div { gap: 6px; }
 }
+
+/* Secondary actions share a row and remain reachable on narrow windows. */
+.smart-preset-picker-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.smart-preset-picker-actions .button {
+  min-height: 44px;
+  padding-inline: 14px;
+  white-space: nowrap;
+}
+.smart-preset-picker-actions .smart-text-button {
+  min-height: 44px;
+  padding-inline: 8px;
+}
+.smart-preset-picker-actions button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.smart-overwrite-confirm.button.secondary {
+  color: #b42318;
+  border-color: #e7c4c0;
+}
+.smart-overwrite-confirm.button.secondary:hover {
+  background: #fff4f3;
+}

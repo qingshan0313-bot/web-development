@@ -20,7 +20,7 @@ export function setupAccountPresetUI({ button, tool, title, signal, capture, app
       <label class="field"><span>我的预设</span><select></select></label>
       <div class="account-preset-actions">
         <button class="button primary" type="button" data-preset-action="apply">应用</button>
-        <button class="button secondary" type="button" data-preset-action="update">更新所选</button>
+        <button class="button secondary" type="button" data-preset-action="update">${tool === "smart" ? "覆盖所选" : "更新所选"}</button>
         <button class="button secondary" type="button" data-preset-action="delete">删除</button>
       </div>
       <div class="account-preset-actions">
@@ -231,7 +231,7 @@ export function setupAccountPresetUI({ button, tool, title, signal, capture, app
         toast(`已应用预设「${saved.name}」。`);
       });
     }
-    if (action === "update" && window.confirm(`用当前设置更新预设「${preset.name}」？`)) {
+    if (action === "update" && window.confirm(`用当前设置${tool === "smart" ? "覆盖" : "更新"}预设「${preset.name}」？`)) {
       run(async () => {
         const { updatedAt } = await request("PUT", preset, { revision: preset.updatedAt, settings: capture() });
         map.set(preset.id, { ...preset, updatedAt });
