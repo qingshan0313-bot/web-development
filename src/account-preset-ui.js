@@ -1,6 +1,6 @@
 import { ACCOUNT_PRESET_BYTES, ACCOUNT_PRESET_PATH, ACCOUNT_PRESET_BACKUP_FORMAT, ACCOUNT_PRESET_BACKUP_BYTES, normalizeAccountPresetBackup } from "./account-preset-model.js";
 
-export function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toast, cleanup }) {
+export function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toast, cleanup, inline = null }) {
   const dialog = document.createElement("dialog");
   dialog.className = "account-preset-dialog help-dialog";
   dialog.setAttribute("aria-labelledby", "account-preset-heading");
@@ -42,6 +42,11 @@ export function setupAccountPresetUI({ button, tool, title, signal, capture, app
   const controls = $("[data-preset-controls]");
   const signIn = $("[data-preset-signin]");
   const reload = $("[data-preset-action=reload]");
+  const quickList = inline?.querySelector("select");
+  const quickForm = inline?.querySelector("form");
+  const quickName = quickForm?.querySelector("input");
+  const quickStatus = inline?.querySelector(".smart-quick-status");
+  const quickButton = action => inline?.querySelector('[data-quick-action="'+action+'"]');
   const map = new Map();
   let busy = false;
   let signedIn = false;
@@ -61,12 +66,23 @@ export function setupAccountPresetUI({ button, tool, title, signal, capture, app
     $("[data-preset-action=export]").disabled = busy || !map.size;
     for (const action of ["apply", "update", "delete"])
       $(`[data-preset-action=${action}]`).disabled = busy || !selected();
+    if (inline) {
+      quickList.disabled = busy || !signedIn || !map.size;
+      quickButton("new").disabled = busy || !signedIn;
+      for (const action of ["load","overwrite","delete"]) quickButton(action).disabled = busy || !signedIn || !map.has(quickList.value);
+      quickForm.querySelector("button[type=submit]").disabled = busy || !signedIn;
+      quickName.readOnly = busy;
+    }
   }
 
-  function render(active = list.value) {
+  function render(active = list.value, quickActive = quickList?.value) {
     list.replaceChildren(...Array.from(map.values(), (preset) => new Option(preset.name, preset.id)));
     if (map.has(active)) list.value = active;
     else if (!list.options.length) list.add(new Option("还没有保存的预设", ""));
+    if (quickList) {
+      quickList.replaceChildren(new Option(map.size ? "选择预设" : signedIn ? "暂无预设" : "登录后选择预设", ""), ...Array.from(map.values(), preset => new Option(preset.name, preset.id)));
+      quickList.value = map.has(quickActive) ? quickActive : "";
+    }
     sync();
   }
 
@@ -92,21 +108,25 @@ export function setupAccountPresetUI({ button, tool, title, signal, capture, app
     return result;
   }
 
-  async function run(operation) {
+  async function run(operation, fromInline = false) {
     if (busy) return;
     busy = true;
     status.textContent = "正在连接账号预设…";
+    if (fromInline && quickStatus) quickStatus.textContent = status.textContent;
     signIn.hidden = true;
     reload.hidden = true;
     sync();
     try {
       await operation();
+      return true;
     } catch (error) {
       if (signal.aborted) return;
       if (error.status === 401) {
         signedIn = false;
         map.clear();
+        if (quickForm) { quickForm.hidden=true; quickName.value=""; }
         list.replaceChildren();
+        render();
         signIn.hidden = !location.hostname.endsWith(".chatgpt.site");
         status.textContent = signIn.hidden ? "请先登录 Frame 账号，再刷新预设。" : "登录后可保存并同步此工具的预设。";
       } else {
@@ -115,11 +135,18 @@ export function setupAccountPresetUI({ button, tool, title, signal, capture, app
       reload.hidden = false;
     } finally {
       busy = false;
-      if (!signal.aborted) sync();
+      if (!signal.aborted) {
+        sync();
+        if (inline && fromInline) {
+          if (!signedIn && quickList.options.length === 1 && quickList.options[0].textContent === "正在读取预设…")
+            quickList.options[0].textContent = "暂无法读取预设";
+          quickStatus.textContent = status.textContent;
+        }
+      }
     }
   }
 
-  function load() {
+  function load(fromInline = false) {
     return run(async () => {
       const { presets } = await request("GET");
       if (!Array.isArray(presets)) throw new Error("账号预设服务返回了无效列表。");
@@ -128,7 +155,8 @@ export function setupAccountPresetUI({ button, tool, title, signal, capture, app
       presets.forEach((preset) => map.set(preset.id, preset));
       render();
       status.textContent = presets.length ? `${presets.length} 个预设` : "保存当前设置，方便下次使用。";
-    });
+      if (fromInline) status.textContent = "";
+    }, fromInline);
   }
 
   button.addEventListener("click", () => {
@@ -137,18 +165,79 @@ export function setupAccountPresetUI({ button, tool, title, signal, capture, app
     load();
   }, { signal });
 
-  list.addEventListener("change", sync, { signal });
+  list.addEventListener("change", () => { if (quickList) quickList.value = selected()?.id || ""; sync(); }, { signal });
+
+  function createPreset(presetName, fromInline = false) {
+    return run(async () => {
+      const { preset } = await request("POST", null, { name: presetName, settings: capture() });
+      map.set(preset.id, preset);
+      render(preset.id, preset.id);
+      status.textContent = tool === "choices" ? "内容、动画和导出设置已保存到账号。" : "已保存到账号。";
+    }, fromInline);
+  }
+
+  function applyPreset(preset, fromInline = false) {
+    const requestedOpening = opening;
+    return run(async () => {
+      const { preset: saved } = await request("GET", preset);
+      if (signal.aborted || (!fromInline && (!dialog.open || opening !== requestedOpening)) || (fromInline && quickList.value !== preset.id)) return;
+      apply(saved.settings);
+      if (quickList) { quickList.value = preset.id; list.value = preset.id; }
+      status.textContent = "已应用「"+saved.name+"」。";
+      if (!fromInline) dialog.close();
+      toast("已应用预设「"+saved.name+"」。");
+    }, fromInline);
+  }
+
+  function updatePreset(preset, fromInline = false) {
+    if (!window.confirm("用当前设置更新预设「"+preset.name+"」？")) return;
+    return run(async () => {
+      const { updatedAt } = await request("PUT", preset, { revision: preset.updatedAt, settings: capture() });
+      map.set(preset.id, { ...preset, updatedAt });
+      render(preset.id, preset.id);
+      status.textContent = "账号预设已更新。";
+    }, fromInline);
+  }
+  function deletePreset(preset, fromInline = false) {
+    if (!window.confirm("删除账号预设「"+preset.name+"」？")) return;
+    return run(async () => {
+      await request("DELETE", preset);
+      map.delete(preset.id);
+      render();
+      status.textContent = "账号预设已删除。";
+    }, fromInline);
+  }
+
+  if (inline) {
+    quickList.addEventListener("change", () => {
+      const preset = map.get(quickList.value);
+      list.value = quickList.value;
+      sync();
+      if (preset) void applyPreset(preset, true);
+    }, { signal });
+    quickForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!signedIn || !quickName.value.trim()) return;
+      if (await createPreset(quickName.value.trim(), true)) {
+        quickName.value = ""; quickForm.hidden = true; quickButton("new").focus();
+      }
+    }, { signal });
+    inline.addEventListener("click", event => {
+      const action = event.target.closest("[data-quick-action]")?.dataset.quickAction;
+      if (action === "new") { quickForm.hidden = false; quickName.focus(); }
+      if (action === "cancel-new") { quickForm.hidden = true; quickName.value = ""; quickButton("new").focus(); }
+      const preset = map.get(quickList.value);
+      if (preset && !busy && action === "load") void applyPreset(preset, true);
+      if (preset && !busy && action === "overwrite") void updatePreset(preset, true);
+      if (preset && !busy && action === "delete") void deletePreset(preset, true);
+    }, { signal });
+    void load(true);
+  }
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (!signedIn || !name.value.trim()) return;
-    run(async () => {
-      const { preset } = await request("POST", null, { name: name.value.trim(), settings: capture() });
-      map.set(preset.id, preset);
-      render(preset.id);
-      name.value = "";
-      status.textContent = tool === "choices" ? "内容、动画和导出设置已保存到账号。" : "已保存到账号。";
-    });
+    void createPreset(name.value.trim()).then(ok => { if (ok) name.value = ""; });
   }, { signal });
 
   backupFile.addEventListener("change", () => {
@@ -220,32 +309,8 @@ export function setupAccountPresetUI({ button, tool, title, signal, capture, app
     }
     const preset = selected();
     if (!preset || busy) return;
-    if (action === "apply") {
-      const requestedOpening = opening;
-      run(async () => {
-        const { preset: saved } = await request("GET", preset);
-        if (!dialog.open || opening !== requestedOpening || signal.aborted) return;
-        apply(saved.settings);
-        status.textContent = "";
-        dialog.close();
-        toast(`已应用预设「${saved.name}」。`);
-      });
-    }
-    if (action === "update" && window.confirm(`用当前设置更新预设「${preset.name}」？`)) {
-      run(async () => {
-        const { updatedAt } = await request("PUT", preset, { revision: preset.updatedAt, settings: capture() });
-        map.set(preset.id, { ...preset, updatedAt });
-        render(preset.id);
-        status.textContent = "账号预设已更新。";
-      });
-    }
-    if (action === "delete" && window.confirm(`删除账号预设「${preset.name}」？`)) {
-      run(async () => {
-        await request("DELETE", preset);
-        map.delete(preset.id);
-        render();
-        status.textContent = "账号预设已删除。";
-      });
-    }
+    if (action === "apply") void applyPreset(preset);
+    if (action === "update") void updatePreset(preset);
+    if (action === "delete") void deletePreset(preset);
   }, { signal });
 }

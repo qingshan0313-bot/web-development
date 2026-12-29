@@ -1082,3 +1082,15 @@
 .smart-overwrite-confirm.button.secondary:hover {
   background: #fff4f3;
 }
+
+/* Account presets beside the uniform naming actions, not in a second modal. */
+.smart-quick-preset { display:flex; flex:0 1 auto; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; max-width:100%; }
+.smart-quick-preset #smart-quick-list { width:clamp(150px, 13vw, 230px); min-width:120px; max-width:100%; }
+.smart-quick-preset .smart-quick-form { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; }
+.smart-quick-preset .smart-quick-form[hidden] { display:none; }
+.smart-quick-form input { width:150px; min-width:100px; max-width:100%; height:34px; border:1px solid #e1e4e9; border-radius:7px; padding:7px 9px; color:inherit; font:inherit; }
+.smart-quick-status { max-width:100%; overflow-wrap:anywhere; }
+.smart-quick-status:empty { display:none; }
+.smart-quick-delete:not(:disabled) { color:#a33e3e; }
+.smart-quick-preset :is(select,input,button):focus-visible { outline:2px solid #1265ff; outline-offset:2px; }
+@media(max-width:620px) { .smart-quick-preset { flex:1 1 100%; } .smart-quick-preset #smart-quick-list { flex:1 1 140px; } }

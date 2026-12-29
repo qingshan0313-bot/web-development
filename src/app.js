@@ -2217,6 +2217,7 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
     button: $("[data-account-preset-open]", $("#workspace")),
     tool: id,
     title: tool.name,
+    inline: id === "smart" && location.hostname.endsWith(".chatgpt.site") ? $("#smart-quick-preset", $("#workspace")) : null,
     signal: toolController.signal,
     capture: presetEditor.capturePreset,
     apply: (settings) => presetEditor.applyPreset(settings),

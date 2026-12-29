@@ -14440,6 +14440,7 @@ function setupSmartEditor(api) {
   let privateUniform = false;
   let presets = [];
   let presetsBusy = false;
+  const hostedPresets = location.hostname.endsWith(".chatgpt.site");
   let authConfig = { loaded: false, googleClientId: null, user: null };
   let googleScriptPromise = null;
   const presetURL = "/api/smart/presets";
@@ -14542,7 +14543,7 @@ function setupSmartEditor(api) {
       <p class="smart-note smart-session-note">文件和分析结果仅保留在当前标签页，切换工具不会丢失；刷新后需重新导入。建议及时导出命名清单。</p>
     </div>`,
     `<div class="smart-output">
-      <section class="smart-uniform-section"><div class="smart-section-heading"><h3>统一修改</h3><button type="button" class="smart-text-button" data-smart-action="options">管理字段选项</button></div><p class="smart-note">勾选并填写字段后，待分析素材会自动预填。分析结果优先，逐条手动修改的字段会保留。要批量更改已分析的素材，可点「应用统一修改」。</p><div class="smart-uniform-grid">${uniformMarkup()}</div><div class="smart-uniform-actions"><select id="smart-uniform-scope" aria-label="统一修改范围"><option value="selected">应用到所选素材</option><option value="all">应用到全部素材</option></select><button type="button" class="button secondary" data-smart-action="apply-uniform">应用统一修改</button><button type="button" class="smart-text-button" data-smart-action="clear-uniform">清空统一设置</button><button type="button" class="button secondary" data-smart-action="presets" aria-haspopup="dialog" aria-controls="smart-presets-dialog">保存 / 载入预设</button><button type="button" id="smart-account-btn" class="smart-text-button" data-smart-action="presets">Google 账号登录</button></div></section>
+      <section class="smart-uniform-section"><div class="smart-section-heading"><h3>统一修改</h3><button type="button" class="smart-text-button" data-smart-action="options">管理字段选项</button></div><p class="smart-note">勾选并填写字段后，待分析素材会自动预填。分析结果优先，逐条手动修改的字段会保留。要批量更改已分析的素材，可点「应用统一修改」。</p><div class="smart-uniform-grid">${uniformMarkup()}</div><div class="smart-uniform-actions"><select id="smart-uniform-scope" aria-label="统一修改范围"><option value="selected">应用到所选素材</option><option value="all">应用到全部素材</option></select><button type="button" class="button secondary" data-smart-action="apply-uniform">应用统一修改</button><button type="button" class="smart-text-button" data-smart-action="clear-uniform">清空统一设置</button><button type="button" class="button secondary" data-smart-action="presets" aria-haspopup="dialog" aria-controls="smart-presets-dialog">管理预设</button><div id="smart-quick-preset" class="smart-quick-preset" aria-label="快捷预设"><select id="smart-quick-list" aria-label="选择并载入预设" disabled><option value="">正在读取预设…</option></select><button type="button" class="button secondary" data-quick-action="load" disabled>载入</button><button type="button" class="button secondary" data-quick-action="new" disabled>新建</button><button type="button" class="button secondary" data-quick-action="overwrite" disabled>覆盖所选</button><button type="button" class="smart-text-button smart-quick-delete" data-quick-action="delete" disabled>删除</button><form class="smart-quick-form" hidden><input type="text" maxlength="60" placeholder="新预设名称" aria-label="新预设名称" required><button type="submit" class="button secondary">保存</button><button type="button" class="smart-text-button" data-quick-action="cancel-new">取消</button></form><span class="smart-quick-status smart-note" role="status" aria-live="polite"></span></div><button type="button" id="smart-account-btn" class="smart-text-button" data-smart-action="presets">Google 账号登录</button></div></section>
       <div class="smart-list-toolbar"><label class="smart-check"><input id="smart-select-all" type="checkbox"><span id="smart-selection-count">已选 0 / 0</span></label><div><button type="button" data-smart-action="unlock-selected">解除所选字段保护</button><button type="button" data-smart-action="remove-selected">移除所选</button></div></div>
       <p id="smart-summary" class="smart-summary" role="status" hidden></p><p id="smart-name-error" class="smart-error" role="alert" hidden></p>
       <div id="smart-assets" class="smart-assets"></div>
@@ -14658,6 +14659,12 @@ function setupSmartEditor(api) {
     if (!privateUniform) save(UNIFORM_KEY, uniformSnapshot());
   };
 
+  const quick = $("#smart-quick-preset");
+  const quickList = $("#smart-quick-list");
+  const quickForm = $(".smart-quick-form", quick);
+  const quickName = $("input", quickForm);
+  const quickStatus = $(".smart-quick-status", quick);
+  function quickMessage(message) { if (!hostedPresets) quickStatus.textContent = message; }
   function updateAccountUI() {
     const accountBtn = $("#smart-account-btn");
     const accountBar = $("#smart-presets-account");
@@ -14697,6 +14704,10 @@ function setupSmartEditor(api) {
 
   window.addEventListener("frame:google-sign-in", ({ detail }) => {
     setAuthConfig(detail);
+    if (!hostedPresets) {
+      if (authConfig.user) void requestPresets(undefined, "", true);
+      else { presets = []; showPresets(); }
+    }
   }, { signal });
 
   async function loadAuthConfig() {
@@ -14790,6 +14801,7 @@ function setupSmartEditor(api) {
     } catch {}
     authConfig = { ...authConfig, user: null };
     presets = [];
+    quickForm.hidden = true; quickName.value = "";
     updateAccountUI();
     showPresets();
     status.textContent = "已退出登录。";
@@ -14801,6 +14813,11 @@ function setupSmartEditor(api) {
     list.replaceChildren(new Option(presets.length ? "选择预设" : "暂无预设", ""));
     for (const { id, name } of presets) list.add(new Option(name, id));
     list.value = selected;
+    if (!hostedPresets) {
+      quickList.replaceChildren(new Option(presets.length ? "选择预设" : authConfig.user ? "暂无预设" : "登录后选择预设", ""));
+      for (const { id, name } of presets) quickList.add(new Option(name, id));
+      quickList.value = selected;
+    }
     syncPresetActions();
   }
 
@@ -14813,6 +14830,15 @@ function setupSmartEditor(api) {
     }
     list.disabled = presetsBusy;
     $("#smart-presets-logout").disabled = presetsBusy;
+    if (!hostedPresets) {
+      const selected = presets.some(({id}) => id === quickList.value);
+      quickList.disabled = presetsBusy || !presets.length || !authConfig.user;
+      $('[data-quick-action="new"]', quick).disabled = presetsBusy || !authConfig.user;
+      for (const act of ["load", "overwrite", "delete"])
+        $("[data-quick-action="+act+"]", quick).disabled = presetsBusy || !authConfig.user || !selected;
+      $('button[type="submit"]', quickForm).disabled = presetsBusy || !authConfig.user;
+      quickName.readOnly = presetsBusy;
+    }
   }
 
   function confirmPresetOverwrite(name) {
@@ -14830,7 +14856,7 @@ function setupSmartEditor(api) {
     });
   }
 
-  async function requestPresets(name, selectedId = "") {
+  async function requestPresets(name, selectedId = "", fromInline = false) {
     if (presetsBusy) return;
     const selected = selectedId ? presets.find(({ id }) => id === selectedId) : null;
     if (selectedId && !selected) return;
@@ -14852,13 +14878,14 @@ function setupSmartEditor(api) {
       if (googleBox) googleBox.hidden = true;
     }
     status.textContent = name ? (selected ? "等待确认覆盖…" : "正在保存…") : "正在读取预设…";
+    if (fromInline) quickMessage(status.textContent);
     try {
       if (selected) {
         if (!await confirmPresetOverwrite(selected.name)) {
           status.textContent = "已取消覆盖，原预设未更改。";
           return;
         }
-        if (signal.aborted || !$("#smart-presets-dialog").open) return;
+        if (signal.aborted || (!fromInline && !$("#smart-presets-dialog").open)) return;
         status.textContent = "正在覆盖预设…";
       }
       await loadAuthConfig();
@@ -14880,7 +14907,7 @@ function setupSmartEditor(api) {
         result = await readResponse(response);
         const conflict = result.conflict;
         if (typeof conflict?.id === "string" && typeof conflict.name === "string") {
-          if (!$("#smart-presets-dialog").open || signal.aborted) return;
+          if ((!fromInline && !$("#smart-presets-dialog").open) || signal.aborted) return;
           if (!await confirmPresetOverwrite(conflict.name)) {
             status.textContent = "已取消覆盖，原预设未更改。";
             return;
@@ -14894,7 +14921,10 @@ function setupSmartEditor(api) {
       if (response.status === 401) {
         controls.hidden = true;
         presets = [];
+        authConfig = { ...authConfig, user: null };
         updateAccountUI();
+        showPresets();
+        if (fromInline) { status.textContent = "登录后即可使用预设。"; return; }
         if (authConfig.googleClientId) {
           signIn.hidden = true;
           status.textContent = "使用 Google 账号登录后，可保存个人预设并在其他设备载入。";
@@ -14917,12 +14947,14 @@ function setupSmartEditor(api) {
         status.textContent = overwrote ? `已覆盖「${result.preset.name}」。` : "已保存，可在其他设备载入。";
       } else {
         presets = result.presets;
-        showPresets();
+        const active = !hostedPresets ? quickList.value : "";
+        showPresets(active);
         controls.hidden = false;
         if (googleBox) googleBox.hidden = true;
         signIn.hidden = true;
         status.textContent = "预设会保存勾选状态和字段值。";
       }
+      return true;
     } catch (error) {
       if (!signal.aborted) {
         status.textContent = error instanceof TypeError
@@ -14934,20 +14966,26 @@ function setupSmartEditor(api) {
       saveButton.disabled = false;
       nameInput.readOnly = false;
       syncPresetActions();
+      if (fromInline && !signal.aborted) {
+        if (!name && controls.hidden && authConfig.user && !presets.length) quickList.options[0].textContent = "暂无法读取预设";
+        quickMessage(!name && controls.hidden === false ? "" : status.textContent);
+      }
+      if (!signal.aborted && fromInline && selected) $('[data-quick-action="overwrite"]', quick).focus({ preventScroll: true });
       if (!signal.aborted && selected && $("#smart-presets-dialog").open && !controls.hidden) {
         $("[data-smart-action='overwrite-preset']", root).focus({ preventScroll: true });
       }
     }
   }
 
-  async function deleteSelectedPreset() {
+  async function deleteSelectedPreset(fromInline = false) {
     const list = $("#smart-preset-list");
-    const id = list?.value;
+    const id = fromInline ? quickList.value : list?.value;
     if (!id || presetsBusy) return;
     presetsBusy = true;
     syncPresetActions();
     const status = $("#smart-presets-status");
     status.textContent = "正在删除预设…";
+    if (fromInline) quickMessage(status.textContent);
     try {
       const response = await fetch(`${presetURL}?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
@@ -14963,7 +15001,57 @@ function setupSmartEditor(api) {
     } finally {
       presetsBusy = false;
       syncPresetActions();
+      if (fromInline) quickMessage(status.textContent);
     }
+  }
+
+  function loadUniformPreset(preset) {
+    if (!preset || analysisController || loading || exporting) {
+      if (preset) toast("请等当前处理完成后再载入预设。");
+      return false;
+    }
+    recordEdit(() => {
+      const snapshot = normalizeSmartUniform(preset);
+      for (const key of Object.keys(uniformValues)) delete uniformValues[key];
+      Object.assign(uniformValues, snapshot.values);
+      uniformEnabled.clear();
+      snapshot.enabled.forEach((key) => uniformEnabled.add(key));
+      privateUniform = true;
+      refreshFieldChoices();
+    });
+    toast(`已载入「${preset.name}」。`);
+    return true;
+  }
+
+  if (!hostedPresets) {
+    on(quickList, "change", () => {
+      const preset = presets.find(({id}) => id === quickList.value);
+      $("#smart-preset-list").value = quickList.value;
+      syncPresetActions();
+      if (preset && loadUniformPreset(preset)) quickMessage(`已载入「${preset.name}」。`);
+    });
+    on(quickForm, "submit", async (event) => {
+      event.preventDefault();
+      if (!quickName.value.trim()) return;
+      if (await requestPresets(quickName.value.trim(), "", true)) {
+        quickName.value = ""; quickForm.hidden = true;
+        $('[data-quick-action="new"]', quick).focus();
+      }
+    });
+    on(quick, "click", (event) => {
+      const action = event.target.closest("[data-quick-action]")?.dataset.quickAction;
+      if (action === "new") { quickForm.hidden = false; quickName.focus(); }
+      if (action === "cancel-new") { quickForm.hidden = true; quickName.value = ""; $('[data-quick-action="new"]', quick).focus(); }
+      if (action === "load" && quickList.value) {
+        const preset = presets.find(({id}) => id === quickList.value);
+        if (loadUniformPreset(preset)) quickMessage("已载入「"+preset.name+"」。");
+      }
+      if (action === "overwrite" && quickList.value) void requestPresets(undefined, quickList.value, true);
+      if (action === "delete" && quickList.value) {
+        const preset = presets.find(({id}) => id === quickList.value);
+        if (preset && window.confirm(`删除预设「${preset.name}」？`)) void deleteSelectedPreset(true);
+      }
+    });
   }
 
   const persistConfig = () => {
@@ -15733,7 +15821,10 @@ function setupSmartEditor(api) {
     }
     void requestPresets(name);
   });
-  on($("#smart-preset-list"), "change", syncPresetActions);
+  on($("#smart-preset-list"), "change", () => {
+    if (!hostedPresets) quickList.value = $("#smart-preset-list").value;
+    syncPresetActions();
+  });
   on($("#smart-option-form"), "submit", (event) => {
     event.preventDefault();
     saveOption();
@@ -15946,14 +16037,11 @@ function setupSmartEditor(api) {
     } else if (action === "load-preset") {
       const preset = presets.find(({ id }) => id === $("#smart-preset-list").value);
       if (!preset) return;
-      const snapshot = normalizeSmartUniform(preset);
-      Object.assign(uniformValues, snapshot.values);
-      uniformEnabled.clear();
-      snapshot.enabled.forEach((key) => uniformEnabled.add(key));
-      privateUniform = true;
-      refreshFieldChoices();
-      $("#smart-presets-dialog").close();
-      toast(`已载入「${preset.name}」。`);
+      if (loadUniformPreset(preset)) {
+        quickList.value = preset.id;
+        syncPresetActions();
+        $("#smart-presets-dialog").close();
+      }
     } else if (action === "clear-uniform") {
       uniformEnabled.clear();
       for (const key of Object.keys(uniformValues)) delete uniformValues[key];
@@ -16076,6 +16164,7 @@ function setupSmartEditor(api) {
           sequenceEdited = true;
         }
         privateUniform = true;
+        for (const key of Object.keys(uniformValues)) delete uniformValues[key];
         Object.assign(uniformValues, state.uniform.values);
         uniformEnabled.clear();
         state.uniform.enabled.forEach((key) => uniformEnabled.add(key));
@@ -16107,6 +16196,7 @@ function setupSmartEditor(api) {
       Object.assign(session, { assets, settings, options, config, summary });
       save(CONFIG_KEY, config);
       ({ sequenceEdited, settingsError, privateUniform = false } = state);
+      for (const key of Object.keys(uniformValues)) delete uniformValues[key];
       Object.assign(uniformValues, state.uniformValues);
       uniformEnabled.clear();
       state.uniformEnabled.forEach((key) => uniformEnabled.add(key));
@@ -16117,7 +16207,11 @@ function setupSmartEditor(api) {
       renderOptions();
     },
   });
-  void loadAuthConfig();
+  void loadAuthConfig().then(() => {
+    if (hostedPresets || signal.aborted) return;
+    if (authConfig.user) void requestPresets(undefined, "", true);
+    else showPresets();
+  });
 }
 
 return { setupSmartEditor };
@@ -16299,7 +16393,7 @@ return { ACCOUNT_PRESET_PATH, ACCOUNT_PRESET_TOOLS, ACCOUNT_PRESET_BYTES, accoun
 const account_preset_uiModule = (() => {
 const { ACCOUNT_PRESET_BYTES, ACCOUNT_PRESET_PATH, ACCOUNT_PRESET_BACKUP_FORMAT, ACCOUNT_PRESET_BACKUP_BYTES, normalizeAccountPresetBackup } = account_preset_modelModule;
 
-function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toast, cleanup }) {
+function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toast, cleanup, inline = null }) {
   const dialog = document.createElement("dialog");
   dialog.className = "account-preset-dialog help-dialog";
   dialog.setAttribute("aria-labelledby", "account-preset-heading");
@@ -16341,6 +16435,11 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
   const controls = $("[data-preset-controls]");
   const signIn = $("[data-preset-signin]");
   const reload = $("[data-preset-action=reload]");
+  const quickList = inline?.querySelector("select");
+  const quickForm = inline?.querySelector("form");
+  const quickName = quickForm?.querySelector("input");
+  const quickStatus = inline?.querySelector(".smart-quick-status");
+  const quickButton = action => inline?.querySelector('[data-quick-action="'+action+'"]');
   const map = new Map();
   let busy = false;
   let signedIn = false;
@@ -16360,12 +16459,23 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
     $("[data-preset-action=export]").disabled = busy || !map.size;
     for (const action of ["apply", "update", "delete"])
       $(`[data-preset-action=${action}]`).disabled = busy || !selected();
+    if (inline) {
+      quickList.disabled = busy || !signedIn || !map.size;
+      quickButton("new").disabled = busy || !signedIn;
+      for (const action of ["load","overwrite","delete"]) quickButton(action).disabled = busy || !signedIn || !map.has(quickList.value);
+      quickForm.querySelector("button[type=submit]").disabled = busy || !signedIn;
+      quickName.readOnly = busy;
+    }
   }
 
-  function render(active = list.value) {
+  function render(active = list.value, quickActive = quickList?.value) {
     list.replaceChildren(...Array.from(map.values(), (preset) => new Option(preset.name, preset.id)));
     if (map.has(active)) list.value = active;
     else if (!list.options.length) list.add(new Option("还没有保存的预设", ""));
+    if (quickList) {
+      quickList.replaceChildren(new Option(map.size ? "选择预设" : signedIn ? "暂无预设" : "登录后选择预设", ""), ...Array.from(map.values(), preset => new Option(preset.name, preset.id)));
+      quickList.value = map.has(quickActive) ? quickActive : "";
+    }
     sync();
   }
 
@@ -16391,21 +16501,25 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
     return result;
   }
 
-  async function run(operation) {
+  async function run(operation, fromInline = false) {
     if (busy) return;
     busy = true;
     status.textContent = "正在连接账号预设…";
+    if (fromInline && quickStatus) quickStatus.textContent = status.textContent;
     signIn.hidden = true;
     reload.hidden = true;
     sync();
     try {
       await operation();
+      return true;
     } catch (error) {
       if (signal.aborted) return;
       if (error.status === 401) {
         signedIn = false;
         map.clear();
+        if (quickForm) { quickForm.hidden=true; quickName.value=""; }
         list.replaceChildren();
+        render();
         signIn.hidden = !location.hostname.endsWith(".chatgpt.site");
         status.textContent = signIn.hidden ? "请先登录 Frame 账号，再刷新预设。" : "登录后可保存并同步此工具的预设。";
       } else {
@@ -16414,11 +16528,18 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
       reload.hidden = false;
     } finally {
       busy = false;
-      if (!signal.aborted) sync();
+      if (!signal.aborted) {
+        sync();
+        if (inline && fromInline) {
+          if (!signedIn && quickList.options.length === 1 && quickList.options[0].textContent === "正在读取预设…")
+            quickList.options[0].textContent = "暂无法读取预设";
+          quickStatus.textContent = status.textContent;
+        }
+      }
     }
   }
 
-  function load() {
+  function load(fromInline = false) {
     return run(async () => {
       const { presets } = await request("GET");
       if (!Array.isArray(presets)) throw new Error("账号预设服务返回了无效列表。");
@@ -16427,7 +16548,8 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
       presets.forEach((preset) => map.set(preset.id, preset));
       render();
       status.textContent = presets.length ? `${presets.length} 个预设` : "保存当前设置，方便下次使用。";
-    });
+      if (fromInline) status.textContent = "";
+    }, fromInline);
   }
 
   button.addEventListener("click", () => {
@@ -16436,18 +16558,79 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
     load();
   }, { signal });
 
-  list.addEventListener("change", sync, { signal });
+  list.addEventListener("change", () => { if (quickList) quickList.value = selected()?.id || ""; sync(); }, { signal });
+
+  function createPreset(presetName, fromInline = false) {
+    return run(async () => {
+      const { preset } = await request("POST", null, { name: presetName, settings: capture() });
+      map.set(preset.id, preset);
+      render(preset.id, preset.id);
+      status.textContent = tool === "choices" ? "内容、动画和导出设置已保存到账号。" : "已保存到账号。";
+    }, fromInline);
+  }
+
+  function applyPreset(preset, fromInline = false) {
+    const requestedOpening = opening;
+    return run(async () => {
+      const { preset: saved } = await request("GET", preset);
+      if (signal.aborted || (!fromInline && (!dialog.open || opening !== requestedOpening)) || (fromInline && quickList.value !== preset.id)) return;
+      apply(saved.settings);
+      if (quickList) { quickList.value = preset.id; list.value = preset.id; }
+      status.textContent = "已应用「"+saved.name+"」。";
+      if (!fromInline) dialog.close();
+      toast("已应用预设「"+saved.name+"」。");
+    }, fromInline);
+  }
+
+  function updatePreset(preset, fromInline = false) {
+    if (!window.confirm("用当前设置更新预设「"+preset.name+"」？")) return;
+    return run(async () => {
+      const { updatedAt } = await request("PUT", preset, { revision: preset.updatedAt, settings: capture() });
+      map.set(preset.id, { ...preset, updatedAt });
+      render(preset.id, preset.id);
+      status.textContent = "账号预设已更新。";
+    }, fromInline);
+  }
+  function deletePreset(preset, fromInline = false) {
+    if (!window.confirm("删除账号预设「"+preset.name+"」？")) return;
+    return run(async () => {
+      await request("DELETE", preset);
+      map.delete(preset.id);
+      render();
+      status.textContent = "账号预设已删除。";
+    }, fromInline);
+  }
+
+  if (inline) {
+    quickList.addEventListener("change", () => {
+      const preset = map.get(quickList.value);
+      list.value = quickList.value;
+      sync();
+      if (preset) void applyPreset(preset, true);
+    }, { signal });
+    quickForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!signedIn || !quickName.value.trim()) return;
+      if (await createPreset(quickName.value.trim(), true)) {
+        quickName.value = ""; quickForm.hidden = true; quickButton("new").focus();
+      }
+    }, { signal });
+    inline.addEventListener("click", event => {
+      const action = event.target.closest("[data-quick-action]")?.dataset.quickAction;
+      if (action === "new") { quickForm.hidden = false; quickName.focus(); }
+      if (action === "cancel-new") { quickForm.hidden = true; quickName.value = ""; quickButton("new").focus(); }
+      const preset = map.get(quickList.value);
+      if (preset && !busy && action === "load") void applyPreset(preset, true);
+      if (preset && !busy && action === "overwrite") void updatePreset(preset, true);
+      if (preset && !busy && action === "delete") void deletePreset(preset, true);
+    }, { signal });
+    void load(true);
+  }
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (!signedIn || !name.value.trim()) return;
-    run(async () => {
-      const { preset } = await request("POST", null, { name: name.value.trim(), settings: capture() });
-      map.set(preset.id, preset);
-      render(preset.id);
-      name.value = "";
-      status.textContent = tool === "choices" ? "内容、动画和导出设置已保存到账号。" : "已保存到账号。";
-    });
+    void createPreset(name.value.trim()).then(ok => { if (ok) name.value = ""; });
   }, { signal });
 
   backupFile.addEventListener("change", () => {
@@ -16519,33 +16702,9 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
     }
     const preset = selected();
     if (!preset || busy) return;
-    if (action === "apply") {
-      const requestedOpening = opening;
-      run(async () => {
-        const { preset: saved } = await request("GET", preset);
-        if (!dialog.open || opening !== requestedOpening || signal.aborted) return;
-        apply(saved.settings);
-        status.textContent = "";
-        dialog.close();
-        toast(`已应用预设「${saved.name}」。`);
-      });
-    }
-    if (action === "update" && window.confirm(`用当前设置更新预设「${preset.name}」？`)) {
-      run(async () => {
-        const { updatedAt } = await request("PUT", preset, { revision: preset.updatedAt, settings: capture() });
-        map.set(preset.id, { ...preset, updatedAt });
-        render(preset.id);
-        status.textContent = "账号预设已更新。";
-      });
-    }
-    if (action === "delete" && window.confirm(`删除账号预设「${preset.name}」？`)) {
-      run(async () => {
-        await request("DELETE", preset);
-        map.delete(preset.id);
-        render();
-        status.textContent = "账号预设已删除。";
-      });
-    }
+    if (action === "apply") void applyPreset(preset);
+    if (action === "update") void updatePreset(preset);
+    if (action === "delete") void deletePreset(preset);
   }, { signal });
 }
 
@@ -18771,6 +18930,7 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
     button: $("[data-account-preset-open]", $("#workspace")),
     tool: id,
     title: tool.name,
+    inline: id === "smart" && location.hostname.endsWith(".chatgpt.site") ? $("#smart-quick-preset", $("#workspace")) : null,
     signal: toolController.signal,
     capture: presetEditor.capturePreset,
     apply: (settings) => presetEditor.applyPreset(settings),
