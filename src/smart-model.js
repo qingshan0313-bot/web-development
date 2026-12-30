@@ -669,16 +669,39 @@ function smartFieldValue(asset, id) {
 }
 
 /** Returns portable unique names in input order and always retains the source extension. */
+// Prefer the sequence in a Frame export over later numbers (e.g. duration).
+export function fileSequence(name) {
+  const stem = name.normalize("NFKC").replace(/\.[a-z0-9]+$/i, "");
+  const frame = stem.match(/^(?:[^_]+_)?\d{6}_[^_]+_(\d{1,6})(?:_|$)/);
+  const number = frame?.[1] ?? stem.split(/[\s_.\-()]+/).filter(part => /^\d{1,4}$/.test(part)).at(-1);
+  return number === undefined ? null : Number(number);
+}
+
 export function buildSmartNames(assets, value = {}) {
   if (!Array.isArray(assets)) throw new Error("素材列表格式无效。");
   const settings = normalizeSmartSettings(value);
-  if (assets.length + settings.start > 1000000)
-    throw new Error("序号超出 999999，请降低起始序号。");
   const used = new Set();
-  return assets.map((asset, index) => {
+  const reserved = new Set();
+  // Reserve source numbers before filling gaps, even when the numbered file comes last.
+  const sources = assets.map(asset => {
     if (!isObject(asset)) throw new Error("素材格式无效。");
     const parts = filenameParts(asset);
-    const sequence = settings.start + index;
+    let number = value.useFileSequence ? fileSequence(parts.originalName) : null;
+    if (number === null || reserved.has(number)) {
+      if (value.useFileSequence && !value.fillMissingSequences)
+        throw new Error(`${parts.originalName} 的原序号缺失或重复，请检查文件或取消沿用原序号。`);
+      number = null;
+    } else reserved.add(number);
+    return { parts, number };
+  });
+  let next = settings.start;
+  return assets.map((asset, index) => {
+    const { parts, number } = sources[index];
+    if (number === null) {
+      while (reserved.has(next)) next++;
+      if (next > 999999) throw new Error("序号超出 999999，请降低起始序号。");
+    }
+    const sequence = number ?? next++;
     const { enabled, codes } = settings.countryCycle;
     // Start at sequence 01; sequence 00 precedes slot one. Selections do not
     // affect assignment, so preview and partial downloads stay consistent.
@@ -724,7 +747,7 @@ export function buildSmartNames(assets, value = {}) {
       duplicate++;
     } while (used.has(name.normalize("NFC").toLowerCase()));
     used.add(name.normalize("NFC").toLowerCase());
-    return { id: asset.id, name, originalName: parts.originalName, country, usesCountryCycle };
+    return { id: asset.id, name, originalName: parts.originalName, sequence, country, usesCountryCycle };
   });
 }
 
