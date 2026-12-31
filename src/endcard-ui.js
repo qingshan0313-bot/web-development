@@ -8,6 +8,9 @@ import {
 } from "./endcard-scenes.js";
 import {
   endScene,
+  endSceneTypes,
+  endGroups,
+  endCallSounds,
   endTemplates,
   endcardSize,
   castRows,
@@ -36,7 +39,7 @@ function newJob(file = null) {
     photo: null,
     cut: 0,
     point: 0,
-    versions: [starter(0), starter(1)],
+    versions: [starter(0), starter(endTemplates.findIndex(t => t.group === "outgoing"))],
   };
 }
 function roster() {
@@ -106,13 +109,57 @@ async function frame(video, point) {
   );
   return c;
 }
-async function soundtrack(file, duration) {
-  if (!file) return;
+// The simulator's existing call effects follow scene time, including seeks and
+// repeated rings. Each preview/export gets its own sources, never shared nodes.
+const soundBuffers = new Map();
+async function callBuffers(ctx, sounds) {
+  return Promise.all(sounds.map(async cue => {
+    if (!soundBuffers.has(cue.kind)) {
+      const loaded = fetch("polybuzz-chat/assets/call-" + cue.kind + ".mp3")
+        .then(response => {
+          if (!response.ok) throw Error("无法读取通话音效");
+          return response.arrayBuffer();
+        })
+        .then(bytes => ctx.decodeAudioData(bytes))
+        .catch(error => { soundBuffers.delete(cue.kind); throw error; });
+      soundBuffers.set(cue.kind, loaded);
+    }
+    return { ...cue, buffer: await soundBuffers.get(cue.kind) };
+  }));
+}
+function scheduleCalls(ctx, sounds, position, hasVoice) {
+  const now = ctx.currentTime;
+  return sounds.flatMap(({kind, start, length, buffer}) => {
+    const loop = kind === "ring";
+    const offset = Math.max(0, position - start);
+    const span = Math.min(length, loop ? length : buffer.duration) - offset;
+    if (span <= 0) return [];
+    const when = now + Math.max(0, start - position);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = loop;
+    const gain = ctx.createGain();
+    const level = hasVoice ? .24 : .62;
+    gain.gain.setValueAtTime(level, when);
+    gain.gain.setValueAtTime(level, when + Math.max(0, span - .04));
+    gain.gain.linearRampToValueAtTime(0, when + span);
+    source.connect(gain).connect(ctx.destination);
+    source.start(when, offset % buffer.duration, span);
+    return [source];
+  });
+}
+async function soundtrack(file, template, enabled) {
+  const { duration } = template;
+  const sounds = enabled ? endCallSounds(template) : [];
+  if (!file && !sounds.length) return;
   const ctx = new OfflineAudioContext(2, Math.round(48000 * duration), 48000);
-  const source = ctx.createBufferSource();
-  source.buffer = await ctx.decodeAudioData(await file.arrayBuffer());
-  source.connect(ctx.destination);
-  source.start();
+  if (file) {
+    const source = ctx.createBufferSource();
+    source.buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+    source.connect(ctx.destination);
+    source.start();
+  }
+  scheduleCalls(ctx, await callBuffers(ctx, sounds), 0, !!file);
   return ctx.startRendering();
 }
 export function setupEndcard({
@@ -148,7 +195,14 @@ export function setupEndcard({
   mountTool(
     "endcard",
     `<div class="ec" id="ec-editor">
- <div id="ec-templates" class="ec-grid"></div>
+ <div id="ec-presets">
+   <div id="ec-groups" role="group" aria-label="通话方向与模板分组"></div>
+   <div id="ec-templates" class="ec-grid" role="group" aria-label="尾版剧情"></div>
+   <div id="ec-call-tools">
+     <label><input type="checkbox" id="ec-effects" checked> 来电铃声与挂断音</label>
+     <button type="button" id="ec-show-call">查看来电</button>
+   </div>
+ </div>
  <div class="ec-skins">
    <div id="ec-skin-choices" role="group" aria-label="模拟界面套装"></div>
    <div id="ec-skin-settings" class="ec-grid"></div>
@@ -187,7 +241,7 @@ export function setupEndcard({
  <section hidden><a class="button secondary" href="https://marketspark.yukework.com/characters/team" target="_blank" rel="noopener noreferrer">打开 Ad Spark 团队角色 ↗</a><p>在团队页复制获授权的角色图片，回到选角粘贴（⌘V / Ctrl+V），或拖入本地图片。不会自动同步团队库。</p><div class="ec-row">${btn("ec-browse", "角色图鉴")}${btn("ec-reset", "恢复默认")}</div>
  ${up("ec-portraits", "加入自选角色", "image/*", true)}
  <p>所有版本共用。点击头像设为主角，↑ 前移。</p><div id="ec-cast"></div></section>
- <section hidden>${field(
+ <section hidden><p id="ec-script-note" hidden>这段剧情没有聊天镜头。编辑的台词可用于其他聊天模板。</p>${field(
    "剧情主题",
    select(
      "ec-theme",
@@ -251,10 +305,11 @@ export function setupEndcard({
     video = null,
     epoch = 0;
   const scenes = endcardScenes();
-  let previewTask, completed, simulator;
+  let previewTask, completed, simulator, soundContext;
+  let playback = 0, playingSounds = [];
   const outputActions = ["ec-still", "ec-play", "export", "ec-batch", "ec-preset-add"];
   outputActions.forEach(id => $(id).disabled = true);
-  const ui = {home:"polybuzz",chat:"polybuzz",call:"full",locale:"en",characterAvatar:true,userAvatar:true};
+  const ui = {home:"polybuzz",chat:"polybuzz",call:"auto",locale:"en",characterAvatar:true,userAvatar:true};
   for (const [id,key] of [["ec-character-avatar","characterAvatar"],["ec-user-avatar","userAvatar"]]) {
     $(id).onchange = e => {
       ui[key] = e.target.checked;
@@ -265,8 +320,11 @@ export function setupEndcard({
   function setupSkins() {
     const fields = {home:"双列／会话列表",chat:"自由聊天",call:"来电样式",locale:"界面语言"};
     const settings = $("ec-skin-settings");
-    settings.innerHTML = Object.entries(fields).map(([key,label]) =>
-      field(label,select("ec-skin-" + key,simulator[key],ui[key]))).join("");
+    settings.innerHTML = Object.entries(fields).map(([key,label]) => {
+      const options = key === "call" ? [["auto","跟随剧情"], ...simulator.call] : simulator[key];
+      return field(label,select("ec-skin-" + key,options,ui[key]));
+    }).join("");
+    syncCallTools();
     if (scenes.length) $("ec-arrangement").open = true;
     const choices = $("ec-skin-choices");
     function refresh() {
@@ -289,7 +347,7 @@ export function setupEndcard({
         if (hasHome(key)) ui.home = key;
         refresh();
         const scene = endScene(template(), position).name;
-        if (!hasHome(key) && ["双列选角","会话列表"].includes(scene)) {
+        if (!hasHome(key) && ["双列选角","滑动双列","会话列表"].includes(scene)) {
           showScene("自由聊天");
         } else {
           stop();
@@ -306,7 +364,8 @@ export function setupEndcard({
         if (key === "locale") { stop(); draw(); }
         else if (key === "home" && !template().scenes.some(s => ["双列选角","滑动双列"].includes(s.name)))
           showScene("会话列表");
-        else showScene(key === "call" ? "语音通话" : key === "home" ? "双列选角" : fields[key]);
+        else if (key === "call") showCall();
+        else showScene(key === "home" ? "双列选角" : fields[key]);
       };
     }
     refresh();
@@ -344,6 +403,9 @@ export function setupEndcard({
   function stop() {
     cancelAnimationFrame(raf);
     raf = 0;
+    playback++;
+    playingSounds.forEach(source => source.stop());
+    playingSounds = [];
     audio.pause();
     $("ec-play").textContent = "播放尾版";
   }
@@ -354,17 +416,22 @@ export function setupEndcard({
   }
   addCleanup(() => {
     stop();
+    soundContext?.close();
     previewTask?.abort();
     release();
     URL.revokeObjectURL(voiceURL);
   });
   function project(item, v) {
     const hero = item.hero || cast[0].img;
+    const lead = cast.find(card => card.img === hero);
     return {
       hero, simulator, ui:{...ui},
       name: item.name,
       photo: item.photo,
-      cast: item.hero ? [{ img: hero, title: item.name }, ...cast] : cast,
+      cast: [
+        { ...lead, img: hero, title: item.name },
+        ...cast.filter(card => card !== lead && card.title !== item.name),
+      ],
       template: endTemplates[v.template],
       lines: v.lines,
       brand: $("ec-brand").value.trim() || "Frame",
@@ -382,9 +449,14 @@ export function setupEndcard({
     $("ec-seek").value = position;
     $("ec-clock").textContent =
       position.toFixed(1) + " / " + tpl.duration + " s";
-    [...$("ec-segments").children].forEach((el, i) =>
-      el.classList.toggle("active", tpl.scenes[i] === endScene(tpl, position)),
-    );
+    const current = endScene(tpl, position);
+    [...$("ec-segments").children].forEach((el, i) => {
+      const active = tpl.scenes[i] === current;
+      if (el.classList.contains("active") !== active) {
+        el.classList.toggle("active", active);
+        el.setAttribute("aria-pressed", String(active));
+      }
+    });
     if (cast.length && simulator) paintEnd(canvas, project(job, version()), position);
   }
   function button(title, fn, parent) {
@@ -397,10 +469,49 @@ export function setupEndcard({
   }
   function showScene(name) {
     stop();
-    const aliases = {"双列选角":"滑动双列","自由聊天":"主动发消息","语音通话":"拨出电话"};
+    const aliases = {"双列选角":"滑动双列","自由聊天":"主动发消息"};
     const s = template().scenes.find((a) => a.name === name || a.name === aliases[name]);
-    if (s) draw(s.start + s.length * 0.92);
+    if (s) {
+      const progress = s.name === "拨出电话" ? .18 : endSceneTypes[s.name]?.phase === "incoming" ? .55 : .92;
+      draw(s.start + s.length * progress);
+    }
     else draw();
+  }
+  const isIncoming = scene => endSceneTypes[scene.name]?.phase === "incoming";
+  function showCall() {
+    const current = endScene(template(), position);
+    const call = isIncoming(current) ? current : template().scenes.find(isIncoming);
+    if (call) showScene(call.name);
+    else draw();
+  }
+  function syncCallTools() {
+    const calls = template().scenes.filter(isIncoming);
+    const inArrangement = scenes.some(s => s.kind === "preset" && isIncoming(s));
+    $("ec-call-tools").hidden = !calls.length && !inArrangement;
+    $("ec-show-call").hidden = !calls.length;
+    $("ec-show-call").textContent = calls.length > 1 ? "查看下一次来电" : "查看来电";
+    $("ec-show-call").title = calls.map(s => s.name + " · " + s.start + " 秒").join(" / ");
+    const style = $("ec-skin-call");
+    if (style) {
+      style.disabled = !calls.length && !inArrangement;
+      style.options[0].text = style.disabled ? "当前模板无来电" : "跟随剧情";
+      style.value = style.disabled ? "auto" : ui.call;
+    }
+    $("ec-script-note").hidden = template().scenes.some(s => ["主动发消息", "自由聊天"].includes(s.name));
+  }
+  $("ec-show-call").onclick = () => {
+    const calls = template().scenes.filter(isIncoming);
+    const next = calls.find(s => s.start > position) || calls[0];
+    if (next) showScene(next.name);
+  };
+  $("ec-effects").onchange = stop;
+  const lastInGroup = new Map();
+  function chooseTemplate(i) {
+    const v = version();
+    const replacesDefault = v.lines.every((line,j) => line === endTemplates[v.template].lines[j]);
+    if (replacesDefault) v.lines = [...endTemplates[i].lines];
+    v.template = i;
+    sync();
   }
   function sync() {
     stop();
@@ -424,26 +535,43 @@ export function setupEndcard({
       const segment = button(s.name, () => showScene(s.name), $("ec-segments"));
       const timing = s.name + " · " + s.start + "–" + (s.start + s.length) + " 秒";
       segment.setAttribute("aria-label", timing);
+      segment.setAttribute("aria-pressed", "false");
       segment.title = timing;
     });
-    [...$("ec-templates").children].forEach((b, i) =>
-      b.classList.toggle("active", i === v.template),
-    );
+    const group = template().group;
+    lastInGroup.set(group, v.template);
+    for (const b of $("ec-groups").children) {
+      b.setAttribute("aria-pressed", String(b.value === group));
+    }
+    [...$("ec-templates").children].forEach((b, i) => {
+      b.hidden = endTemplates[i].group !== group;
+      b.setAttribute("aria-pressed", String(i === v.template));
+      b.classList.toggle("active", i === v.template);
+    });
+    syncCallTools();
     draw(0);
   }
-  endTemplates.forEach((tpl, i) =>
-    button(
-      tpl.title + " · " + tpl.duration + "s",
-      () => {
-        const v = version();
-        const replacesDefault = v.lines.every((line,j) => line === endTemplates[v.template].lines[j]);
-        if (replacesDefault) v.lines = [...tpl.lines];
-        v.template = i;
-        sync();
-      },
-      $("ec-templates"),
-    ),
-  );
+  for (const [group, label] of endGroups) {
+    const matches = t => t.group === group;
+    const b = button(label, () => {
+      if (template().group !== group) chooseTemplate(lastInGroup.get(group) ?? endTemplates.findIndex(matches));
+    }, $("ec-groups"));
+    b.value = group;
+    const count = document.createElement("span");
+    count.textContent = endTemplates.filter(matches).length;
+    b.append(count);
+  }
+  endTemplates.forEach((tpl, i) => {
+    const b = button("", () => chooseTemplate(i), $("ec-templates"));
+    const title = document.createElement("strong");
+    title.textContent = tpl.title;
+    const length = document.createElement("span");
+    length.textContent = tpl.duration + "s";
+    const summary = document.createElement("small");
+    summary.textContent = tpl.summary;
+    b.append(title, length, summary);
+    b.title = tpl.scenes.map(s => s.name).join(" → ");
+  });
   ["正片", "选角", "编剧", "配音"].forEach((s, i) =>
     button(
       s,
@@ -463,10 +591,20 @@ export function setupEndcard({
     stop();
     draw(+e.target.value);
   };
-  click("ec-play", () => {
+  click("ec-play", async () => {
     if (raf) return stop();
     video?.pause();
     if (position >= template().duration - 0.01) draw(0);
+    const token = ++playback;
+    const sounds = $("ec-effects").checked ? endCallSounds(template()) : [];
+    if (sounds.length) {
+      soundContext ??= new AudioContext();
+      await soundContext.resume();
+      const buffers = await callBuffers(soundContext, sounds);
+      if (token !== playback) return;
+      playingSounds = scheduleCalls(soundContext, buffers, position, !!version().voice);
+    }
+    $("ec-play").textContent = "暂停尾版";
     const start = performance.now() - position * 1000;
     if (version().voice) {
       audio.currentTime = position;
@@ -789,6 +927,7 @@ export function setupEndcard({
     );
   }
   function showScenes() {
+    syncCallTools();
     $("ec-use-shots").disabled = !scenes.length;
     const root = $("ec-shots");
     root.replaceChildren();
@@ -1043,7 +1182,7 @@ export function setupEndcard({
           throw Error(name + " 的切入点不在正片内");
         const data = project(item, v),
           duration = data.template.duration;
-        const audioBuffer = await soundtrack(v.voice, duration);
+        const audioBuffer = await soundtrack(v.voice, data.template, $("ec-effects").checked);
         let blob = await exportCanvasVideo(out, (t) => paintEnd(out, data, t), {
           duration,
           audioBuffer,
@@ -1106,10 +1245,12 @@ export function setupEndcard({
           const data = project(job, version()),
             duration = s.end - s.start;
           data.template = {
-            scenes: [{ start: 0, length: duration, name: s.name || "收尾" }],
+            duration, scenes: [{ start: 0, length: duration, name: s.name || "收尾" }],
           };
+          const audioBuffer = await soundtrack(null, data.template, $("ec-effects").checked);
           blob = await exportCanvasVideo(out, (t) => paintEnd(out, data, t), {
             duration,
+            audioBuffer,
             videoBitsPerSecond: bitrate,
             signal: cancel,
             onProgress: report,
