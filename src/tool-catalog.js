@@ -113,12 +113,12 @@ export const tools = [
   },
   {
     id: "endcard",
-    keywords: "尾板 尾帧 片尾 结束卡 end card",
+    keywords: "尾板 尾帧 片尾 结束卡 角色来电 视频来电 打电话 回拨 end card",
     name: "尾版制作",
     category: "video",
     description: "把故事留在最后几秒",
     meta: "单片 / 批量 A/B · MP4",
-    subtitle: "取帧选角，编辑两轮对话，将尾版接到正片或单独导出。",
+    subtitle: "选角色来电或主动拨出，编辑剧情，将尾版接到正片或单独导出。",
     format: "1080 × 1920 · MP4",
   },
   {

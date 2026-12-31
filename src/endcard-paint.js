@@ -1,23 +1,17 @@
-import { endScene } from "./endcard-model.js";
+import { endScene, endSceneTypes } from "./endcard-model.js";
 
 export function paintEnd(canvas, project, time) {
   const { template, hero, brand, cta, name, photo } = project;
   const scene = endScene(template, time),
     p = Math.max(0, Math.min(1, (time - scene.start) / scene.length)),
     kind = scene.name;
-  const module = {
-    双列选角: "home",
-    双屏滑动: "collage",
-    滑动双列: "home-follow",
-    主动发消息: "chat-send",
-    拨出电话: "call-out",
-    会话列表: "inbox",
-    自由聊天: "chat",
-    语音通话: "call",
-    角色创建: "create",
-  }[kind];
-  if (module)
-    return project.simulator.paint(canvas, project, module, p * scene.length, scene.length);
+  const type = endSceneTypes[kind];
+  if (type) {
+    const next = template.scenes[template.scenes.indexOf(scene) + 1];
+    const answers = type.phase === "incoming" && endSceneTypes[next?.name]?.phase === "connected";
+    return project.simulator.paint(canvas, project, type.module, p * scene.length, scene.length,
+      { ...type, answers });
+  }
   const c = canvas.getContext("2d"),
     ink = "#17151e",
     accent = "#bbff74";
