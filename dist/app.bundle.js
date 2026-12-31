@@ -36,6 +36,54 @@ function mountEditorWorkspace(workspace, tool, signal) {
   }, {once:true});
   if (!panel || !settings) return;
 
+  // Stacked editors keep all fields in document order. A compact jump bar lets
+  // touch and keyboard users get back to the canvas without losing their place.
+  const jumps = document.createElement("nav");
+  jumps.className = "editor-jumps";
+  jumps.setAttribute("aria-label","编辑区域");
+  jumps.hidden = true;
+  const sections = [...layout.children].map(section => {
+    const heading = section.querySelector(".panel-heading");
+    const label = section === settings ? "设置" : section === panel ?
+      (heading?.firstChild?.textContent.trim() || "预览") : "工具";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    listen(button,"click",() => {
+      section.tabIndex = -1;
+      section.focus({preventScroll:true});
+      section.scrollIntoView({block:"start",behavior:"instant"});
+      markSection();
+    });
+    return {section,button};
+  });
+  layout.before(jumps);
+  function markSection() {
+    if (jumps.hidden) return;
+    const available = sections.filter(({section})=>section.offsetHeight);
+    const line = jumps.getBoundingClientRect().bottom + 28;
+    const visible = item => {
+      const rect = item.section.getBoundingClientRect();
+      return Math.min(innerHeight,rect.bottom) - Math.max(line,rect.top);
+    };
+    const largest = available.sort((a,b)=>visible(b)-visible(a))[0];
+    for (const item of sections) {
+      if (item === largest) item.button.setAttribute("aria-current","location");
+      else item.button.removeAttribute("aria-current");
+    }
+  }
+  function arrangeJumps() {
+    const stacked = !desktop.matches && Math.abs(settings.getBoundingClientRect().left-panel.getBoundingClientRect().left)<40;
+    jumps.hidden = !stacked;
+    if (!stacked) return;
+    const ordered = sections.filter(({section})=>section.offsetHeight)
+      .sort((a,b)=>a.section.getBoundingClientRect().top-b.section.getBoundingClientRect().top);
+    if (jumps.children.length !== ordered.length || ordered.some((item,i)=>jumps.children[i]!==item.button))
+      jumps.replaceChildren(...ordered.map(item=>item.button));
+    markSection();
+  }
+  listen(window,"scroll",markSection);
+  signal.addEventListener("abort",() => jumps.remove(),{once:true});
   const setFocus = enabled => {
     layout.classList.toggle("preview-only", enabled);
     focus.setAttribute("aria-pressed", String(enabled));
@@ -68,6 +116,7 @@ function mountEditorWorkspace(workspace, tool, signal) {
     layout.append(grip);
   }
   function measure() {
+    arrangeJumps();
     if (!desktop.matches) return;
     panel.classList.toggle("fits-editor", panel.offsetHeight + 90 <= innerHeight);
     if (!resizable || layout.classList.contains("preview-only")) return;
@@ -176,7 +225,7 @@ const tools = [
     keywords: "横竖屏转换 横版 背景填充 视频转横屏",
     name: "视频居中",
     category: "video",
-    description: "竖屏变横屏，让画面恰到好处",
+    description: "竖屏转横屏，保留原声",
     meta: "视频合成 · MP4 / MOV / WebM",
     tag: "常用",
     subtitle: "添加背景，将竖屏视频等比居中，保留原声。",
@@ -184,21 +233,32 @@ const tools = [
   },
   {
     id: "mix",
-    keywords: "剪辑 拼接 片尾 裁剪 批量剪切",
+    keywords: "剪辑 拼接 片尾 裁剪 批量剪切 按表出片 表格 清单 多语言 CSV 尾版",
     name: "批量混剪",
     category: "batch",
-    description: "一个片头，一个成片，批量组合创意",
+    description: "拼接片头、正片与尾版",
     meta: "裁切拼接 · MP4 / MOV / WebM",
     tag: "新工具",
     subtitle: "选择片头与成片，调整截取范围，批量拼接并记录制作进度。",
     format: "本地拼接 · 保留原声",
   },
   {
+    id: "preflight",
+    keywords: "视频验收 检查 投放 码率 分辨率 音轨 漏号 查重 安全区 黑帧 返工 质检 9:16",
+    name: "成片质检",
+    category: "batch",
+    description: "查尺寸、黑帧、重号与漏号",
+    meta: "批量检查 · CSV",
+    tag: "新工具",
+    subtitle: "核对成片规格，整理返工清单，将通过项转入智能命名。",
+    format: "本地检查 · 视频",
+  },
+  {
     id: "rename",
     keywords: "改名 文件名 编号 序号",
     name: "批量重命名",
     category: "files",
-    description: "一套命名规则，整理所有素材",
+    description: "按规则编号，打包副本",
     meta: "批量处理 · ZIP",
     tag: "常用",
     subtitle: "选择文件，设定规则，打包下载已重命名的副本。",
@@ -206,10 +266,10 @@ const tools = [
   },
   {
     id: "smart",
-    keywords: "AI命名 智能重命名 国家 语言",
+    keywords: "AI命名 智能重命名 国家 语言 原序号 区间 排除",
     name: "智能命名",
     category: "files",
-    description: "用画面补齐字段，让素材命名更省心",
+    description: "按画面和市场生成文件名",
     meta: "画面识别 · ZIP / CSV",
     tag: "AI 辅助",
     subtitle: "本地读取素材信息，按规则命名，也可用 AI 分析画面后逐条校正。",
@@ -217,30 +277,30 @@ const tools = [
   },
   {
     id: "subtitles",
-    keywords: "时间码 文案 字幕生成",
+    keywords: "时间码 文案 字幕生成 平移 偏移 校时 对齐 多语言 译文 WebVTT VTT",
     name: "字幕编辑",
     category: "files",
-    description: "把文字变成时间轴上的字幕",
-    meta: "字幕制作 · SRT",
+    description: "批量校时与多语言导出",
+    meta: "字幕 · SRT / VTT / ZIP",
     subtitle: "粘贴文案，按行生成字幕，逐条调整时间和内容。",
-    format: "SRT · UTF-8",
+    format: "SRT / WebVTT · UTF-8",
   },
   {
     id: "chat",
     keywords: "打字机 逐字 打字效果",
     name: "对话打字动画",
     category: "video",
-    description: "让每一句对话，自然发生",
+    description: "按台词制作逐字动画",
     meta: "动态素材 · MP4 / MOV / WebM",
     subtitle: "写下对话，让文字逐字出现，导出竖屏动画。",
     format: "MP4 / MOV / WebM · 竖屏动画",
   },
   {
     id: "chat-simulator",
-    keywords: "PolyBuzz 聊天模拟器 对话模拟器 模拟聊天 来电 视频通话 通话计时器 透明 MOV 语音识别 识别字幕 ASR SRT",
+    keywords: "PolyBuzz 聊天模拟器 对话模拟器 模拟聊天 来电 视频通话 通话计时器 透明 MOV 语音识别 识别字幕 ASR SRT 主页双列流 会话列表 角色创建",
     name: "应用模拟对话",
     category: "video",
-    description: "聊天、主页双列流、会话列表、角色创建与通话模拟",
+    description: "模拟聊天、主页与通话",
     meta: "多轨编辑 · 竖屏素材",
     subtitle: "在一个项目内切换五个制作模块，共用素材、手机预览与导出。",
     format: "视频 · PNG · 项目文件",
@@ -250,7 +310,7 @@ const tools = [
     keywords: "倒数 计时动画",
     name: "数字计时器",
     category: "video",
-    description: "为重要时刻，留一点期待",
+    description: "生成可叠加的倒计时",
     meta: "动态素材 · MP4 / MOV / WebM",
     subtitle: "自定义倒计时、颜色和画幅，制作简洁的计时动画。",
     format: "MP4 / MOV / WebM · 动画素材",
@@ -260,7 +320,7 @@ const tools = [
     keywords: "选择题 选项卡 互动问答 投票",
     name: "选项动画",
     category: "video",
-    description: "一个问题，让观众参与进来",
+    description: "制作可点击效果与透明动画",
     meta: "互动素材 · 视频 / PNG 序列",
     subtitle: "制作带问题的选项动画，或导出透明素材叠加到视频。",
     format: "MP4 / MOV / WebM / PNG",
@@ -270,7 +330,7 @@ const tools = [
     keywords: "尾板 尾帧 片尾 结束卡 角色来电 视频来电 打电话 回拨 end card",
     name: "尾版制作",
     category: "video",
-    description: "把故事留在最后几秒",
+    description: "来电剧情与多版片尾",
     meta: "单片 / 批量 A/B · MP4",
     subtitle: "选角色来电或主动拨出，编辑剧情，将尾版接到正片或单独导出。",
     format: "1080 × 1920 · MP4",
@@ -280,7 +340,7 @@ const tools = [
     keywords: "试玩广告 交互广告 MRAID AppLovin",
     name: "H5 试玩",
     category: "video",
-    description: "让观众点击剧情，或与角色聊天",
+    description: "预览并导出交互广告",
     meta: "互动素材 · HTML",
     subtitle: "选择模板，导入竖屏视频，预览后导出单文件广告。",
     format: "9:16 · HTML",
@@ -290,7 +350,7 @@ const tools = [
     keywords: "拍立得 照片 相框",
     name: "相纸图",
     category: "image",
-    description: "给日常片刻，加一层温度",
+    description: "添加相框和照片注释",
     meta: "图片排版 · PNG",
     subtitle: "选择图片，写一句注释，留住一个值得收藏的瞬间。",
     format: "1080 × 1280 · PNG",
@@ -300,7 +360,7 @@ const tools = [
     keywords: "聊天气泡 文字气泡",
     name: "对话气泡",
     category: "image",
-    description: "让文字，多一点情绪表达",
+    description: "导出透明文字气泡",
     meta: "透明素材 · PNG",
     subtitle: "自定义气泡文字与颜色，导出透明背景素材。",
     format: "1080 × 600 · PNG",
@@ -310,7 +370,7 @@ const tools = [
     keywords: "配色 色板 吸色器 颜色提取 取色器",
     name: "图片取色",
     category: "image",
-    description: "收藏画面里的每一种好颜色",
+    description: "提取主色和 HEX 色值",
     meta: "色彩灵感 · HEX",
     subtitle: "上传图片提取代表色，或点击画面精准取色。",
     format: "HEX · PNG 色卡",
@@ -362,6 +422,452 @@ function rememberTool(ids, id) {
 
 return { categories, tools, searchTools, readToolIds, rememberTool };
 })();
+const workbench_artModule = (() => {
+// All glyphs are local. The editor and export canvases never read dashboard artwork.
+const symbols = {
+  compose: "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM9 3v18M15 3v18M4 12h2m12 0h2",
+  mix: "M3 8h18v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 8l-.7-2.5a1 1 0 0 1 .8-1.2l16-3a1 1 0 0 1 1.2.8l.6 2.6zM7 4l2 2.8M13 2.8l2 2.8M10 12l5 2.5-5 2.8z",
+  "mix-sheet": "M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM3 9h18M3 15h18M10 9v12",
+  preflight: "M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3M7.5 12l3 3 6-6",
+  rename: "M7 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h6m5-14h3a2 2 0 0 1 2 2v3M8 3h5m-2.5 0v10m-2.5 0h5m1 5 5.6-5.6 2 2L16 20l-3 1 1-3Z",
+  smart: "M12 2c.8 6 2.4 8 8 9-5.6 1-7.2 3-8 9-.8-6-2.4-8-8-9 5.6-1 7.2-3 8-9ZM20 2v4m-2-2h4M4 16v6m-3-3h6",
+  subtitles: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 7h2m3 0h5M7 15h6m3 0h1",
+  chat: "M4 4h16v5M4 9V4m8 0v16M8 20h8M2 14h5m10 0h5",
+  "chat-simulator": "M20 11V7a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v7a3 3 0 0 0 3 3h1v4l5-4M7 9h7m-7 4h3M16 13h4a2 2 0 0 1 2 2v6l-3-1.5h-3a2 2 0 0 1-2-2V15a2 2 0 0 1 2-2Z",
+  timer: "M9 2h6m-3 0v3m6 2 2-2m0 8.5a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM12 9v5l3 1.5",
+  choices: "M3 6.5A2.5 2.5 0 0 1 5.5 4h13a2.5 2.5 0 0 1 0 5h-13A2.5 2.5 0 0 1 3 6.5ZM9 19H5.5a2.5 2.5 0 0 1 0-5H9m3-2 9 4-3.5 1.5L16 21z",
+  endcard: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm3 4 5 4-5 4zm8 0v8",
+  playable: "M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3m6-16h3a2 2 0 0 1 2 2v4M9 10l12 5-5 1-2 5zM6 7l1.5 1.5M11 5v2m3 2 2-2",
+  polaroid: "M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM4 15h16M4 13l5-5 4 4 2-2 5 4M15 6.7h.1M10 18h4",
+  bubbles: "M21 11a9 8 0 0 1-9 8c-2 0-3.5-.4-4.5-.9L3 20l1.4-4.5A8.1 8.1 0 0 1 3 11a9 8 0 0 1 18 0Zm-13 0h.15m3.8 0h.15m3.8 0h.15",
+  palette: "M12 21a9 9 0 1 1 9-9c0 3-1.7 4-4 4h-2a1 1 0 0 0-1 1c0 1 .8 1.6.5 2.6-.3 1-1.1 1.4-2.5 1.4ZM7 12h.2M9 8h.2M13 7h.2M17 10h.2",
+};
+
+function toolGlyph(id) {
+  return `<span class="tool-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${symbols[id]}"/></svg></span>`;
+}
+
+// A sheet is loaded only when its tools are pinned. All photographs are decorative.
+const plates = {
+  production: ["chat-simulator", "endcard", "mix-sheet", "preflight"],
+  studio: ["compose", "mix", "rename", "smart"],
+  motion: ["subtitles", "chat", "timer", "choices"],
+  design: ["playable", "polaroid", "bubbles", "palette"],
+};
+function launchArt(id) {
+  const sheet = Object.keys(plates).find(key => plates[key].includes(id));
+  const position = plates[sheet].indexOf(id);
+  return `<span class="cover" aria-hidden="true"><img src="covers/${sheet}.webp" alt="" width="1536" height="1024" class="frame-${position}" draggable="false"></span>`;
+}
+
+return { toolGlyph, launchArt };
+})();
+const workbenchModule = (() => {
+const { tools, searchTools, categories } = tool_catalogModule;
+const { toolGlyph, launchArt } = workbench_artModule;
+
+const defaults = ["chat-simulator", "endcard", "mix-sheet", "preflight"];
+const launchKey = "frame.launchers.v1", viewKey = "frame.catalog.view";
+const sheet = { id: "mix-sheet", name: "按表出片", category: "batch" };
+const routes = new Map([sheet, ...tools].map(tool => [tool.id, tool]));
+function readLaunchers(value) {
+  try {
+    const list = JSON.parse(value);
+    if (Array.isArray(list) && list.length === 4 && new Set(list).size === 4 &&
+        list.every(id => routes.has(id))) return list;
+  } catch {}
+  return [...defaults];
+}
+
+function matchCommands(query, actions, preferred) {
+  const normalize = value => value.normalize("NFKC").toLowerCase().trim();
+  const text = normalize(query);
+  const terms = text.split(/\s+/);
+  const matches = actions.filter(({name, terms: aliases}) =>
+    terms.every(term => normalize(name + " " + aliases).includes(term)));
+  if (!text) {
+    const order = [...new Set([...preferred, ...defaults, ...routes.keys()])].map(id => routes.get(id)).filter(Boolean);
+    return [...order.slice(0, 6), ...matches, ...order.slice(6)];
+  }
+  const results = searchTools(text).map(tool => routes.get(tool.id));
+  if (terms.every(term => "按表出片 表格 清单 csv 多语言 批量混剪 mix-sheet".includes(term))) {
+    results.unshift(sheet);
+  }
+  const score = item => normalize(item.name) === text || item.id === text ? 0 :
+    terms.every(term => normalize(item.name).includes(term)) ? 1 : 2;
+  return [...results, ...matches].sort((a,b) => score(a) - score(b));
+}
+
+function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast, renderRecent }) {
+  const $ = selector => document.querySelector(selector);
+  const get = key => { try { return localStorage.getItem(key); } catch { return null; } };
+  const save = (key, value) => {
+    try { localStorage.setItem(key, value); }
+    catch { toast("浏览器未允许保存偏好，本次设置只在当前页面有效。"); }
+  };
+  const shell = $(".app-shell");
+  const navigation = $("#home-navigation");
+  const recentList = $("#recent-tools");
+  const compact = matchMedia("(max-width:950px)");
+  const short = matchMedia("(max-height:760px)");
+  function arrangeSidebar() {
+    const collapsed = shell.classList.contains("fold-rail");
+    navigation.setAttribute("aria-expanded", String(!collapsed));
+    navigation.title = collapsed ? "显示侧边栏" : "隐藏侧边栏";
+    if (compact.matches || short.matches || collapsed)
+      $("#home").insertBefore(recentList, $("#toolbox"));
+    else $(".sidebar").insertBefore(recentList, $(".sidebar-bottom"));
+    renderRecent();
+  }
+  shell.classList.toggle("fold-rail", get("frame.home.sidebar") === "closed");
+  navigation.onclick = () => {
+    const closed = shell.classList.toggle("fold-rail");
+    save("frame.home.sidebar", closed ? "closed" : "open");
+    arrangeSidebar();
+  };
+  compact.addEventListener("change", arrangeSidebar);
+  short.addEventListener("change", arrangeSidebar);
+  arrangeSidebar();
+
+  let launchers = readLaunchers(get(launchKey));
+  const edit = $("#launch-settings");
+  const quick = $("#quick-open"), search = $("#quick-input"), list = $("#quick-options");
+  const mac = /Mac|iPhone|iPad/i.test(navigator.userAgentData?.platform || navigator.platform);
+  const mod = mac ? "⌘" : "Ctrl";
+  for (const key of document.querySelectorAll("[data-command-key]")) key.textContent = mod + " K";
+  $(".command-trigger").setAttribute("aria-label", "快速打开 " + mod + " K");
+  const keys = [
+    ["快速打开工具和操作", mod+" K"], ["搜索当前分类", "/"], ["选择工具", "↑ ↓ ← →"],
+    ["跳到首个或末个工具", "Home / End"], ["打开所选工具", "Enter"],
+    ["撤销上一步", mod + " Z"], ["重做", mod + " Shift Z"],
+    ["退出专注预览或关闭弹窗", "Esc"], ["查看快捷键", "?"],
+  ];
+  $("#keyboard-map").innerHTML = keys.map(([label, key]) =>
+    `<div><dt>${label}</dt><dd><kbd>${key}</kbd></dd></div>`).join("");
+
+  function showLaunchers() {
+    $("#launchers").innerHTML = launchers.map(id => {
+      const tool = routes.get(id);
+      return `<button type="button" data-launch="${id}" class="launcher">
+        ${launchArt(id)}
+        <span class="launcher-copy"><strong>${tool.name}</strong></span>
+      </button>`;
+    }).join("");
+  }
+  function setView(view) {
+    const mode = view === "list" ? "list" : "grid";
+    $("#tool-grid").dataset.view = mode;
+    for (const button of document.querySelectorAll(".view-picker button[data-view]"))
+      button.setAttribute("aria-pressed", String(mode === button.dataset.view));
+  }
+  $("#launch-fields").innerHTML = defaults.map((id, index) =>
+    `<label><span>入口 ${index + 1}</span><select>${Array.from(routes.values(), tool =>
+      `<option value="${tool.id}">${tool.name}</option>`).join("")}</select></label>`).join("");
+  const selects = [...edit.querySelectorAll("select")];
+  function editSlots(ids) {
+    selects.forEach((field, index) => {
+      field.value = field.dataset.last = ids[index];
+    });
+  }
+  for (const field of selects) field.onchange = () => {
+    const other = selects.find(el => el !== field && el.value === field.value);
+    if (other) other.value = other.dataset.last = field.dataset.last;
+    field.dataset.last = field.value;
+  };
+  $("#launch-default").onclick = () => editSlots(defaults);
+  edit.querySelector("form").onsubmit = event => {
+    if (event.submitter?.value !== "save") return;
+    launchers = selects.map(field => field.value);
+    showLaunchers();
+    save(launchKey, JSON.stringify(launchers));
+  };
+  window.addEventListener("storage", ({key}) => {
+    if (key === launchKey || key === null) {
+      launchers = readLaunchers(get(launchKey));
+      showLaunchers();
+    }
+    if (key === viewKey || key === null) setView(get(viewKey));
+  });
+
+  const command = (name, glyph, terms, selector) => ({ name, glyph, terms, run: () => $(selector).click() });
+  function commands() {
+    const actions = [
+      command("导入素材", "plus", "添加 文件 上传", "[data-import]"),
+      command("素材库", "folder", "本页 复用 文件", ".library-trigger"),
+      command("导出记录", "download", "重新下载 最近 临时 成品", ".exports-trigger"),
+      command("Ad Spark 创意助手", "spark", "图片 视频 生成 AI", "#spark-open"),
+      command("键盘快捷键", "keyboard", "帮助 按键", "[data-action=shortcuts]"),
+      command("使用说明", "help", "帮助 help", "[data-action=help]"),
+    ];
+    if (current()) {
+      actions.unshift(command("返回工作台", "back", "首页 全部工具", "[data-action=home]"));
+      if ($("#editor-focus").offsetWidth)
+        actions.push(command($("#editor-focus").textContent.trim(), "expand", "专注 画布", "#editor-focus"));
+      if ($("[data-account-preset-open]")?.offsetWidth)
+        actions.push(command("账号预设", "tune", "保存 载入 恢复 导入 导出", "[data-account-preset-open]"));
+    } else {
+      actions.push(command("自定义快捷入口", "tune", "首页 排序", "[data-action=customize]"));
+    }
+    return actions;
+  }
+  let results = [], selected = 0;
+  function highlight(index, scroll = true) {
+    if (!results.length) return;
+    selected = (index + results.length) % results.length;
+    list.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected", "false");
+    const el = list.children[selected];
+    el.setAttribute("aria-selected", "true");
+    search.setAttribute("aria-activedescendant", el.id);
+    if (scroll) el.scrollIntoView({ block: "nearest" });
+  }
+  function update() {
+    results = matchCommands(search.value, commands(), [...recent(), ...favorites(), ...launchers]);
+    list.innerHTML = results.map(({id, name, category, glyph}, i) => {
+      const note = id === current() ? "当前工具" : recent().includes(id) ? "最近使用" :
+        favorites().has(id) ? "我的收藏" : categories.find(item => item.id === category)?.name || "操作";
+      return `<div id="quick-option-${i}" data-index="${i}" role="option" aria-selected="false">
+        ${id ? toolGlyph(id) : `<span class="action-icon">${icon(glyph)}</span>`}
+        <strong>${name}</strong><small>${note}</small><span class="quick-enter">↵</span>
+      </div>`;
+    }).join("") || '<p role="status">没有匹配项，请换一个关键词。</p>';
+    search.removeAttribute("aria-activedescendant");
+    list.scrollTop = 0;
+    highlight(0, false);
+  }
+  function choose(index) {
+    const item = results[index];
+    if (!item || blocked()) return;
+    quick.close();
+    if (item.run) item.run();
+    else open(item.id);
+  }
+  function showQuick() {
+    if (blocked() || document.querySelector("dialog[open]")) return;
+    search.value = "";
+    quick.showModal();
+    update();
+    search.focus();
+  }
+  search.oninput = update;
+  search.onkeydown = event => {
+    if (event.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "Enter") { event.preventDefault(); choose(selected); }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      highlight(selected + (event.key === "ArrowDown" ? 1 : -1));
+    }
+  };
+  list.onpointermove = event => {
+    const item = event.target.closest("[data-index]");
+    if (item && event.pointerType !== "touch") highlight(+item.dataset.index, false);
+  };
+  list.onclick = event => {
+    const item = event.target.closest("[data-index]");
+    if (item) choose(+item.dataset.index);
+  };
+  quick.querySelector("button").onclick = () => quick.close();
+
+  document.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button || blocked()) return;
+    const { launch, view, action } = button.dataset;
+    if (launch) open(launch, button);
+    if (view && button.closest(".view-picker")) { setView(view); save(viewKey, view); }
+    if (action === "command") showQuick();
+    if (action === "customize") { editSlots(launchers); edit.showModal(); }
+    if (action === "shortcuts") $("#keyboard-help").showModal();
+  });
+  function shortcut(event) {
+    if (event.isComposing || event.defaultPrevented || event.altKey || blocked() ||
+        document.querySelector("dialog[open]")) return;
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      showQuick();
+    } else if (event.key === "?" && !event.ctrlKey && !event.metaKey &&
+        !event.target.closest("input,select,textarea,[contenteditable]")) {
+      event.preventDefault();
+      $("#keyboard-help").showModal();
+    }
+  }
+  document.addEventListener("keydown", shortcut);
+  showLaunchers();
+  setView(get(viewKey));
+  return { shortcut };
+}
+
+return { readLaunchers, matchCommands, setupWorkbench };
+})();
+const subtitle_modelModule = (() => {
+function formatTime(seconds, srt = false) {
+  const ms = Math.round(Math.max(0, seconds) * 1000);
+  const h = Math.floor(ms / 3600000),
+    m = Math.floor(ms / 60000) % 60,
+    s = Math.floor(ms / 1000) % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}${srt ? "," : "."}${String(ms % 1000).padStart(3, "0")}`;
+}
+function parseTime(value) {
+  if (/^\d+(\.\d+)?$/.test(value.trim())) return Number(value);
+  const match = value.trim().match(/^(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})$/);
+  if (!match || Number(match[2]) > 59 || Number(match[3]) > 59) return NaN;
+  return (
+    Number(match[1]) * 3600 +
+    Number(match[2]) * 60 +
+    Number(match[3]) +
+    Number(match[4].padEnd(3, "0")) / 1000
+  );
+}
+
+function milliseconds(value) {
+  return Math.round(parseTime(value) * 1000);
+}
+
+function subtitleIssues(rows) {
+  let previousEnd = 0;
+  return rows.map(row => {
+    const start = milliseconds(row.start), end = milliseconds(row.end);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end >= 3600000000)
+      return "时间格式无效";
+    if (end <= start) return "结束时间须晚于开始";
+    const overlap = start < previousEnd;
+    previousEnd = Math.max(previousEnd, end);
+    if (overlap) return "与前面字幕重叠或顺序错误";
+    if (!row.text.trim()) return "缺少文字";
+    if (/\n\s*\n/.test(row.text.trim())) return "请删除字幕内部的空行";
+    return "";
+  });
+}
+
+function shiftSubtitles(rows, delta, first = 1, last = rows.length) {
+  if (!Number.isSafeInteger(delta) || delta === 0) throw new Error("请输入非零整数毫秒，负数提前，正数延后。");
+  if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || first > last || last > rows.length)
+    throw new Error(`请填写 1 到 ${rows.length} 之间的有效条目范围。`);
+  const shifted = rows.map((row, i) => {
+    if (i + 1 < first || i + 1 > last) return row;
+    const start = milliseconds(row.start) + delta, end = milliseconds(row.end) + delta;
+    if (start < 0) throw new Error(`第 ${i + 1} 条会提前到 0 秒以前，未修改。`);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end >= 3600000000)
+      throw new Error(`第 ${i + 1} 条时间无效，未修改。`);
+    return { ...row, start: formatTime(start / 1000), end: formatTime(end / 1000) };
+  });
+  const issues = subtitleIssues(shifted);
+  const index = issues.findIndex(Boolean);
+  if (index !== -1) throw new Error(`第 ${index + 1} 条${issues[index]}，未修改。`);
+  return shifted;
+}
+
+function replaceSubtitleText(rows, value) {
+  const lines = value.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
+  if (!rows.length || lines.length !== rows.length)
+    throw new Error(`需要 ${rows.length} 行，当前 ${lines.length} 行。原字幕未修改。`);
+  return rows.map((row, index) => {
+    const text = lines[index].trim().replaceAll("\\n", "\n");
+    if (!text.trim() || /\n\s*\n/.test(text))
+      throw new Error(`第 ${index + 1} 行存在空行，原字幕未修改。`);
+    return { ...row, text: text.trim() };
+  });
+}
+
+// Text tracks only. Never insert imported markup into the document or silently
+// apply styles from an untrusted file. WebVTT inline cues remain editable text.
+function readSubtitleDocument(input, extension = "") {
+  const text = String(input).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
+  if (!text) throw new Error("字幕文件为空。");
+  const vtt = /^WEBVTT(?:[ \t]|\n|$)/.test(text);
+  if (!vtt && /\.vtt$/i.test(extension)) throw new Error("VTT 文件缺少 WEBVTT 标头。");
+  const blocks = text.split(/\n[ \t]*\n(?:[ \t]*\n)*/);
+  if (vtt && blocks.shift().includes("-->")) throw new Error("VTT 标头后应留一个空行。");
+  const rows = [];
+  let extras = false;
+  const decode = value => value.replace(/&(amp|lt|gt|nbsp|lrm|rlm);/g,
+    (_, key) => ({ amp:"&", lt:"<", gt:">", nbsp:"\u00a0", lrm:"\u200e", rlm:"\u200f" })[key]);
+  for (const block of blocks) {
+    if (vtt && /^(?:NOTE|STYLE|REGION)(?:\s|$)/.test(block)) {
+      extras = true;
+      continue;
+    }
+    const lines = block.split("\n");
+    const i = rows.length + 1;
+    if (!lines[0].includes("-->")) {
+      if (!vtt && !/^\d+\s*$/.test(lines[0].trim()))
+        throw new Error(`第 ${i} 条字幕的序号或分段有误。`);
+      if (vtt) extras = true;
+      lines.shift();
+    }
+    const match = lines.shift()?.trim().match(/^(\S+)\s*-->\s*(\S+)(?:[ \t]+(.+))?$/);
+    if (!match || lines.some(line => /^\s*\d+[:.,\d]*\s*-->/.test(line)))
+      throw new Error(`第 ${i} 条时间轴有误，请检查分隔空行。`);
+    const toTime = str => {
+      const full = vtt && /^\d\d:\d\d\.\d{3}$/.test(str) ? "00:" + str : str;
+      if (vtt && !/^\d{2,3}:\d{2}:\d{2}\.\d{3}$/.test(full))
+        throw new Error(`第 ${i} 条 VTT 时间格式无效。`);
+      const seconds = parseTime(full);
+      if (!Number.isFinite(seconds) || seconds >= 3600000)
+        throw new Error(`第 ${i} 条时间格式无效。`);
+      return formatTime(seconds);
+    };
+    if (match[3]) extras = true;
+    let payload = lines.join("\n").trim();
+    if (vtt) {
+      const plain = payload.replace(/<\/?(?:c|b|i|u|ruby|rt|v|lang)(?:[. \t][^>\n]*)?>|<(?:\d{2,}:)?\d\d:\d\d\.\d{3}>/gi,"");
+      if (plain !== payload) extras = true;
+      payload = decode(plain);
+    }
+    if (!payload.trim()) throw new Error(`第 ${i} 条缺少文字。`);
+    rows.push({start:toTime(match[1]), end:toTime(match[2]), text:payload});
+  }
+  if (!rows.length) throw new Error("文件里没有可读的字幕。");
+  const issues = subtitleIssues(rows);
+  const first = issues.findIndex(Boolean);
+  if (first !== -1) throw new Error(`第 ${first + 1} 条${issues[first]}，当前字幕未修改。`);
+  return { rows, format:vtt ? "vtt" : "srt", extras };
+}
+
+const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined,{granularity:"grapheme"}) : null;
+function readingHint(row) {
+  const ms = milliseconds(row.end) - milliseconds(row.start);
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  if (ms < 500) return "显示不足 0.5 秒";
+  const text = row.text.replace(/\s/g,"");
+  let length = 0;
+  for (const _ of segmenter?.segment(text) || text) length++;
+  return length * 1000 > ms * 20 ? `阅读较快（${Math.ceil(length * 1000 / ms)} 字符/秒）` : "";
+}
+
+function subtitleFile(rows, format = "srt") {
+  if (format === "vtt") {
+    const escape = text => text.trim().replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+    const cues = rows.map(({start,end,text}) =>
+      `${formatTime(parseTime(start))} --> ${formatTime(parseTime(end))}\n${escape(text)}`);
+    return new Blob(["WEBVTT\n\n" + cues.join("\n\n") + "\n"], { type:"text/vtt;charset=utf-8" });
+  }
+  const blocks = rows.map(({ start, end, text }, index) =>
+    `${index + 1}\n${formatTime(parseTime(start), true)} --> ${formatTime(parseTime(end), true)}\n${text.trim()}`);
+  return new Blob(["\uFEFF" + blocks.join("\n\n") + "\n"], { type: "application/x-subrip;charset=utf-8" });
+}
+
+// Tab-separated columns copied from a spreadsheet. Never alter the source track.
+function languageFiles(rows, text, format = "srt") {
+  const ext = format === "vtt" ? "vtt" : "srt";
+  const [header, ...lines] = text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
+  const codes = header.split("\t").map(code => code.trim().toUpperCase());
+  if (codes.length < 2 || new Set(codes).size !== codes.length ||
+      codes.some(code => !/^[A-Z]{2,3}(?:[-_][A-Z0-9]{2,8})?$/.test(code)))
+    throw new Error("首行请填至少两个不同的语言代码，例如 DE、FR、ES，每列以制表符分开。");
+  if (lines.length !== rows.length) throw new Error(`表头后需有 ${rows.length} 行译文，当前 ${lines.length} 行。`);
+  const cells = lines.map((line, i) => {
+    const parts = line.split("\t");
+    if (parts.length !== codes.length || parts.some(value => !value.trim()))
+      throw new Error(`第 ${i + 1} 条译文应有 ${codes.length} 列且不能为空。`);
+    return parts;
+  });
+  return codes.map((code, i) => ({
+    name: `Frame_字幕_${code}.${ext}`,
+    blob: subtitleFile(replaceSubtitleText(rows, cells.map(parts => parts[i]).join("\n")),ext),
+  }));
+}
+
+return { formatTime, parseTime, subtitleIssues, shiftSubtitles, replaceSubtitleText, readSubtitleDocument, readingHint, subtitleFile, languageFiles };
+})();
 const undo_historyModule = (() => {
 // Copy editable data while retaining references to files, blobs and decoded images.
 function copyUndoState(value) {
@@ -390,26 +896,33 @@ function sameState(left, right) {
   return false;
 }
 
+// Keep one snapshot per edit. Capture the live inverse on travel so late media
+// loads are included and a reversible edit never retains two copies by default.
 function createUndoHistory(limit = 50) {
-  const entries = [];
+  const undo = [], redo = [];
   let mergeKey = null;
   return {
-    get latest() { return entries.at(-1); },
+    get latest() { return undo.at(-1); },
+    get next() { return redo.at(-1); },
     breakGroup() { mergeKey = null; },
     record(tool, before, after, key) {
       if (sameState(before, after)) return;
-      const previous = entries.at(-1);
+      redo.length = 0;
+      const previous = undo.at(-1);
       if (key && key === mergeKey && previous?.tool === tool) {
-        if (sameState(previous.before, after)) entries.pop();
-      } else {
-        entries.push({ tool, before });
-        if (entries.length > limit) entries.shift();
+        if (sameState(previous.state, after)) { undo.pop(); mergeKey = null; }
+        return;
       }
+      undo.push({ tool, state: before });
+      if (undo.length > limit) undo.shift();
       mergeKey = key || null;
     },
-    pop() {
+    step(direction, current) {
       mergeKey = null;
-      return entries.pop();
+      const [from, to] = direction === "redo" ? [redo, undo] : [undo, redo];
+      const entry = from.pop();
+      if (entry) to.push({ tool: entry.tool, state: current });
+      return entry;
     },
   };
 }
@@ -418,7 +931,7 @@ return { copyUndoState, createUndoHistory };
 })();
 const mediaModule = (() => {
 /** Browser-local file helpers. No runtime dependencies or network requests. */
-function download(blob, filename = "download") {
+function download(blob, filename = "download", record = true) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -427,6 +940,7 @@ function download(blob, filename = "download") {
   document.body.append(link);
   link.click();
   link.remove();
+  if (record) document.dispatchEvent(new CustomEvent("frame:local-export", {detail:{blob, name:filename}}));
   // Keep the URL alive while the browser hands the download to the OS.
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
@@ -1543,6 +2057,26 @@ const videoModule = (() => {
 const { convertVideoBlob, exportCanvasVideo } = video_exportModule;
 
 const videoResources = new WeakMap();
+const previewColors = new WeakMap();
+
+// Keep only the browser's color description, never the decoder frame. For
+// untagged SD clips native playback may use BT.601 while WebCodecs assumes 709.
+function previewColorSpace(file) {
+  return previewColors.get(file);
+}
+function rememberPreviewColor(file, video) {
+  if (typeof VideoFrame !== "function" || previewColors.has(file)) return;
+  let frame;
+  try {
+    frame = new VideoFrame(video);
+    const colors = frame.colorSpace.toJSON();
+    if (colors.matrix && colors.matrix !== "rgb") previewColors.set(file, colors);
+  } catch {
+    // Some browsers will not expose the first frame until the first seek.
+  } finally {
+    frame?.close();
+  }
+}
 
 function abortError() {
   return new DOMException("已取消视频导出", "AbortError");
@@ -1632,6 +2166,7 @@ function loadVideo(file, { signal } = {}) {
         video.currentTime = 0;
         return;
       }
+      rememberPreviewColor(file, video);
       cleanListeners();
       resolve(video);
     };
@@ -2000,7 +2535,7 @@ async function exportVideo(file, options = {}) {
   });
 }
 
-return { loadVideo, disposeVideo, drawComposition, exportVideo };
+return { previewColorSpace, loadVideo, disposeVideo, drawComposition, exportVideo };
 })();
 const chat_modelModule = (() => {
 /** Serializable, deterministic model for the chat typing animation editor. */
@@ -3149,7 +3684,12 @@ function setupChatMultitrack({ root, on, getSchedule, seek, pause, currentTime, 
     <button type="button" class="button secondary mini" data-ct-fit>适应全部</button>
     <button type="button" class="button secondary mini" data-ct-reset>恢复自动节奏</button></div>
     <div class="chat-track-viewport" tabindex="0" aria-label="滚动浏览时间轴"><div class="chat-track-grid"><div class="chat-track-labels"></div><div class="chat-track-stage"><div class="chat-track-lanes"></div><div class="chat-track-playhead" aria-hidden="true"></div></div></div></div>
-    <div class="chat-track-help" aria-live="polite">点击定位。拖动片段移动，两端调整时长；也可用方向键按 0.1 秒调整。</div>`;
+    <div class="chat-track-adjust" hidden>
+      <select data-ct-part aria-label="调整片段"><option value="move">移动片段</option><option value="start">调整起点</option><option value="end">调整终点</option></select>
+      <button type="button" data-ct-step="-0.1" aria-label="提前 0.1 秒">− 0.1 秒</button>
+      <button type="button" data-ct-step="0.1" aria-label="延后 0.1 秒">＋ 0.1 秒</button>
+    </div>
+    <div class="chat-track-help" aria-live="polite">点按片段定位或微调。拖动片段可移动，方向键每次调整 0.1 秒。</div>`;
   const find = sel => root.querySelector(sel);
   const viewport = find(".chat-track-viewport");
   const stage = find(".chat-track-stage");
@@ -3157,6 +3697,8 @@ function setupChatMultitrack({ root, on, getSchedule, seek, pause, currentTime, 
   const lanes = find(".chat-track-lanes");
   const help = find(".chat-track-help");
   const head = find(".chat-track-playhead");
+  const adjust = find(".chat-track-adjust");
+  const part = find("[data-ct-part]");
   const zoom = find("[data-ct-zoom]");
   const grip = (edge, hint) => `<button type="button" class="chat-track-grip ${edge}" data-ct-edge="${edge}" aria-label="${hint}" title="${hint}"></button>`;
   let px = 52, selected = "", drag, scrubPointer = null, skipClick = false;
@@ -3164,11 +3706,12 @@ function setupChatMultitrack({ root, on, getSchedule, seek, pause, currentTime, 
   const position = time => { head.style.transform = `translateX(${time * px}px)`; };
   const title = c => `${c.label} · ${clock(c.start)}–${clock(c.end)}`;
   const key = c => `${c.track}:${c.id}`;
+  const wide = c => (c.end - c.start) * px >= (c.track === "message" ? 52 : 76);
   const piece = c => `<div class="chat-track-clip ${c.track} ${c.side || ""}${key(c) === selected ? " selected" : ""}" data-ct-clip="${key(c)}"
       style="left:${c.start * px}px;width:${Math.max(4, (c.end - c.start) * px)}px" title="${safeText(title(c))}">
-      ${c.track !== "message" ? grip("start", `调整${c.track === "typing" ? "打字" : "背景"}起点`) : ""}
+      ${wide(c) && c.track !== "message" ? grip("start", `调整${c.track === "typing" ? "打字" : "背景"}起点`) : ""}
       <button type="button" class="chat-track-clip-body" data-ct-edge="move" aria-pressed="${key(c) === selected}">${safeText(c.label)}</button>
-      ${grip("end", c.track === "typing" ? "调整打字终点" : c.track === "message" ? "调整气泡消失时间" : "调整背景终点")}</div>`;
+      ${wide(c) ? grip("end", c.track === "typing" ? "调整打字终点" : c.track === "message" ? "调整气泡消失时间" : "调整背景终点") : ""}</div>`;
   const byKey = id => {
     const clips = clipValues();
     return [...clips.typing, ...clips.messages, ...(hasImage() ? [clips.background] : [])].find(c => key(c) === id);
@@ -3181,7 +3724,7 @@ function setupChatMultitrack({ root, on, getSchedule, seek, pause, currentTime, 
     const end = s.duration + 1.5;
     stage.style.width = `${Math.max(220, end * px)}px`;
     stage.style.setProperty("--chat-tick-width", `${px * step}px`);
-    labels.innerHTML = `<span>时间</span><span>逐字输入</span><span style="height:${rows * 28}px">消息</span><span>背景</span>`;
+    labels.innerHTML = `<span>时间</span><span>逐字输入</span><span style="height:${rows * 36}px">消息</span><span>背景</span>`;
     lanes.innerHTML = `<div class="chat-track-ruler">${Array.from({ length: Math.floor(end / step) + 1 }, (_, i) =>
       `<span style="left:${i * step * px}px">${clock(i * step)}</span>`).join("")}</div>
       <div class="chat-track-lane">${c.typing.map(piece).join("")}</div>
@@ -3190,9 +3733,17 @@ function setupChatMultitrack({ root, on, getSchedule, seek, pause, currentTime, 
       </div><div class="chat-track-end" style="left:${s.duration * px}px" aria-hidden="true"></div>`;
     find("[data-ct-hold]").value = s.config.endHold;
     position(currentTime());
+    const clip = selected && byKey(selected);
+    adjust.hidden = !clip;
+    if (clip) help.textContent = title(clip);
+    else if (selected) { selected = ""; help.textContent = "请选择需要调整的片段。"; }
   }
   function selectClip(clip) {
+    if (selected !== key(clip)) part.value = "move";
     selected = key(clip);
+    adjust.hidden = false;
+    part.querySelector('[value="start"]').disabled = clip.track === "message";
+    if (part.selectedOptions[0]?.disabled) part.value = "move";
     for (const el of lanes.querySelectorAll("[data-ct-clip]")) {
       const active = el.dataset.ctClip === selected;
       el.classList.toggle("selected", active);
@@ -3202,6 +3753,16 @@ function setupChatMultitrack({ root, on, getSchedule, seek, pause, currentTime, 
   }
   const plan = (clip, edge, delta) => planChatTrackEdit(getSchedule(), clip, edge, delta, {
     snap: find("[data-ct-opt=snap]").checked, magnet: find("[data-ct-opt=magnet]").checked, threshold: 7 / px,
+  });
+  on(adjust, "click", event => {
+    const button = event.target.closest("button");
+    const clip = byKey(selected);
+    if (!button || !clip) return;
+    pause();
+    const draft = planChatTrackEdit(getSchedule(), clip, part.value, Number(button.dataset.ctStep),
+      {snap:false,magnet:find("[data-ct-opt=magnet]").checked});
+    if (draft && Math.abs(draft.delta) >= .01) commit(clip,draft);
+    else help.textContent = "已到当前片段的可调整边界。";
   });
   on(zoom, "input", () => { px = Number(zoom.value); refresh(); });
   on(find("[data-ct-fit]"), "click", () => {
@@ -3227,6 +3788,7 @@ function setupChatMultitrack({ root, on, getSchedule, seek, pause, currentTime, 
       return;
     }
     selectClip(clip); pause();
+    part.value = control.dataset.ctEdge;
     stage.setPointerCapture(e.pointerId);
     drag = { clip, edge: control.dataset.ctEdge, el, pointerId: e.pointerId, x: e.clientX, scroll: viewport.scrollLeft, draft: null };
   });
@@ -3573,12 +4135,10 @@ function setupChatEditor(api) {
   actions.className = "chat-header-actions";
   actions.innerHTML = `<span id="chat-save-status">草稿已就绪</span><button id="export" class="button primary">${icon("download")}导出动画</button>`;
   $(".workspace-badge").replaceWith(actions);
-  $(".panel-heading small", $(".settings-panel")).textContent = "CHAT EDITOR";
   const summary = document.createElement("div");
   summary.id = "chat-project-summary";
   summary.className = "chat-project-summary";
   $(".preview-panel .panel-heading").append(summary);
-  $(".preview-panel .panel-heading small").remove();
 
   function render(time) {
     const config = schedule.config;
@@ -7748,6 +8308,7 @@ function triggerPlayableDownload(blob, filename, { document = globalThis.documen
   try { anchor.click(); }
   catch (error) { url.revokeObjectURL(href); throw error; }
   finally { anchor.remove(); }
+  document.dispatchEvent?.(new CustomEvent("frame:local-export", {detail:{blob, name:filename}}));
   // Safari can consume the object URL after the synchronous click has returned.
   defer(() => url.revokeObjectURL(href), 60_000);
 }
@@ -8032,7 +8593,7 @@ function setupPlayable({
       : k === "logo"
         ? "image/jpeg,image/png,image/webp"
         : "audio/*";
-  const local = ["localhost", "127.0.0.1"].includes(location.hostname);
+  const local = ["localhost", "127.0.0.1"].includes(location.hostname) && new URLSearchParams(location.search).has("local-media");
   const sceneFields = (m) => template(m) ? Object.fromEntries(templateFields(m).map(([key, label]) => [key, label])) : ({
     ...sceneLabels[m],
     brand: "品牌名",
@@ -9080,6 +9641,20 @@ function mixTransitionSpan(clips, settings) {
 function mixTransitionAmount(time, seam, span) {
   return span > 0 ? Math.max(0, 1 - Math.abs(time - seam) / span) : 0;
 }
+function mixClipOffset(clips, index) {
+  let offset = 0;
+  for (let i = 0; i < index; i++) offset += clips[i].end - clips[i].start;
+  return Math.round(offset * 1000000) / 1000000;
+}
+
+function mixSeamAmount(time, clips, span) {
+  if (!span) return 0;
+  let amount = 0;
+  for (let i = 1; i < clips.length; i++)
+    amount = Math.max(amount, mixTransitionAmount(time, mixClipOffset(clips, i), span));
+  return amount;
+}
+
 function paintMixTransition(ctx, type, amount, width, height) {
   if (amount <= 0 || !["black", "white"].includes(type)) return;
   ctx.save();
@@ -9089,12 +9664,13 @@ function paintMixTransition(ctx, type, amount, width, height) {
   ctx.restore();
 }
 
-return { MIX_DEFAULTS, normalizeMixSettings, mixAssetKey, buildMixQueue, normalizeMixRecords, mixTransitionSpan, mixTransitionAmount, paintMixTransition };
+return { MIX_DEFAULTS, normalizeMixSettings, mixAssetKey, buildMixQueue, normalizeMixRecords, mixTransitionSpan, mixTransitionAmount, mixClipOffset, mixSeamAmount, paintMixTransition };
 })();
 const video_joinModule = (() => {
-const { mixTransitionSpan, mixTransitionAmount, paintMixTransition } = mix_modelModule;
+const { mixTransitionSpan, mixSeamAmount, paintMixTransition } = mix_modelModule;
 const { withProResEncoder } = prores_exportModule;
 const { loadMediabunny } = media_librariesModule;
+const { previewColorSpace } = videoModule;
 
 const SAMPLE_RATE = 48000;
 const AUDIO_CHUNK = SAMPLE_RATE / 2;
@@ -9335,22 +9911,29 @@ async function joinProResVideos(
           for (const [index, clip] of prepared.entries()) {
             const sourceLabel = "v" + index;
             const targetLabel = "effect" + index;
-            const localSeam = index ? 0 : clip.frames / fps;
-            const factor = index ? `max(0,1-T/${span})` : `max(0,1-(${localSeam}-T)/${span})`;
+            const localEnd = clip.frames / fps;
+            const atStart = index > 0;
+            const atEnd = index < prepared.length - 1;
+            const distance = atStart && atEnd ? `min(T,${localEnd}-T)` : atStart ? "T" : `(${localEnd}-T)`;
+            const factor = `max(0,1-${distance}/${span})`;
             if (transition === "blur") {
               filters.push(`[${sourceLabel}]split=2[sharp${index}][blurSource${index}]`);
               filters.push(`[blurSource${index}]gblur=sigma=${16 * width / 720}[blurred${index}]`);
               filters.push(`[sharp${index}][blurred${index}]blend=all_expr='A*(1-(${factor}))+B*(${factor})'[${targetLabel}]`);
             } else {
-              filters.push(`[${sourceLabel}]fade=t=${index ? "in" : "out"}:st=${index ? 0 : Math.max(0, localSeam - span)}:d=${span}:color=${transition === "white" ? "white" : "black"}[${targetLabel}]`);
+              const fades = [];
+              if (atStart) fades.push(`fade=t=in:st=0:d=${span}:color=${transition}`);
+              if (atEnd) fades.push(`fade=t=out:st=${Math.max(0, localEnd - span)}:d=${span}:color=${transition}`);
+              filters.push(`[${sourceLabel}]${fades.join(",")}[${targetLabel}]`);
             }
           }
         }
         // Separate concat clocks prevent segment rounding from inserting silence at the audio cut.
-        filters.push(`${span > 0 ? "[effect0][effect1]" : "[v0][v1]"}concat=n=2:v=1:a=0,format=yuva444p10le[v]`);
+        const inputs = label => prepared.map((_, i) => `[${label}${i}]`).join("");
+        filters.push(`${inputs(span > 0 ? "effect" : "v")}concat=n=${prepared.length}:v=1:a=0,format=yuva444p10le[v]`);
         if (hasAudio)
           filters.push(
-            `[a0][a1]concat=n=2:v=0:a=1,apad,atrim=duration=${frameCount / fps},asetpts=N/SR/TB[a]`,
+            `${inputs("a")}concat=n=${prepared.length}:v=0:a=1,apad,atrim=duration=${frameCount / fps},asetpts=N/SR/TB[a]`,
           );
         args.push("-filter_complex", filters.join(";"), "-map", "[v]");
         if (hasAudio)
@@ -9486,7 +10069,7 @@ function audioReader(library, track, clip, signal) {
   };
 }
 
-/** Join exactly two trimmed clips on one continuous CFR video/audio timeline. */
+/** Join trimmed clips on one continuous CFR video/audio timeline. */
 async function joinVideos(
   clips,
   {
@@ -9505,8 +10088,8 @@ async function joinVideos(
   } = {},
 ) {
   check(signal);
-  if (!Array.isArray(clips) || clips.length < 1 || clips.length > 22 || (clips.length !== 2 && (format === "mov" || transition !== "none")))
-    throw new Error("只能处理 1–22 段视频；转场与 ProRes 仅支持两段。");
+  if (!Array.isArray(clips) || clips.length < 1 || clips.length > 22 || (![2, 3].includes(clips.length) && (format === "mov" || transition !== "none")))
+    throw new Error("可拼接 1–22 段视频，转场与 ProRes 支持两段或三段。");
   if (
     !["mp4", "mov", "webm"].includes(format) ||
     !["contain", "cover"].includes(fit)
@@ -9553,7 +10136,6 @@ async function joinVideos(
   if (!["none", "black", "white", "blur"].includes(transition) || !Number.isFinite(transitionDuration) || transitionDuration < 0.1 || transitionDuration > 2)
     throw new Error("转场设置无效，时长需在 0.1–2 秒之间。");
   const transitionSpan = mixTransitionSpan(selected, { transition, transitionDuration });
-  const seam = selected[0].end - selected[0].start;
   const totalDuration = selected.reduce(
     (sum, clip) => sum + clip.end - clip.start,
     0,
@@ -9630,6 +10212,17 @@ async function joinVideos(
         throw new Error(
           `浏览器无法读取第 ${index + 1} 段画面，请使用可解码的 MP4 或 WebM。`,
         );
+      const native = previewColorSpace(clip.file);
+      if (native) {
+        // This version of Mediabunny caches a per-track decoder config. Only
+        // fill missing fields in this local Input, leaving tagged sources alone.
+        const config = await video.getDecoderConfig();
+        if (config && !config.colorSpace?.matrix && !Object.isFrozen(config)) {
+          const hint = {...config.colorSpace};
+          for (const key of ["matrix","primaries","transfer","fullRange"]) hint[key] ??= native[key];
+          config.colorSpace = hint;
+        }
+      }
       const duration = await input.computeDuration();
       check(signal);
       if (
@@ -9754,7 +10347,7 @@ async function joinVideos(
           const drawHeight = image.height * scale;
           ctx.fillStyle = backgroundColor;
           ctx.fillRect(0, 0, width, height);
-          const amount = mixTransitionAmount(frameIndex / fps, seam, transitionSpan);
+          const amount = mixSeamAmount(frameIndex / fps, selected, transitionSpan);
           ctx.save();
           if (transition === "blur") ctx.filter = `blur(${amount * 16 * width / 720}px)`;
           ctx.drawImage(
@@ -10105,6 +10698,19 @@ return { paintEnd };
 })();
 const endcard_scenesModule = (() => {
 const pending = [];
+let arrival = 0;
+function appendSimulatorShot(shot) {
+  pending.push({...shot,id:crypto.randomUUID(),arrival:++arrival});
+}
+function sceneSnapshot() {
+  return { arrival, shots: pending };
+}
+function restoreScenes(snapshot) {
+  // A scene sent from another tool after this edit is never discarded by Undo.
+  const incoming = pending.filter(shot => shot.arrival > snapshot.arrival);
+  pending.splice(0, pending.length, ...snapshot.shots, ...incoming);
+  return incoming.length;
+}
 const materials = [];
 function endcardScenes() {
   return pending;
@@ -10115,8 +10721,12 @@ function sharedFrameMaterials() {
 function addFrameMaterial(file) {
   if (!(file instanceof File) || !/^(image|video|audio)\//.test(file.type))
     throw Error("请选择图片、视频或音频");
+  const old = materials.find(item => item.file === file);
+  if (old) return old;
+  if (materials.length >= 100) throw Error("素材库最多保留 100 项，请先移除不用的素材。");
   const item = { id: crypto.randomUUID(), file };
   materials.push(item);
+  document.dispatchEvent(new Event("frame:shared-materials-changed"));
   return item;
 }
 async function openPlayer(signal, template = false) {
@@ -10193,12 +10803,446 @@ async function useSimulatorShot(saved, { signal } = {}) {
   }
 }
 
-return { endcardScenes, sharedFrameMaterials, addFrameMaterial, openEndcardPlayer, useSimulatorShot };
+return { appendSimulatorShot, sceneSnapshot, restoreScenes, endcardScenes, sharedFrameMaterials, addFrameMaterial, openEndcardPlayer, useSimulatorShot };
+})();
+const workbench_filesModule = (() => {
+const { addFrameMaterial, sharedFrameMaterials } = endcard_scenesModule;
+const { download } = mediaModule;
+
+const extTypes = {
+  png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg", gif:"image/gif", webp:"image/webp",
+  avif:"image/avif", heic:"image/heic", bmp:"image/bmp", mp4:"video/mp4", mov:"video/quicktime",
+  m4v:"video/mp4", webm:"video/webm", mp3:"audio/mpeg", wav:"audio/wav", m4a:"audio/mp4",
+  aac:"audio/aac", ogg:"audio/ogg", flac:"audio/flac", opus:"audio/opus",
+  csv:"text/csv", tsv:"text/tab-separated-values", srt:"application/x-subrip", vtt:"text/vtt",
+};
+const extension = name => /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase() || "";
+const limit = 100, recentLimit = 20, maxExportBytes = 512 * 1024 ** 2;
+const names = {image:"图片", video:"视频", audio:"音频", subtitles:"字幕", sheet:"清单", file:"文件"};
+const routes = [
+  ["preflight","pf-files","成片质检 · 添加视频","video"],
+  ["chat-simulator","mediaPicker","应用模拟对话 · 导入项目","image video audio"],
+  ["mix-sheet","mix-pool-files","按表出片 · 添加清单素材","video"],
+  ["mix-sheet","ms-upload","按表出片 · 载入清单","sheet",true],
+  ["endcard","ec-files","尾版制作 · 追加正片","video"],
+  ["endcard","ec-hero","尾版制作 · 替换主角","image",true],
+  ["endcard","ec-photo","尾版制作 · 替换合照","image",true],
+  ["endcard","ec-audio","尾版制作 · 替换当前配音","audio",true],
+  ["smart","smart-files","智能命名 · 添加素材","video image"],
+  ["compose","videos","视频居中 · 追加视频","video"],
+  ["compose","background","视频居中 · 替换背景","image",true],
+  ["mix","mix-hooks-files","批量混剪 · 添加片头","video"],
+  ["mix","mix-bodies-files","批量混剪 · 添加正片","video"],
+  ["polaroid","photo","相纸图 · 替换照片","image",true],
+  ["palette","palette-image","图片取色 · 载入图片","image",true],
+  ["subtitles","srt-file","字幕编辑 · 替换字幕","subtitles",true],
+  ["rename","rename-files","批量重命名 · 追加文件","video audio image sheet subtitles"],
+];
+function libraryKind(file) {
+  const ext = extension(file.name);
+  if (!file.size || !Object.hasOwn(extTypes, ext)) return "file";
+  if (ext === "vtt" || ext === "srt") return "subtitles";
+  if (ext === "csv" || ext === "tsv") return "sheet";
+  const kind = extTypes[ext].split("/")[0];
+  if (file.type && file.type !== "application/octet-stream" && !file.type.startsWith(kind + "/")) return "file";
+  return kind;
+}
+function libraryTargets(files, tool) {
+  const kinds = new Set(files.map(libraryKind));
+  return routes.filter(([, , , allowed, single]) => files.length && (!single || files.length === 1)
+    && Array.from(kinds).every(kind => allowed.split(" ").includes(kind)))
+    .map(([id, input, name]) => ({ id, input, name }))
+    .sort((a, b) => Number(b.id === tool) - Number(a.id === tool));
+}
+function size(bytes) {
+  return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : Math.max(1,Math.round(bytes / 1024)) + " KB";
+}
+function mediaFile(blob, name) {
+  const type = extTypes[extension(name)];
+  return new File([blob], name, {
+    type: typeof type === "string" ? type : "application/octet-stream",
+    lastModified: blob.lastModified || Date.now(),
+  });
+}
+function setupFileLibrary({icon, current, blocked, open, toast}) {
+  const dialog = document.createElement("dialog");
+  dialog.id = "file-library";
+  dialog.className = "bench-dialog";
+  dialog.setAttribute("aria-labelledby","lib-title");
+  dialog.innerHTML = `
+    <div class="bench-title"><h2 id="lib-title">本页文件</h2>
+      <button type="button" class="bar-icon" id="lib-close" aria-label="关闭文件窗口">${icon("close")}</button>
+    </div>
+    <div class="lib-tools">
+      <div class="view-picker lib-tabs" role="group" aria-label="文件来源">
+        <button data-shelf="inputs" aria-pressed="true">素材库</button>
+        <button data-shelf="outputs" aria-pressed="false">导出记录</button>
+      </div>
+      <label class="search">${icon("search")}<input type="search" id="lib-search" placeholder="搜索文件名" aria-label="搜索文件名" autocomplete="off"></label>
+      <button class="button secondary" type="button" id="lib-add">${icon("plus")}导入</button>
+    </div>
+    <div class="lib-content">
+      <div class="lib-collection">
+        <div class="lib-selection"><label><input type="checkbox" id="lib-all">全选</label><span id="lib-count"></span>
+          <button type="button" id="lib-remove">移除</button></div>
+        <div class="lib-list"></div>
+      </div>
+      <div id="lib-preview"></div>
+    </div>
+    <div class="lib-alert"><span role="status" id="lib-status"></span><button id="lib-restore" hidden>撤销移除</button></div>
+    <div class="lib-transfer">
+      <button type="button" class="button secondary" id="lib-download">${icon("download")}下载</button>
+      <select aria-label="选择目标工具" id="lib-target"></select>
+      <button type="button" class="button primary" id="lib-open">打开</button>
+    </div>
+    <p class="lib-note"></p>`;
+  const picker = document.createElement("input");
+  picker.type = "file";
+  picker.multiple = picker.hidden = true;
+  picker.id = "lib-picker";
+  picker.accept = Object.keys(extTypes).map(ext => "."+ext).join(",");
+  dialog.append(picker);
+  const drop = document.createElement("div");
+  drop.className = "lib-drop";
+  drop.hidden = true;
+  drop.innerHTML = icon("folder") + "<strong>松开以添加到素材库</strong>";
+  document.body.append(dialog, drop);
+  const $ = selector => dialog.querySelector(selector);
+  const collection = $(".lib-list"), preview = $("#lib-preview"), target = $("#lib-target");
+  const search = $("#lib-search"), all = $("#lib-all");
+  let shelf = "inputs", selected = new Set(), visible = [], targets = [], previewId, previewURL;
+  let removed = null, removalTimer, dragDepth = 0;
+  const documents = [], exports = [], seen = new WeakMap(), imported = new WeakMap();
+  const items = () => shelf === "inputs" ? [...sharedFrameMaterials(), ...documents] : exports;
+  const notice = message => { $("#lib-status").textContent = message; };
+  const count = () => sharedFrameMaterials().length + documents.length;
+  const syncCounts = () => {
+    for (const badge of document.querySelectorAll("[data-library-badge]")) {
+      const n = badge.dataset.libraryBadge === "inputs" ? count() : exports.length;
+      badge.hidden = !n;
+      badge.textContent = String(n);
+    }
+  };
+  const isMedia = kind => ["image","video","audio"].includes(kind);
+  function release() {
+    preview.replaceChildren();
+    previewId = null;
+    if (previewURL) URL.revokeObjectURL(previewURL);
+    previewURL = null;
+  }
+  function showPreview(item) {
+    if (previewId && previewId === item?.id) return;
+    release();
+    if (!item) {
+      const empty = document.createElement("div");
+      empty.className = "lib-empty";
+      empty.innerHTML = icon(shelf === "inputs" ? "folder" : "download");
+      const title = document.createElement("strong");
+      const note = document.createElement("p");
+      title.textContent = search.value ? "没有匹配的文件" : shelf === "inputs" ? "还没有素材" : "还没有导出记录";
+      note.textContent = search.value ? "换一个文件名试试。" : shelf === "inputs" ?
+        "导入或拖入视频、图片、音频、字幕或 CSV 清单。" : "在工具中导出后，可在这里重新下载或继续处理。";
+      empty.append(title,note);
+      preview.append(empty);
+      return;
+    }
+    const {file,id} = item;
+    previewId = id;
+    const kind = libraryKind(file);
+    const stage = document.createElement("div"), label = document.createElement("strong");
+    stage.className = "lib-stage";
+    label.textContent = file.name;
+    label.dir = "auto";
+    preview.append(stage,label);
+    if (isMedia(kind)) {
+      const media = document.createElement(kind === "image" ? "img" : kind);
+      if (kind === "image") media.alt = file.name;
+      else { media.controls = true; media.preload = "metadata"; media.playsInline = true; }
+      media.onerror = () => { stage.textContent = "浏览器无法预览此文件，可下载到本机查看。"; };
+      media.src = previewURL = URL.createObjectURL(file);
+      stage.append(media);
+    } else if (kind !== "file") {
+      const pre = document.createElement("pre");
+      stage.append(pre);
+      file.slice(0,8192).text().then(text => { pre.textContent = text + (file.size>8192 ? "\n…" : ""); })
+        .catch(() => { pre.textContent = "无法读取文件"; });
+    } else stage.textContent = "此格式仅支持下载";
+  }
+  function selectedRows() { return visible.filter(item => selected.has(item.id)); }
+  function refresh() {
+    const chosen = selectedRows();
+    const files = chosen.map(item => item.file);
+    const last = target.value;
+    targets = libraryTargets(files, location.hash === "#mix-sheet" ? "mix-sheet" : current());
+    target.replaceChildren(...targets.map(({input,name}) => new Option(name,input)));
+    if (!targets.length) target.add(new Option(files.length ? "当前选择仅支持下载" : "请先选择文件",""));
+    if (last && targets.some(row => row.input === last)) target.value = last;
+    $("#lib-download").disabled = files.length !== 1;
+    $("#lib-open").disabled = target.disabled = !targets.length;
+    $("#lib-remove").disabled = !files.length;
+    all.disabled = !visible.length;
+    all.indeterminate = !!files.length && files.length < visible.length;
+    all.checked = !!files.length && files.length === visible.length;
+    $("#lib-count").textContent = files.length ? `已选 ${files.length} / ${visible.length}` : `共 ${visible.length} 项`;
+    for (const row of collection.children) {
+      row.querySelector("input").checked = selected.has(row.dataset.id);
+      row.classList.toggle("highlight", row.dataset.id === previewId);
+      row.querySelector("button").setAttribute("aria-pressed", String(row.dataset.id === previewId));
+    }
+  }
+  function render(preferred) {
+    const keyword = search.value.trim().normalize("NFKC").toLowerCase();
+    visible = items().filter(({file}) => file.name.normalize("NFKC").toLowerCase().includes(keyword));
+    const candidates = new Set(visible.map(row => row.id));
+    selected = new Set([...selected].filter(id => candidates.has(id)));
+    const first = visible.find(row => row.id === preferred) || selectedRows()[0] || visible[0];
+    if (!selected.size && first) selected.add(first.id);
+    dialog.classList.toggle("no-files", !visible.length);
+    $("#lib-add").hidden = shelf === "outputs";
+    $(".lib-note").textContent = shelf === "inputs" ?
+      "仅在本页临时保留，刷新后清空。最多 100 项，移除不会删除原文件。" :
+      "仅在本页保留最近 20 个导出文件，合计最多 512 MB。刷新后清空。";
+    for (const tab of dialog.querySelectorAll("[data-shelf]"))
+      tab.setAttribute("aria-pressed",String(tab.dataset.shelf === shelf));
+    collection.replaceChildren(...visible.map(({id,file,source}) => {
+      const row = document.createElement("div");
+      row.className = "lib-row";
+      row.dataset.id = id;
+      row.innerHTML = '<label><input type="checkbox"></label><button type="button"><bdi></bdi><small></small></button>';
+      row.querySelector("input").setAttribute("aria-label","选择 " + file.name);
+      row.querySelector("bdi").textContent = file.name;
+      row.querySelector("small").textContent = (source || names[libraryKind(file)]) + " · " + size(file.size);
+      row.querySelector("button").title = file.name;
+      return row;
+    }));
+    showPreview(first);
+    refresh();
+    syncCounts();
+  }
+  function show(next = "inputs", ids = []) {
+    if (blocked()) return;
+    shelf = next;
+    search.value = "";
+    target.value = "";
+    selected = new Set(ids);
+    notice("");
+    $("#lib-restore").hidden = !removed || removed.shelf !== shelf;
+    render(ids[0]);
+    if (!dialog.open) dialog.showModal();
+    collection.querySelector(".highlight")?.scrollIntoView({block:"nearest"});
+  }
+  function add(files, reveal) {
+    let skipped = 0;
+    const ids = [];
+    for (const file of files) {
+      const kind = libraryKind(file);
+      if (kind === "file") { skipped++; continue; }
+      const old = imported.get(file);
+      if (old && [...sharedFrameMaterials(),...documents].includes(old)) { ids.push(old.id); continue; }
+      if (count() >= limit) { skipped++; continue; }
+      const usable = file.type && file.type !== "application/octet-stream" ? file : mediaFile(file,file.name);
+      const item = isMedia(kind) ? addFrameMaterial(usable) : {id:crypto.randomUUID(),file:usable};
+      if (!isMedia(kind)) documents.push(item);
+      imported.set(file,item);
+      imported.set(usable,item);
+      ids.push(item.id);
+    }
+    syncCounts();
+    if (reveal) {
+      show("inputs",ids);
+      notice([ids.length ? `已选中 ${ids.length} 项` : "", skipped ? `跳过 ${skipped} 项，文件为空、格式不支持或素材库已满` : ""].filter(Boolean).join("。"));
+    }
+  }
+  function record(blob,name,source) {
+    if (!blob?.size || !name || /\.json$/i.test(name)) return;
+    const existing = seen.get(blob)?.get(name);
+    if (existing && exports.some(row => row.id === existing)) return;
+    if (blob.size > maxExportBytes) {
+      toast("导出文件超过 512 MB，请保留本次下载。本页不再缓存该文件。");
+      return;
+    }
+    const entry = {id:crypto.randomUUID(),file:mediaFile(blob,name),source};
+    if (!seen.has(blob)) seen.set(blob,new Map());
+    seen.get(blob).set(name,entry.id);
+    exports.unshift(entry);
+    let total = exports.reduce((sum,item) => sum + item.file.size,0);
+    while (exports.length > recentLimit || total > maxExportBytes) total -= exports.pop().file.size;
+    syncCounts();
+    if (dialog.open && shelf === "outputs") render(previewId);
+  }
+
+  function forgetRemoval() {
+    clearTimeout(removalTimer);
+    removed = null;
+    $("#lib-restore").hidden = true;
+  }
+  function remove() {
+    const changes = [];
+    for (const list of shelf === "inputs" ? [sharedFrameMaterials(), documents] : [exports]) {
+      for (let i=list.length-1;i>=0;i--) {
+        if (selected.has(list[i].id)) changes.unshift({list, i, item:list.splice(i,1)[0]});
+      }
+    }
+    forgetRemoval();
+    removed = {shelf, changes};
+    removalTimer = setTimeout(() => {
+      if (!$("#lib-restore").hidden) {
+        if (document.activeElement === $("#lib-restore")) search.focus({preventScroll:true});
+        if ($("#lib-status").textContent.startsWith("已移除")) notice("");
+      }
+      forgetRemoval();
+    },30000);
+    render();
+    document.dispatchEvent(new Event("frame:shared-materials-changed"));
+    notice(`已移除 ${changes.length} 项，30 秒内可撤销。`);
+    $("#lib-restore").hidden = false;
+    $("#lib-restore").focus();
+  }
+  $("#lib-restore").onclick = () => {
+    if (!removed || removed.shelf !== shelf) return;
+    const {changes} = removed;
+    const total = [...exports,...changes.map(change => change.item)].reduce((sum,item) => sum+item.file.size,0);
+    if ((shelf === "inputs" && count()+changes.length>limit) ||
+        (shelf === "outputs" && (exports.length+changes.length>recentLimit || total>maxExportBytes))) {
+      notice("空间不足，无法恢复这批文件。");
+      return;
+    }
+    for (const {list,i,item} of changes) list.splice(i,0,item);
+    forgetRemoval();
+    show(shelf,changes.map(change => change.item.id));
+    document.dispatchEvent(new Event("frame:shared-materials-changed"));
+    notice("已恢复移除的文件。");
+    $("#lib-remove").focus();
+  };
+  collection.onchange = event => {
+    const id = event.target.closest(".lib-row")?.dataset.id;
+    if (!id) return;
+    event.target.checked ? selected.add(id) : selected.delete(id);
+    showPreview(event.target.checked ? visible.find(item => item.id === id) : selectedRows()[0] || visible[0]);
+    notice("");
+    refresh();
+  };
+  collection.onclick = event => {
+    const id = event.target.closest("button")?.parentElement.dataset.id;
+    if (!id) return;
+    selected = new Set([id]);
+    showPreview(visible.find(item => item.id === id));
+    notice("");
+    refresh();
+  };
+  all.onchange = () => {
+    selected = new Set(all.checked ? visible.map(item => item.id) : []);
+    notice("");
+    refresh();
+  };
+  search.oninput = () => { selected.clear(); notice(""); render(); };
+  $("#lib-remove").onclick = remove;
+  $("#lib-add").onclick = () => picker.click();
+  $("#lib-close").onclick = () => dialog.close();
+  $("#lib-download").onclick = () => {
+    const [row] = selectedRows();
+    if (!row) return;
+    download(row.file,row.file.name,false);
+    notice("已请求下载，请查看浏览器下载列表。");
+  };
+  $("#lib-open").onclick = async () => {
+    const choice = targets.find(item => item.input === target.value);
+    const files = selectedRows().map(item => item.file);
+    if (!choice || !files.length || blocked()) return;
+    try {
+      const transfer = new DataTransfer();
+      for (const file of files) transfer.items.add(file);
+      dialog.close();
+      const editor = open(choice.id);
+      const chat = choice.id === "chat-simulator";
+      if (chat && !(await editor.ready)) {
+        if (current() === choice.id) toast("模拟器加载失败，请重新加载。素材仍在本页。");
+        return;
+      }
+      const root = chat ? document.querySelector(".reference-chat-frame")?.contentDocument : document;
+      const input = root?.getElementById(choice.input);
+      if (current() !== (choice.id === "mix-sheet" ? "mix" : choice.id)) return;
+      if (!input || input.disabled || (files.length>1 && !input.multiple)) {
+        toast("目标工具暂时无法接收，请稍后从素材库重试。");
+        return;
+      }
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change",{bubbles:true}));
+    } catch {
+      const message = "浏览器无法直接传入文件，请在工具中选择文件。";
+      if (dialog.open) notice(message);
+      else toast(message);
+    }
+  };
+  for (const tab of dialog.querySelectorAll("[data-shelf]")) tab.onclick = () => show(tab.dataset.shelf);
+  dialog.addEventListener("close",() => {
+    if (dialog.open) return;
+    release();
+    visible = [];
+    selected.clear();
+    collection.replaceChildren();
+    search.value = "";
+  });
+  picker.onchange = () => {
+    const files = [...picker.files];
+    picker.value = "";
+    if (files.length) add(files,true);
+  };
+  document.addEventListener("click",event => {
+    const button = event.target.closest("button");
+    if (!button || blocked()) return;
+    if (button.hasAttribute("data-import")) picker.click();
+    if (button.dataset.library) show(button.dataset.library);
+  });
+  // Mirror only known media controls. Never collect account or project backups.
+  document.querySelector("#workspace").addEventListener("change",event => {
+    const input = event.target;
+    if (input.type !== "file" || !input.files?.length || !routes.some(route => route[1] === input.id)) return;
+    add(input.files,false);
+  },true);
+  document.addEventListener("frame:local-export",({detail}) => {
+    if (detail?.blob instanceof Blob) record(detail.blob,detail.name,document.querySelector("#breadcrumb-current").textContent);
+  });
+  document.addEventListener("frame:shared-materials-changed", syncCounts);
+  function accepts(event) {
+    if (blocked() || document.querySelector("dialog[open]:not(#file-library)")) return false;
+    return (dialog.open || !current()) && event.dataTransfer?.types?.includes("Files");
+  }
+  function stopDrop() {
+    drop.hidden = true;
+    dialog.classList.remove("drop-over");
+    dragDepth = 0;
+  }
+  document.addEventListener("dragenter",event => {
+    if (!accepts(event)) return;
+    event.preventDefault();
+    dragDepth++;
+    drop.hidden = dialog.open;
+    dialog.classList.toggle("drop-over",dialog.open);
+  });
+  document.addEventListener("dragover",event => {
+    if (!accepts(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  });
+  document.addEventListener("dragleave",() => { if (--dragDepth <= 0) stopDrop(); });
+  document.addEventListener("dragend",stopDrop);
+  window.addEventListener("blur",stopDrop);
+  document.addEventListener("drop",event => {
+    stopDrop();
+    if (!accepts(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer.files.length) add(event.dataTransfer.files,true);
+  });
+  return {syncCounts,record};
+}
+
+return { libraryKind, libraryTargets, setupFileLibrary };
 })();
 const endcard_uiModule = (() => {
 const { paintMedia } = media_slotModule;
 const {
-  endcardScenes,
+  endcardScenes, sceneSnapshot, restoreScenes,
   openEndcardPlayer,
   useSimulatorShot,
   sharedFrameMaterials,
@@ -10360,6 +11404,7 @@ async function soundtrack(file, template, enabled) {
   scheduleCalls(ctx, await callBuffers(ctx, sounds), 0, !!file);
   return ctx.startRendering();
 }
+let lastCatalog, lastTab = 0, lastPosition = 0;
 function setupEndcard({
   mountTool,
   field,
@@ -10369,6 +11414,7 @@ function setupEndcard({
   toast,
   errorToast,
   runOperation,
+  registerUndo, recordEdit, beginUndoEdit,
   addCleanup,
   signal,
 }) {
@@ -10489,12 +11535,16 @@ function setupEndcard({
  <a href="https://marketspark.yukework.com/characters/team" target="_blank" rel="noopener noreferrer">打开 Ad Spark 团队角色 ↗ · 返回选角粘贴图片</a><div id="ec-results"></div><div class="ec-row">${btn("ec-prev", "上一页")}<span id="ec-total"></span>${btn("ec-next", "下一页")}${btn("ec-add", "加入双列")}</div>
  ${up("ec-import", "导入授权图鉴 JSON", "application/json")}<p>可选缩略图（ID → 图片）：</p>${up("ec-thumbs", "导入缩略图 JSON", "application/json")}<p>图鉴数组字段：id、title、cn、region、gender、tags、url。图片需内嵌或支持跨域的 HTTPS 地址；翻页时会向图片源加载图片。</p></dialog>`,
   );
+  $("ec-job").setAttribute("aria-label","当前正片");
+  $("ec-version").setAttribute("aria-label","编辑版本");
+  $("ec-output").setAttribute("aria-label","导出范围");
+  $("ec-scope").setAttribute("aria-label","批量导出版本");
   let jobs = [newJob()],
     job = jobs[0],
     side = 0,
     cast = [],
     defaults = [],
-    catalog = roster(),
+    catalog = lastCatalog || roster(),
     page = 0,
     selected = new Set(),
     position = 0,
@@ -10515,6 +11565,7 @@ function setupEndcard({
       draw();
     };
   }
+  let refreshSkins = () => {};
   function setupSkins() {
     const fields = {home:"双列／会话列表",chat:"自由聊天",call:"来电样式",locale:"界面语言"};
     const settings = $("ec-skin-settings");
@@ -10566,6 +11617,7 @@ function setupEndcard({
         else showScene(key === "home" ? "双列选角" : fields[key]);
       };
     }
+    refreshSkins = refresh;
     refresh();
   }
   const remember = (blob, name) => {
@@ -10584,18 +11636,24 @@ function setupEndcard({
     canvas.height = d.height;
     draw();
   };
-  const click = (id, fn) =>
-    ($(id).onclick = () => Promise.resolve().then(fn).catch(errorToast));
+  const click = (id, fn) => {
+    $(id).onclick = async () => {
+      const edit = ["ec-apply","ec-remove","ec-snap","ec-write","ec-undo","ec-mute","ec-reset",
+        "ec-add","ec-preset-add","ec-cta-add"].includes(id);
+      const finish = edit ? beginUndoEdit() : null;
+      try { await fn(); } catch (error) { if (!signal.aborted) errorToast(error); }
+      finally { finish?.(); }
+    };
+  };
   function files(id, fn) {
     $(id).onchange = async (e) => {
       const list = [...e.target.files];
       e.target.value = "";
-      if (list.length)
-        try {
-          await fn(list);
-        } catch (err) {
-          errorToast(err);
-        }
+      if (!list.length) return;
+      const finish = beginUndoEdit();
+      try { await fn(list); }
+      catch (err) { if (!signal.aborted) errorToast(err); }
+      finally { finish(); }
     };
   }
   function stop() {
@@ -10613,6 +11671,9 @@ function setupEndcard({
     epoch++;
   }
   addCleanup(() => {
+    lastCatalog = catalog.filter(row => !row.presetKey);
+    lastTab = [...$("ec-tabs").children].findIndex(tab => tab.classList.contains("active"));
+    lastPosition = position;
     stop();
     soundContext?.close();
     previewTask?.abort();
@@ -10661,7 +11722,7 @@ function setupEndcard({
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = title;
-    b.onclick = fn;
+    b.onclick = event => recordEdit(() => fn(event));
     parent.append(b);
     return b;
   }
@@ -10967,7 +12028,7 @@ function setupEndcard({
     });
     draw();
   }
-  async function add(rows, append = false) {
+  async function add(rows, append = false, preload = false) {
     const loaded = await Promise.allSettled(
       rows.map(async (r) => ({
         ...r,
@@ -10983,9 +12044,12 @@ function setupEndcard({
       .map((r) => r.value);
     if (!good.length) throw Error("角色图片无法加载，请确认图片源允许跨域读取");
     if (good.length < rows.length) toast("部分图片加载失败，已跳过");
-    if (append) cast.push(...good);
-    else cast.unshift(...good);
-    showCast();
+    if (!preload) {
+      if (append) cast.push(...good);
+      else cast.unshift(...good);
+      showCast();
+    }
+    return good;
   }
   document.addEventListener(
     "paste",
@@ -11002,12 +12066,14 @@ function setupEndcard({
       if (!list.length) return;
       event.preventDefault();
       try {
+        const finish = beginUndoEdit();
         await add(
           list.map((f, i) => ({
             title: "角色 " + (cast.length + i + 1),
             url: f,
           })),
         );
+        finish();
         showScene("双列选角");
         toast("已添加 " + list.length + " 张角色图片");
       } catch (err) {
@@ -11306,18 +12372,14 @@ function setupEndcard({
     for (const { file } of sharedFrameMaterials())
       button(
         "使用 " + file.name,
-        () => useMaterial(file).catch(errorToast),
+        () => {
+          const finish = beginUndoEdit();
+          useMaterial(file).catch(errorToast).finally(finish);
+        },
         $("ec-materials"),
       );
   }
-  document.addEventListener(
-    "frame:save-shared-material",
-    () =>
-      queueMicrotask(() => {
-        if (!signal.aborted) showMaterials();
-      }),
-    { signal },
-  );
+  document.addEventListener("frame:shared-materials-changed", showMaterials, {signal});
   files("ec-material-files", (list) => {
     for (const file of list) addFrameMaterial(file);
     showMaterials();
@@ -11495,6 +12557,45 @@ function setupEndcard({
   $("ec-use-shots").checked = !!scenes.length;
   showScenes();
   showMaterials();
+  // Keep navigation and playback out of the undo queue. File and image objects
+  // stay local and are shared by reference between snapshots.
+  const controls = ["brand","cta","effects","quality","output","scope","theme","cue","use-shots",
+    "character-avatar","user-avatar"].map(id=>"#ec-"+id).join(",");
+  const workspace = $("workspace");
+  registerUndo({
+    controls,
+    capture: () => ({ jobs, current:jobs.indexOf(job), side, ui, cast, storyboard:sceneSnapshot() }),
+    restore(state) {
+      stop();
+      jobs = state.jobs;
+      side = state.side;
+      Object.assign(ui,state.ui);
+      cast = state.cast.length ? state.cast : [...defaults];
+      if (restoreScenes(state.storyboard)) {
+        $("ec-use-shots").checked = true;
+        $("ec-arrangement").open = true;
+      }
+      refreshSkins();
+      const keepPosition = position;
+      open(jobs[state.current] || jobs[0]).catch(error => { if (!signal.aborted) errorToast(error); });
+      $("ec-quality").onchange();
+      showCast();
+      showScenes();
+      draw(keepPosition);
+    },
+  });
+  const edits = new WeakMap();
+  for (const type of ["input","change"]) {
+    workspace.addEventListener(type, event => {
+      const el = event.target;
+      if (!el.matches("input,textarea,select") || el.type === "file" || el.id === "ec-seek" || el.closest("dialog")) return;
+      const key = type === "input" && !el.matches("select,[type=checkbox]") ? el : null;
+      edits.set(event, beginUndoEdit(key,true));
+    }, {capture:true,signal});
+    workspace.addEventListener(type, event => edits.get(event)?.(), {signal});
+  }
+  if (lastTab > 0) $("ec-tabs").children[lastTab]?.click();
+  if (lastPosition) draw(lastPosition);
   openEndcardPlayer(signal)
     .then(async player => {
       signal.throwIfAborted();
@@ -11504,9 +12605,11 @@ function setupEndcard({
         ...row,id:"sim-" + i,cn:"",region:"",gender:"",tags:[],
       }));
       catalog = [...builtin, ...catalog];
-      await add(builtin, true);
+      const restored = cast.length ? [...cast] : null;
+      const newCards = await add(builtin, !restored, !!restored);
       signal.throwIfAborted();
-      defaults = cast.filter(card=>card.presetKey);
+      defaults = newCards.filter(card=>card.presetKey);
+      if (restored) showCast();
       outputActions.forEach(id => $(id).disabled = false);
     })
     .catch(err=>{
@@ -11519,7 +12622,7 @@ function setupEndcard({
 return { setupEndcard };
 })();
 const mix_previewModule = (() => {
-const { mixTransitionSpan, mixTransitionAmount, paintMixTransition } = mix_modelModule;
+const { mixTransitionSpan, mixSeamAmount, mixClipOffset, paintMixTransition } = mix_modelModule;
 const { loadVideo, disposeVideo } = videoModule;
 
 const roundedTime = (seconds) => Math.round(seconds * 1000000) / 1000000;
@@ -11535,7 +12638,7 @@ function mixPreviewMarkup(icon) {
     <section class="preview-timeline" aria-label="拼接预览时间线"><div class="timeline-heading"><strong>衔接预览</strong><span>支持原声与拖动定位</span></div>
     <div class="timeline-transport"><button type="button" id="mix-play" class="timeline-play" aria-label="播放拼接预览" disabled>${icon("play")}<span>播放</span></button><button type="button" id="mix-restart" class="timeline-restart" aria-label="回到片头" disabled>${icon("rewind")}</button><div class="timeline-clock"><output id="mix-clock">00:00.0 / 00:00.0</output></div></div>
     <input id="mix-seek" class="timeline-seek" type="range" min="0" max="1" step="any" value="0" aria-label="拼接预览进度" disabled>
-    <div id="mix-segments" class="timeline-segments"><button type="button" class="timeline-segment" data-mix-segment="0" disabled>片头</button><button type="button" class="timeline-segment" data-mix-segment="1" disabled>成片</button></div><p id="mix-preview-status" class="setting-hint" role="status"></p></section></div>`;
+    <div id="mix-segments" class="timeline-segments"><button type="button" class="timeline-segment" data-mix-segment="0" disabled>片头</button><button type="button" class="timeline-segment" data-mix-segment="1" disabled>成片</button><button type="button" class="timeline-segment" data-mix-segment="2" hidden disabled>尾版</button></div><p id="mix-preview-status" class="setting-hint" role="status"></p></section></div>`;
 }
 
 function seekVideo(video, time, signal) {
@@ -11643,17 +12746,17 @@ function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
   const audioNodes = new Map();
   const total = () =>
     roundedTime(clips.reduce((sum, clip) => sum + clip.end - clip.start, 0));
-  const firstDuration = () =>
-    clips[0] ? roundedTime(clips[0].end - clips[0].start) : 0;
+  const offsetAt = index => mixClipOffset(clips, index);
+  const segmentNames = ["片头", "正片", "尾版"];
   const ready = () =>
     !disposed &&
     !signal.aborted &&
     !loading &&
-    videos.length === 2 &&
-    clips.length === 2;
+    clips.length >= 2 && videos.length === clips.length;
   const position = (time) => {
-    const index = time >= firstDuration() ? 1 : 0;
-    const offset = index ? firstDuration() : 0;
+    let index = 0;
+    while (index + 1 < clips.length && time >= offsetAt(index + 1)) index++;
+    const offset = offsetAt(index);
     const clip = clips[index];
     return {
       index,
@@ -11690,17 +12793,16 @@ function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
     });
     segmentButtons.forEach((button, index) => {
       const length = clips[index] ? clips[index].end - clips[index].start : 0;
+      button.hidden = index === 2 && !clips[index];
       button.style.flex = String(length || 1);
-      button.textContent = `${index ? "成片" : "片头"}${length ? ` · ${timeText(length)}` : ""}`;
+      button.textContent = `${segmentNames[index]}${length ? ` · ${timeText(length)}` : ""}`;
       button.classList.toggle(
         "active",
         ready() && position(current).index === index,
       );
     });
     $("#mix-preview-stage").textContent = ready()
-      ? position(current).index
-        ? "成片"
-        : "片头"
+      ? segmentNames[position(current).index]
       : "";
   }
 
@@ -11718,7 +12820,7 @@ function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
     );
     const width = video.videoWidth * ratio,
       height = video.videoHeight * ratio;
-    const amount = mixTransitionAmount(current, firstDuration(), mixTransitionSpan(clips, config));
+    const amount = mixSeamAmount(current, clips, mixTransitionSpan(clips, config));
     ctx.save();
     if (config.transition === "blur") ctx.filter = `blur(${amount * 16 * canvas.width / 720}px)`;
     ctx.drawImage(
@@ -11828,9 +12930,9 @@ function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
       await prepareAudio(controller.signal);
       if (epoch !== playRevision || signal.aborted) return;
       const initial = position(current);
-      // Prepare the second clip before starting, so the seam does not wait for a seek.
-      if (initial.index === 0)
-        await seekVideo(videos[1], clips[1].start, controller.signal);
+      // Seek the following clips before playback to avoid waiting at each cut.
+      for (let i = initial.index + 1; i < clips.length; i++)
+        await seekVideo(videos[i], clips[i].start, controller.signal);
       await seekVideo(
         videos[initial.index],
         initial.sourceTime,
@@ -11852,7 +12954,7 @@ function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
         const tick = () => {
           if (!playing || epoch !== playRevision || signal.aborted) return;
           const clip = clips[index];
-          const offset = index ? firstDuration() : 0;
+          const offset = offsetAt(index);
           current = Math.min(
             offset + clip.end - clip.start,
             offset + Math.max(0, video.currentTime - clip.start),
@@ -11861,9 +12963,9 @@ function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
           refresh();
           if (video.ended || video.currentTime >= clip.end - 0.015) {
             video.pause();
-            if (index === 0) {
-              current = firstDuration();
-              void startClip(1).catch(playFailed);
+            if (index + 1 < clips.length) {
+              current = offsetAt(index + 1);
+              void startClip(index + 1).catch(playFailed);
             } else {
               current = total();
               pause();
@@ -11906,13 +13008,13 @@ function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
     refresh();
   }
 
-  async function setPair(hook, body, settings) {
+  async function setPair(hook, body, settings, tail = null) {
     if (disposed || signal.aborted) return;
     if (!hook?.file || !body?.file) {
       clear();
       return;
     }
-    const next = [hook, body].map((clip) => ({ ...clip }));
+    const next = [hook, body, tail].filter(Boolean).map((clip) => ({ ...clip }));
     if (
       next.some(
         (clip) =>
@@ -11928,7 +13030,7 @@ function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
       return;
     }
     const sameFiles =
-      ready() && clips.every((clip, index) => clip.file === next[index].file);
+      ready() && clips.length === next.length && clips.every((clip, index) => clip.file === next[index].file);
     pause(true);
     const epoch = ++revision;
     config = { ...settings };
@@ -11980,7 +13082,7 @@ function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
   on(slider, "pointerdown", pause);
   on(slider, "input", () => void seek(Number(slider.value)));
   segmentButtons.forEach((button, index) =>
-    on(button, "click", () => void seek(index ? firstDuration() : 0)),
+    on(button, "click", () => void seek(offsetAt(index))),
   );
   on(document, "keydown", (event) => {
     if (
@@ -12015,6 +13117,400 @@ function createMixPreview({ on, signal, addCleanup, errorToast, icon }) {
 
 return { mixPreviewMarkup, createMixPreview };
 })();
+const mix_sheet_modelModule = (() => {
+const { normalizeMixSettings } = mix_modelModule;
+
+const columns = [
+  ["number", "序号", "编号", "sequence", "id"],
+  ["language", "语言", "语种", "lang", "locale"],
+  ["hook", "片头", "开头"],
+  ["body", "正片", "成片", "主体"],
+  ["tail", "尾版", "尾板", "片尾", "endcard", "outro"],
+];
+const sheetLimit = 50;
+
+// Excel paste uses tabs. CSV may contain commas, double quotes or CRLF inside fields.
+function readTable(value) {
+  const text = value.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  if (text.length > 512 * 1024) throw new Error("清单过大，请分批导入。");
+  const header = text.split("\n", 1)[0];
+  const separator = header.includes("\t") ? "\t" : header.includes(";") ? ";" : ",";
+  const lines = [];
+  let field = "", fields = [], quoted = false, closed = false;
+  for (let i = 0; i <= text.length; i++) {
+    const char = text[i] ?? "\n";
+    if (quoted) {
+      if (char === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (char === '"') { quoted = false; closed = true; }
+      else field += char;
+    } else if (char === separator || char === "\n") {
+      fields.push(field.trim());
+      field = "";
+      closed = false;
+      if (char === "\n") {
+        if (fields.some(Boolean)) lines.push(fields);
+        fields = [];
+      }
+    } else if (char === '"' && !field && !closed) quoted = true;
+    else if (closed && char.trim()) throw new Error("清单引号后存在多余字符。");
+    else field += char;
+  }
+  if (quoted) throw new Error("清单中有未配对的双引号。");
+  return lines;
+}
+
+function readMixSheet(value) {
+  const [headers, ...lines] = readTable(value);
+  if (!headers || !lines.length) throw new Error("请粘贴表头和至少一行数据。");
+  if (lines.length > sheetLimit) throw new Error(`单批最多 ${sheetLimit} 条，请拆分清单。`);
+  const index = {};
+  headers.forEach((header, i) => {
+    const column = columns.find(names => names.includes(header.normalize("NFKC").toLowerCase()));
+    if (!column) return;
+    if (column[0] in index) throw new Error(`表头「${header}」重复。`);
+    index[column[0]] = i;
+  });
+  for (const [key, label] of columns.slice(0, 4)) {
+    if (!(key in index)) throw new Error(`未找到「${label}」列，请使用示例表头。`);
+  }
+  return lines.map((line, i) => {
+    if (line.length > headers.length && line.slice(headers.length).some(Boolean))
+      throw new Error(`第 ${i + 1} 条列数超出表头，文件名含逗号时请用双引号包围。`);
+    const row = {};
+    for (const [key] of columns) {
+      const cell = line[index[key]] ?? "";
+      if (cell.length > 1024 || /[\u0000-\u001f]/.test(cell))
+        throw new Error(`第 ${i + 1} 条含换行、控制字符或过长内容。`);
+      row[key] = cell.replace(/^'(?=[=+\-@])/, "");
+    }
+    return row;
+  });
+}
+
+function writeMixSheet(rows) {
+  const cell = value => '"' + value.replace(/^[=+\-@]/, "'$&").replaceAll('"', '""') + '"';
+  const data = rows.map(row => columns.map(([key]) => cell(row[key] || "")).join(","));
+  return "\uFEFF" + [columns.map(([, label]) => label).join(","), ...data].join("\r\n") + "\r\n";
+}
+
+function sheetExample(count = 3) {
+  return Array.from({ length: count }, (_, i) => {
+    const language = ["DE", "FR", "ES"][i % 3];
+    return { number: String(i + 1).padStart(2, "0"), language,
+      hook: "intro.mp4", body: "story.mp4", tail: `end-${language}.mp4` };
+  });
+}
+
+const filenameKey = name => name.trim().normalize("NFC").toLowerCase();
+const rowKey = row => [row.number.normalize("NFKC").replace(/^0+(?=\d)/, "").padStart(2, "0"),
+  row.language.toUpperCase()].join("_");
+
+// A file's per-import ID changes on replacement, including same-size, same-name edits.
+// These keys are only for this tab. Never infer that older records still have output bytes.
+function buildSheetPlan(rows, pool, raw, results = new Map(), failures = new Map()) {
+  const settings = normalizeMixSettings(raw);
+  const { width, height, fps, format, fit, backgroundColor, videoBitsPerSecond,
+    transition, transitionDuration, transparentBackground, prefix } = settings;
+  const assets = new Map();
+  for (const asset of pool) {
+    const key = filenameKey(asset.name);
+    if (!assets.has(key)) assets.set(key, []);
+    assets.get(key).push(asset);
+  }
+  const counts = new Map();
+  for (const row of rows) counts.set(rowKey(row), (counts.get(rowKey(row)) || 0) + 1);
+  return rows.map((row, index) => {
+    const id = rowKey(row);
+    const problems = [];
+    if (!/^\d{1,4}$/.test(row.number.normalize("NFKC"))) problems.push("序号须为 1–4 位数字");
+    if (!/^[a-z]{2,3}(-[a-z0-9]{2,8})?$/i.test(row.language)) problems.push("语言请填 DE、FR 等代码");
+    if (counts.get(id) > 1) problems.push("同一序号和语言重复");
+    const clips = [];
+    for (const [key, label] of columns.slice(2)) {
+      if (key === "tail" && !row[key]) continue;
+      const candidates = assets.get(filenameKey(row[key])) || [];
+      const source = candidates[0];
+      if (!row[key]) problems.push(`请填写${label}`);
+      else if (!source) problems.push(`缺少${label}「${row[key]}」`);
+      else if (candidates.length > 1) problems.push(`${label}有同名文件「${row[key]}」`);
+      else if (!source.selected) problems.push(`${label}未勾选`);
+      else if (!(source.end - source.start >= 1 / fps - 1e-7)) problems.push(`${label}不足一帧`);
+      else clips.push(source);
+    }
+    const name = `${prefix.slice(0, 54)}_${row.language.toUpperCase()}_${id.split("_")[0]}.${format}`;
+    const key = JSON.stringify([name, clips.map(c => [c.id, c.start, c.end, c.volume]),
+      width, height, fps, fit, backgroundColor, format === "mov" ? transparentBackground : videoBitsPerSecond,
+      transition, transition === "none" ? null : transitionDuration]);
+    const saved = results.get(id);
+    const result = !problems.length && saved?.key === key ? saved : null;
+    const failure = failures.get(key);
+    const status = problems.length ? "invalid" : result ? "done" : failure ? "failed" : saved ? "changed" : "ready";
+    const duration = clips.reduce((n, clip) => n + clip.end - clip.start, 0);
+    return { index, id, name, key, clips, settings, status, duration, result,
+      message: problems.join(" · ") || failure || "" };
+  });
+}
+
+return { sheetLimit, readMixSheet, writeMixSheet, sheetExample, buildSheetPlan };
+})();
+const mix_sheetModule = (() => {
+const { buildSheetPlan, readMixSheet, writeMixSheet, sheetExample, sheetLimit } = mix_sheet_modelModule;
+const { download } = mediaModule;
+const { joinVideos } = video_joinModule;
+
+const labels = { ready: "待生成", invalid: "待修正", changed: "待更新", failed: "失败", done: "已生成" };
+const fields = ["序号", "语言", "片头", "正片", "尾版"];
+const keys = ["number", "language", "hook", "body", "tail"];
+const $ = selector => document.querySelector(selector);
+
+function mixSheetMarkup() {
+  return `<div class="ms-tabs" role="group" aria-label="混剪方式">
+    <button data-ms="classic" aria-pressed="true">自由组合</button>
+    <button data-ms="sheet" aria-pressed="false">按表出片</button>
+  </div>
+  <section class="ms-panel ms-only">
+    <div class="ms-head"><strong>出片清单</strong><div>
+      <button data-ms="template">下载模板</button>
+      <button data-ms="upload">导入 CSV</button>
+      <button data-ms="paste">粘贴表格</button>
+      <input type="file" id="ms-upload" accept=".csv,.tsv,.txt" hidden>
+    </div></div>
+    <div class="ms-entry" hidden>
+      <label for="ms-text">粘贴 Excel 表格或 CSV，第一行保留列名</label>
+      <textarea id="ms-text" rows="5" spellcheck="false" placeholder="序号,语言,片头,正片,尾版&#10;01,DE,intro.mp4,story.mp4,end-DE.mp4"></textarea>
+      <div><button data-ms="cancel">取消</button><button data-ms="apply" class="button primary">应用清单</button></div>
+    </div>
+    <p id="ms-alert" role="alert" hidden></p>
+    <div id="ms-empty">
+      <strong>每行生成一条视频</strong>
+      <p>添加片头、正片和可选的尾版，再按文件名匹配。语言用于命名，文案和配音沿用原素材。</p>
+      <div class="ms-example" aria-label="表格填写示例"><span>01</span><b>DE</b><span>intro.mp4</span><span>story.mp4</span><span>end-DE.mp4</span></div>
+      <button data-ms="add" class="button secondary">手动添加一行</button>
+    </div>
+    <div id="ms-data" hidden>
+      <div class="ms-filters" role="group" aria-label="清单筛选"></div>
+      <div class="ms-scroll"><table><thead><tr><th>选</th>${fields.map(field => `<th>${field}</th>`).join("")}<th>状态</th><th>操作</th></tr></thead><tbody id="ms-rows"></tbody></table></div>
+      <datalist id="ms-files"></datalist>
+      <div class="ms-tools"><button data-ms="add">＋ 添加行</button><button data-ms="select">选待处理</button><button data-ms="clear">取消勾选</button><button data-ms="save">保存清单</button><button data-ms="reset">清空清单</button></div>
+      <p class="ms-status" id="ms-status" role="status"></p>
+      <div class="ms-actions"><button data-ms="check" class="button secondary" hidden>转到质检</button><button data-ms="download" class="button secondary">下载已生成</button><button data-ms="render" class="button primary">生成所选</button></div>
+    </div>
+    <p class="ms-note">最多 50 条 · 改动素材后只重做受影响的版本。清单和视频暂存在本页，刷新前请下载。</p>
+  </section>`;
+}
+
+function setupMixSheet(api, host) {
+  const { signal, on, toast, escapeHTML: esc, recordEdit, beginUndoEdit } = api;
+  const { session, preview, locked, withOperation, downloadResults, previewJob } = host;
+  const layout = $(".mix-workspace .editor-layout");
+  const pane = $(".ms-panel");
+  const state = () => session.sheet;
+  const plan = () => buildSheetPlan(state().rows, session.pool, session.settings, state().results, state().failures);
+  const printable = item => item.status !== "invalid" && item.status !== "done";
+  let filter = "all", selectedPreview = "", revision = 0;
+  const report = message => {
+    $("#ms-alert").hidden = !message;
+    $("#ms-alert").textContent = message || "";
+  };
+  function setSheet(active) {
+    session.sheetMode = active;
+    history.replaceState(history.state, "", active ? "#mix-sheet" : "#mix");
+    layout.classList.toggle("ms-view", active);
+    $("[data-ms=sheet]").setAttribute("aria-pressed", String(active));
+    $("[data-ms=classic]").setAttribute("aria-pressed", String(!active));
+    if (active) {
+      selectedPreview = "";
+      preview.clear();
+      render();
+    } else {
+      previewJob(session.queue.find(job => job.id === session.previewId) || session.queue[0]);
+    }
+  }
+
+  function render() {
+    if (!session.sheetMode || signal.aborted) return;
+    const items = plan(), rows = state().rows;
+    const done = items.filter(item => item.result);
+    const pending = items.filter(item => printable(item) && rows[item.index].selected !== false);
+    const counts = { all: items.length };
+    for (const key of Object.keys(labels)) counts[key] = items.filter(item => item.status === key).length;
+    if (!counts[filter]) filter = "all";
+    $("#ms-empty").hidden = !!items.length;
+    $("#ms-data").hidden = !items.length;
+    $(".ms-filters").innerHTML = Object.keys(counts).filter(key => key === "all" || counts[key]).map(key =>
+      `<button data-ms="filter" data-filter="${key}" aria-pressed="${key === filter}">${labels[key] || "全部"} ${counts[key]}</button>`).join("");
+    $("#ms-files").innerHTML = session.pool.map(asset => `<option value="${esc(asset.name)}"></option>`).join("");
+    $("#ms-rows").innerHTML = items.filter(item => filter === "all" || filter === item.status).map(item => {
+      const { index, status, message } = item;
+      const row = rows[index];
+      const line = index + 1;
+      const inputs = keys.map((key, i) =>
+        `<td><input data-field="${key}" ${i > 1 ? 'list="ms-files"' : ""} value="${esc(row[key])}" title="${esc(row[key])}" aria-label="第 ${line} 条${fields[i]}" placeholder="${i === 4 ? "选填" : fields[i]}"></td>`).join("");
+      return `<tr data-line="${index}" class="ms-${status}"><td><input data-field="selected" type="checkbox" aria-label="选择第 ${line} 条" ${printable(item) && row.selected !== false ? "checked" : ""} ${printable(item) ? "" : "disabled"}></td>${inputs}
+        <td><span title="${esc(item.name)}">${labels[status]}</span></td>
+        <td><button data-ms="preview" ${status === "invalid" ? "disabled" : ""}>预览</button><button data-ms="delete" aria-label="删除第 ${line} 条">×</button></td></tr>
+        ${message ? `<tr class="ms-error"><td colspan="8">第 ${line} 条 · ${esc(message)}</td></tr>` : ""}`;
+    }).join("");
+    if (selectedPreview && !items.some(item => item.key === selectedPreview && item.status !== "invalid")) {
+      selectedPreview = "";
+      preview.clear();
+    }
+    $("#ms-status").textContent = `已选 ${pending.length} 条 · 合计 ${pending.reduce((s, j) => s + j.duration, 0).toFixed(1)} 秒 · ${session.settings.width} × ${session.settings.height} · ${session.settings.format.toUpperCase()}`;
+    const selectedOnly = filter !== "all";
+    $("[data-ms=select]").disabled = !items.some(item => printable(item) && (!selectedOnly || item.status === filter));
+    $("[data-ms=select]").textContent = selectedOnly ? "仅选当前待处理行" : "选待处理";
+    $("[data-ms=render]").textContent = pending.length ? `生成所选 ${pending.length} 条` : "生成所选";
+    $("[data-ms=download]").textContent = `下载全部成片（${done.length}）`;
+    $("[data-ms=render]").disabled = locked() || !pending.length;
+    $("[data-ms=download]").disabled = locked() || !done.length;
+    $("[data-ms=check]").hidden = !done.length;
+    $("[data-ms=check]").disabled = locked();
+    $("[data-ms=check]").textContent = `转到质检（${done.length}）`;
+    pane.inert = locked();
+    $(".ms-tabs").inert = locked();
+  }
+
+  async function showPreview(item, scroll = true) {
+    if (!item || item.status === "invalid") return;
+    const [hook, body, tail] = item.clips;
+    selectedPreview = item.key;
+    try {
+      await preview.setPair(hook, body, item.settings, tail);
+      if (signal.aborted || selectedPreview !== item.key) return;
+      if (scroll) $("#mix-preview").scrollIntoView({ block: "nearest" });
+    } catch (error) { if (!signal.aborted && error.name !== "AbortError") toast(error.message); }
+  }
+
+  function setRows(rows) {
+    state().rows = rows;
+    state().failures.clear();
+    const ids = new Set(plan().map(item => item.id));
+    for (const key of state().results.keys()) if (!ids.has(key)) state().results.delete(key);
+    filter = "all";
+    $(".ms-entry").hidden = true;
+    report("");
+    render();
+  }
+
+  async function run() {
+    if (locked() || signal.aborted) return;
+    const jobs = plan().filter(job => printable(job) && state().rows[job.index].selected !== false);
+    if (!jobs.length) return;
+    const finish = beginUndoEdit();
+    report("");
+    await withOperation("正在按表出片", async (stop, update) => {
+      const completed = [];
+      try {
+        for (const [i, job] of jobs.entries()) {
+          stop.throwIfAborted();
+          try {
+            const blob = await joinVideos(job.clips, {
+              ...job.settings, signal: stop,
+              onProgress: (p, msg) => update((i + p) / jobs.length, `${i + 1}/${jobs.length} · ${job.name} · ${msg}`),
+            });
+            stop.throwIfAborted();
+            const result = { name: job.name, key: job.key, blob };
+            state().results.set(job.id, result);
+            state().failures.delete(job.key);
+            completed.push(result);
+          } catch (error) {
+            if (stop.aborted || error.name === "AbortError") throw error;
+            state().failures.set(job.key, error.message || "请检查视频编码");
+          }
+        }
+        if (!completed.length) throw new Error("生成失败，请查看对应行的错误提示。");
+        await downloadResults(completed, stop, update);
+      } finally {
+        finish();
+        if (!signal.aborted && completed.length !== jobs.length)
+          report(`已保留 ${completed.length} 条新成片。其他行修正后可继续生成。`);
+      }
+    });
+    render();
+  }
+
+  function edit(event) {
+    const target = event.target;
+    if (!target.dataset.field || locked()) return;
+    const index = Number(target.closest("tr").dataset.line);
+    const key = target.dataset.field;
+    state().rows[index][key] = key === "selected" ? target.checked : target.value.trim();
+    if (key !== "selected") state().failures.clear();
+    render();
+  }
+  on($("#ms-rows"), "change", edit);
+  on($("#ms-upload"), "change", async event => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file || locked()) return;
+    const token = ++revision;
+    try {
+      if (file.size > 512 * 1024) throw new Error("清单过大，请分批导入。");
+      const text = await file.text();
+      if (signal.aborted || locked() || revision !== token) return;
+      const rows = readMixSheet(text);
+      if (!state().rows.length) recordEdit(() => setRows(rows));
+      else {
+        $("#ms-text").value = text;
+        $(".ms-entry").hidden = false;
+        report(`已读入 ${rows.length} 条，点击「应用清单」替换现有行。`);
+      }
+    } catch (error) { if (!signal.aborted) report(error.message); }
+  });
+  on($(".mix-output"), "click", event => {
+    const button = event.target.closest("[data-ms]");
+    if (!button || locked()) return;
+    const action = button.dataset.ms;
+    const index = Number(button.closest("[data-line]")?.dataset.line);
+    const rows = state().rows;
+    const save = (list, name) => download(new Blob([writeMixSheet(list)], { type: "text/csv;charset=utf-8" }), name);
+    revision++;
+    report("");
+    if (action === "sheet" || action === "classic") return setSheet(action === "sheet");
+    if (action === "template") return save(sheetExample(15), "Frame_出片模板.csv");
+    if (action === "save") return save(rows, "Frame_出片清单.csv");
+    if (action === "upload") return $("#ms-upload").click();
+    if (action === "paste") {
+      $(".ms-entry").hidden = false;
+      $("#ms-text").value = rows.length ? writeMixSheet(rows).slice(1) : "";
+      $("#ms-text").focus();
+      $("#ms-text").select();
+      return;
+    }
+    if (action === "cancel") { $(".ms-entry").hidden = true; return; }
+    if (action === "apply") {
+      try { setRows(readMixSheet($("#ms-text").value)); }
+      catch (error) { report(error.message); }
+      return;
+    }
+    if (action === "filter") filter = button.dataset.filter;
+    if (action === "reset") {
+      if (confirm("清空出片清单和本页生成的文件？已导入的素材会保留。")) setRows([]);
+      return;
+    }
+    if (action === "delete") return setRows(rows.filter((_, i) => i !== index));
+    if (action === "add") {
+      if (rows.length >= sheetLimit) return report("每批最多 50 行。");
+      const number = String(rows.length + 1).padStart(2, "0");
+      setRows([...rows, { number, language: "", hook: "", body: "", tail: "" }]);
+      $(`#ms-rows [data-line="${rows.length}"] [data-field=language]`)?.focus();
+      $(".ms-scroll").scrollTop = $(".ms-scroll").scrollHeight;
+      return;
+    }
+    if (action === "select" || action === "clear")
+      for (const item of plan()) rows[item.index].selected = action === "select" && (filter === "all" || filter === item.status);
+    if (action === "preview") return void showPreview(plan()[index]);
+    if (action === "render") return queueMicrotask(run);
+    if (action === "check" && !locked()) return api.checkOutputs(plan().flatMap(item => item.result ? [item.result] : []));
+    if (action === "download") return void withOperation("正在打包成片", (stop, update) =>
+      downloadResults(plan().flatMap(j => j.result ? [j.result] : []), stop, update));
+    render();
+  });
+  return { setSheet, render, setRows, showPreview, plan };
+}
+
+return { mixSheetMarkup, setupMixSheet };
+})();
 const mix_uiModule = (() => {
 const {
   MIX_DEFAULTS,
@@ -12027,6 +13523,7 @@ const { loadVideo, disposeVideo } = videoModule;
 const { joinVideos } = video_joinModule;
 const { download, zipFiles } = mediaModule;
 const { VIDEO_FORMATS, videoFilename } = video_exportModule;
+const { mixSheetMarkup, setupMixSheet } = mix_sheetModule;
 const { mixPreviewMarkup, createMixPreview } = mix_previewModule;
 
 const RECORDS_KEY = "frame-mix-records-v1";
@@ -12056,6 +13553,9 @@ const abortError = () => new DOMException("已取消混剪。", "AbortError");
 const session = {
   hooks: [],
   bodies: [],
+  pool: [],
+  sheetMode: false,
+  sheet: { rows: [], results: new Map(), failures: new Map() },
   queue: [],
   results: new Map(),
   settings: normalizeMixSettings(MIX_DEFAULTS),
@@ -12088,8 +13588,8 @@ function setupMixEditor(api) {
     recordRevision = 0;
   let records = [],
     storageWarning = "";
-  const imports = { hooks: [], bodies: [] };
-  const loadingKeys = { hooks: new Set(), bodies: new Set() };
+  const imports = { hooks: [], bodies: [], pool: [] };
+  const loadingKeys = { hooks: new Set(), bodies: new Set(), pool: new Set() };
   try {
     records = normalizeMixRecords(
       JSON.parse(localStorage.getItem(RECORDS_KEY) || "[]"),
@@ -12108,9 +13608,9 @@ function setupMixEditor(api) {
 
   mountTool(
     "mix",
-    `<div class="mix-settings">${groupMarkup("hooks", "01", "片头素材", "导入多个本地视频，可分别裁剪和调音量")}${groupMarkup("bodies", "02", "成片素材", "每条输出按「片头 → 成片」组合，可添加衔接转场")}
-    <section class="mix-output-section"><div class="mix-section-heading"><h3><span>03</span>组合与输出</h3></div>
-    ${field(
+    `<div class="mix-settings"><div class="ms-only">${groupMarkup("pool", "01", "清单素材", "片头、正片和尾版一起添加，按文件名匹配")}<p class="setting-hint">更换素材后，只有用到它的行需要重新生成。未勾选的文件不参与出片。</p></div><div class="ms-classic">${groupMarkup("hooks", "01", "片头素材", "导入多个本地视频，可分别裁剪和调音量")}${groupMarkup("bodies", "02", "成片素材", "每条输出按「片头 → 成片」组合，可添加衔接转场")}
+    </div><section class="mix-output-section"><div class="mix-section-heading"><h3><span class="ms-classic">03</span><span class="ms-only">02</span>组合与输出</h3></div>
+    <div class="ms-classic">${field(
       "组合方式",
       control(
         "mode",
@@ -12126,7 +13626,7 @@ function setupMixEditor(api) {
       ),
     )}
     <p id="mix-mode-help" class="setting-hint"></p>
-    <label class="mix-check"><input id="mix-skip" data-mix-setting="skipCompleted" type="checkbox" ${settings().skipCompleted ? "checked" : ""}><span>跳过已生成或已完成的重复组合</span></label>
+    <label class="mix-check"><input id="mix-skip" data-mix-setting="skipCompleted" type="checkbox" ${settings().skipCompleted ? "checked" : ""}><span>跳过已生成或已完成的重复组合</span></label></div>
     <div class="mix-field-row">${field("输出格式", control("format", select("mix-format", VIDEO_FORMATS, settings().format)))}${field(
       "帧率",
       control(
@@ -12181,6 +13681,7 @@ function setupMixEditor(api) {
           "mix-bitrate",
           [
             [3000000, "轻量 · 3 Mbps"],
+            [5000000, "竖屏交付 · 5 Mbps"],
             [6000000, "标准 · 6 Mbps"],
             [12000000, "高清 · 12 Mbps"],
             [20000000, "高质量 · 20 Mbps"],
@@ -12190,12 +13691,12 @@ function setupMixEditor(api) {
       ),
     )}
     ${field("文件名前缀", control("prefix", input("mix-prefix", settings().prefix, "text", 'maxlength="60" placeholder="QS_混剪"')))}
-    <button type="button" class="button secondary mix-full" data-mix-action="build">${icon("plus")}添加组合到队列</button>
+    <div class="ms-classic"><button type="button" class="button secondary mix-full" data-mix-action="build">${icon("plus")}添加组合到队列</button>
     <p class="setting-hint">每条组合保存加入时的裁剪、音量和输出设置。修改参数后，重新添加组合即可。一次最多保留 50 条待处理任务。</p>
-    <button type="button" id="mix-export" class="button primary mix-full" data-mix-action="export">${icon("download")}生成并下载所选组合</button><p id="mix-export-hint" class="mix-export-hint" role="status"></p>
+    <button type="button" id="mix-export" class="button primary mix-full" data-mix-action="export">${icon("download")}生成并下载所选组合</button><p id="mix-export-hint" class="mix-export-hint" role="status"></p></div>
     </section><p class="mix-local-note">素材仅保留在当前标签页，刷新后需重新选择。生成文件请及时下载；制作记录只保存在此浏览器，不含视频文件。</p></div>`,
-    `<div class="mix-output">${mixPreviewMarkup(icon)}<section class="mix-queue-section"><div class="mix-section-heading"><h3>组合队列</h3><small id="mix-queue-count"></small></div><div class="mix-list-toolbar mix-queue-toolbar"><button type="button" data-mix-action="select-queue">选择待处理</button><button type="button" data-mix-action="remove-queue">移除所选</button><button type="button" data-mix-action="download-all" id="mix-download-all" hidden>下载已生成文件</button></div><p id="mix-summary" class="mix-summary" role="status" hidden></p><div id="mix-queue" class="mix-queue"></div></section>
-    <section class="mix-records-section"><div class="mix-section-heading"><h3>制作记录</h3><small id="mix-record-count"></small></div><div class="mix-list-toolbar"><button type="button" data-mix-action="export-records">导出记录 JSON</button><button type="button" data-mix-action="import-records">导入记录 JSON</button><input id="mix-record-file" type="file" accept=".json,application/json" hidden></div><p class="mix-record-note">显示最近 50 条，最多保留 500 条。标为完成用于跟踪制作进度，不代表已经下载文件。</p><p id="mix-storage-warning" class="mix-summary mix-warning" role="status" hidden></p><div id="mix-records" class="mix-records"></div></section></div>`,
+    `<div class="mix-output">${mixSheetMarkup()}${mixPreviewMarkup(icon)}<section class="mix-queue-section ms-classic"><div class="mix-section-heading"><h3>组合队列</h3><small id="mix-queue-count"></small></div><div class="mix-list-toolbar mix-queue-toolbar"><button type="button" data-mix-action="select-queue">选择待处理</button><button type="button" data-mix-action="remove-queue">移除所选</button><button type="button" data-mix-action="check" id="mix-check" hidden>转到质检</button><button type="button" data-mix-action="download-all" id="mix-download-all" hidden>下载已生成文件</button></div><p id="mix-summary" class="mix-summary" role="status" hidden></p><div id="mix-queue" class="mix-queue"></div></section>
+    <section class="mix-records-section ms-classic"><div class="mix-section-heading"><h3>制作记录</h3><small id="mix-record-count"></small></div><div class="mix-list-toolbar"><button type="button" data-mix-action="export-records">导出记录 JSON</button><button type="button" data-mix-action="import-records">导入记录 JSON</button><input id="mix-record-file" type="file" accept=".json,application/json" hidden></div><p class="mix-record-note">显示最近 50 条，最多保留 500 条。标为完成用于跟踪制作进度，不代表已经下载文件。</p><p id="mix-storage-warning" class="mix-summary mix-warning" role="status" hidden></p><div id="mix-records" class="mix-records"></div></section></div>`,
   );
 
   const root = $("#workspace");
@@ -12208,6 +13709,14 @@ function setupMixEditor(api) {
     icon,
   });
   const locked = () => busy || loading > 0 || importingRecords;
+  const sheet = setupMixSheet(api, { session, preview, locked, withOperation, downloadResults, previewJob });
+  const replaceInput = document.createElement("input");
+  replaceInput.type = "file";
+  replaceInput.accept = "video/*,.mp4,.mov,.webm";
+  replaceInput.hidden = true;
+  replaceInput.id = "ms-replace";
+  root.append(replaceInput);
+  let replaceId = null;
   const trimDialog = document.createElement("dialog");
   trimDialog.className = "mix-trim-dialog";
   trimDialog.innerHTML = `<div class="mix-trim-heading"><div><span class="eyebrow">QUICK TRIM</span><h3>快速裁切</h3><p id="mix-trim-name"></p></div><button type="button" data-trim="close" aria-label="关闭裁切">✕</button></div>
@@ -12284,7 +13793,7 @@ function setupMixEditor(api) {
       const start = Number(trimStart.value), end = Number(trimEnd.value);
       if (end - start < 1 / settings().fps - 1e-8 || start < 0 || end > asset.duration) { toast("请至少保留一帧的有效片段。"); return; }
       asset.start = start; asset.end = end;
-      renderAssets(trimming.group); trimDialog.close(); toast("已应用裁切，请将新组合加入队列。");
+      renderAssets(trimming.group); trimDialog.close(); toast(session.sheetMode ? "已更新清单裁切范围。" : "已应用裁切，请将新组合加入队列。");
     }
     refreshTrim();
   });
@@ -12318,12 +13827,13 @@ function setupMixEditor(api) {
       ordered: "按素材列表从上到下配对，两组选择数量需相同。",
     }[settings().mode];
     $("#mix-transition-duration").disabled = locked() || settings().transition === "none";
-    $("#mix-download-all").hidden = !session.results.size;
+    $("#mix-check").hidden = $("#mix-download-all").hidden = !session.results.size;
     $("#mix-download-all").textContent =
       `下载已生成的 ${session.results.size} 个文件`;
     const mov = settings().format === "mov";
     $("#mix-alpha-control").hidden = !mov;
     $("#mix-bitrate").disabled = locked() || mov;
+    sheet.render();
     $("#mix-background").disabled =
       locked() || (mov && settings().transparentBackground);
   }
@@ -12336,10 +13846,10 @@ function setupMixEditor(api) {
       ? assets
           .map(
             (asset) =>
-              `<article class="mix-asset" data-mix-asset="${escape(asset.id)}" data-mix-group="${group}"><div class="mix-asset-heading"><input type="checkbox" data-mix-asset-field="selected" aria-label="选择 ${escape(asset.name)}" ${asset.selected ? "checked" : ""}><div class="mix-asset-title"><strong title="${escape(asset.name)}">${escape(asset.name)}</strong><small>${asset.width} × ${asset.height} · ${seconds(asset.duration)}</small></div><button type="button" class="mix-icon-button" data-mix-action="remove-asset" aria-label="移除 ${escape(asset.name)}">${icon("trash")}</button></div><button type="button" class="mix-trim-open" data-mix-action="trim-asset">快速裁切 · 预览与标记</button><div class="mix-asset-controls">${numberControl("start", "开始 / 秒", asset.start, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("end", "结束 / 秒", asset.end, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("volume", "音量 / 倍", asset.volume, 'min="0" max="2" step="0.1"')}</div></article>`,
+              `<article class="mix-asset" data-mix-asset="${escape(asset.id)}" data-mix-group="${group}"><div class="mix-asset-heading"><input type="checkbox" data-mix-asset-field="selected" aria-label="选择 ${escape(asset.name)}" ${asset.selected ? "checked" : ""}><div class="mix-asset-title"><strong title="${escape(asset.name)}">${escape(asset.name)}</strong><small>${asset.width} × ${asset.height} · ${seconds(asset.duration)}</small></div><button type="button" class="mix-icon-button" data-mix-action="remove-asset" aria-label="移除 ${escape(asset.name)}">${icon("trash")}</button></div><button type="button" class="mix-trim-open" data-mix-action="trim-asset">快速裁切 · 预览与标记</button>${group === "pool" ? '<button type="button" class="mix-trim-open ms-replace" data-mix-action="replace">更换文件</button>' : ""}<div class="mix-asset-controls">${numberControl("start", "开始 / 秒", asset.start, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("end", "结束 / 秒", asset.end, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("volume", "音量 / 倍", asset.volume, 'min="0" max="2" step="0.1"')}</div></article>`,
           )
           .join("")
-      : `<div class="mix-empty">还没有${group === "hooks" ? "片头" : "成片"}素材</div>`;
+      : `<div class="mix-empty">还没有${group === "hooks" ? "片头" : group === "pool" ? "清单" : "成片"}素材</div>`;
     const feedback = $("#mix-" + group + "-feedback");
     feedback.hidden = !imports[group].length;
     feedback.innerHTML = imports[group]
@@ -12431,7 +13941,7 @@ function setupMixEditor(api) {
     }
   }
 
-  async function addFiles(group, files) {
+  async function addFiles(group, files, replacing = null) {
     if (busy || importingRecords || signal.aborted) return;
     loading++;
     imports[group] = [];
@@ -12444,7 +13954,7 @@ function setupMixEditor(api) {
         checkActive();
         const key = mixAssetKey(file);
         if (
-          session[group].some((asset) => asset.key === key) ||
+          session[group].some((asset) => asset.key === key && asset.id !== replacing) ||
           loadingKeys[group].has(key)
         ) {
           duplicates++;
@@ -12484,6 +13994,28 @@ function setupMixEditor(api) {
         } finally {
           if (video) disposeVideo(video);
         }
+      }
+      if (replacing) {
+        const index = session.pool.findIndex(asset => asset.id === replacing);
+        if (index < 0) return;
+        const old = session.pool[index];
+        if (!added.length) {
+          if (duplicates) imports.pool.push("此素材已在列表中，请直接修改清单中的文件名。");
+          return;
+        }
+        const next = added[0];
+        const normalize = s => s.trim().normalize("NFC").toLowerCase();
+        if (session.pool.some(asset => asset !== old && normalize(asset.name) === normalize(next.name))) {
+          imports.pool.push("新文件名与其他素材重复，请先重命名。");
+          return;
+        }
+        recordEdit(() => {
+          session.pool[index] = next;
+          for (const row of session.sheet.rows) for (const key of ["hook", "body", "tail"])
+            if (normalize(row[key]) === normalize(old.name)) row[key] = next.name;
+        });
+        imports.pool.push("已替换 " + old.name + "，新素材使用完整时长。");
+        return;
       }
       const additions = added.filter(({ key }) => !session[group].some((asset) => asset.key === key));
       duplicates += added.length - additions.length;
@@ -12765,7 +14297,12 @@ function setupMixEditor(api) {
     }
   });
 
-  for (const group of ["hooks", "bodies"])
+  on(replaceInput, "change", () => {
+    const file = replaceInput.files[0];
+    replaceInput.value = "";
+    if (file && replaceId && !locked()) void addFiles("pool", [file], replaceId);
+  });
+  for (const group of ["hooks", "bodies", "pool"])
     on($(`#mix-${group}-files`), "change", (event) => {
       const files = [...event.target.files];
       event.target.value = "";
@@ -12836,6 +14373,10 @@ function setupMixEditor(api) {
       });
       renderAssets(group);
     }
+    if (action === "replace") {
+      replaceId = assetRow.dataset.mixAsset;
+      replaceInput.click();
+    }
     if (action === "trim-asset") openTrim(assetRow.dataset.mixGroup, assetRow.dataset.mixAsset);
     if (action === "remove-asset") {
       const group = assetRow.dataset.mixGroup;
@@ -12863,6 +14404,7 @@ function setupMixEditor(api) {
       const result = session.results.get(jobId);
       if (result) download(result.blob, result.name);
     }
+    if (action === "check" && !locked()) return api.checkOutputs([...session.results.values()]);
     if (action === "download-all")
       withOperation("正在下载混剪视频", (operationSignal, update) =>
         downloadResults([...session.results.values()], operationSignal, update),
@@ -12901,12 +14443,14 @@ function setupMixEditor(api) {
   });
   renderAssets("hooks");
   renderAssets("bodies");
+  renderAssets("pool");
   renderQueue();
   renderRecords();
   const initialJob =
     session.queue.find((job) => job.id === session.previewId) ||
     session.queue[0];
-  if (initialJob) previewJob(initialJob);
+  if (session.sheetMode) sheet.setSheet(true);
+  else if (initialJob) previewJob(initialJob);
   function writeSettings() {
     for (const control of $$("[data-mix-setting]", root)) {
       const value = settings()[control.dataset.mixSetting];
@@ -12934,10 +14478,12 @@ function setupMixEditor(api) {
       writeSettings();
       renderAssets("hooks");
       renderAssets("bodies");
+      renderAssets("pool");
       renderRecords();
-      previewJob(session.queue.find((job) => job.id === session.previewId));
+      sheet.setSheet(session.sheetMode);
     },
   });
+  return { showSheet: () => sheet.setSheet(true), showClassic: () => sheet.setSheet(false) };
 }
 
 return { setupMixEditor };
@@ -13622,6 +15168,23 @@ function fileSequence(name) {
   return number === undefined ? null : Number(number);
 }
 
+function smartSelection(expression, sequences, exclude = false) {
+  const requested = new Set();
+  for (const part of expression.normalize("NFKC").trim().split(/[,、;]+/)) {
+    const range = part.trim().match(/^(\d{1,6})(?:\s*[-–至]\s*(\d{1,6}))?$/);
+    if (!range) throw new Error("请输入序号或范围，例如 1-10,13,15。");
+    const start = Number(range[1]), end = Number(range[2] ?? range[1]);
+    if (start > end || end - start >= 100)
+      throw new Error("范围请从小到大填写，每批最多 100 个序号。");
+    for (let n = start; n <= end; n++) requested.add(n);
+  }
+  const available = new Set(sequences);
+  for (const n of requested) {
+    if (!available.has(n)) throw new Error(`找不到序号 ${n}，已保留原选择。`);
+  }
+  return sequences.map(n => requested.has(n) !== exclude);
+}
+
 function buildSmartNames(assets, value = {}) {
   if (!Array.isArray(assets)) throw new Error("素材列表格式无效。");
   const settings = normalizeSmartSettings(value);
@@ -13743,7 +15306,7 @@ function smartCsv(assets, settings = {}, suppliedNames) {
   return `\uFEFF${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}\r\n`;
 }
 
-return { normalizeSmartGender, SMART_FIELDS, normalizeSmartUniform, SMART_COUNTRY_CYCLE_LIMIT, SMART_DEFAULTS, normalizeSmartSettings, normalizeSmartOptions, upgradeSmartOptions, defaultSmartFields, isSmartFemaleCategoryDisabled, applySmartFields, previewSmartUniformFields, applySmartAnalysis, smartRatio, formatSmartNamingDuration, fileSequence, buildSmartNames, smartCsv };
+return { normalizeSmartGender, SMART_FIELDS, normalizeSmartUniform, SMART_COUNTRY_CYCLE_LIMIT, SMART_DEFAULTS, normalizeSmartSettings, normalizeSmartOptions, upgradeSmartOptions, defaultSmartFields, isSmartFemaleCategoryDisabled, applySmartFields, previewSmartUniformFields, applySmartAnalysis, smartRatio, formatSmartNamingDuration, fileSequence, smartSelection, buildSmartNames, csvCell, smartCsv };
 })();
 const smart_mediaModule = (() => {
 const { loadImage } = mediaModule;
@@ -13973,7 +15536,7 @@ async function extractSmartFrames(
   }
 }
 
-return { inspectSmartMedia, extractSmartFrames };
+return { seekFrame, inspectSmartMedia, extractSmartFrames };
 })();
 const smart_optimizeModule = (() => {
 const { withProResEncoder } = prores_exportModule;
@@ -14526,6 +16089,7 @@ const {
   previewSmartUniformFields,
   buildSmartNames,
   smartCsv,
+  smartSelection,
 } = smart_modelModule;
 const { inspectSmartMedia, extractSmartFrames } = smart_mediaModule;
 const { optimizeSmartMedia, smartMediaChecks, smartVideoTarget } = smart_optimizeModule;
@@ -14724,28 +16288,18 @@ function setupSmartEditor(api) {
         `data-smart-setting="${key}" ${attrs}`,
       ),
     );
+  const frequent = new Set(["country","product","creator","channel"]);
   const uniformMarkup = () =>
-    SMART_FIELDS.map(
+    [...SMART_FIELDS].sort((a,b) => Number(frequent.has(b.id)) - Number(frequent.has(a.id))).map(
       (descriptor) =>
-        `<div class="smart-uniform-field"><div class="smart-field-heading"><label><input type="checkbox" data-smart-uniform-enable="${descriptor.id}" ${uniformEnabled.has(descriptor.id) ? "checked" : ""} aria-label="统一${escape(descriptor.label)}">${fieldCaption(descriptor)}</label>${newTagButton(descriptor)}</div>${fieldControl(descriptor, uniformValues[descriptor.id], "uniform", `统一${descriptor.label}的值`, "不统一")}</div>`,
+        `<div class="smart-uniform-field" data-uniform-key="${descriptor.id}"><div class="smart-field-heading"><label><input type="checkbox" data-smart-uniform-enable="${descriptor.id}" ${uniformEnabled.has(descriptor.id) ? "checked" : ""} aria-label="统一${escape(descriptor.label)}">${fieldCaption(descriptor)}</label>${newTagButton(descriptor)}</div>${fieldControl(descriptor, uniformValues[descriptor.id], "uniform", `统一${descriptor.label}的值`, "不统一")}</div>`,
     ).join("");
 
   mountTool(
     "smart",
     `<div class="smart-settings">
-      <section>${sectionHeading("01", "添加素材")}${upload("smart-files", "选择视频或图片", "拖入文件，支持多选 · 每批最多 100 个素材", "video/*,image/*,.mp4,.mov,.webm,.jpg,.jpeg,.png,.webp,.gif", true, true)}<p id="smart-import-status" class="smart-note" role="status"></p><p class="smart-note">原文件保留在本地。视频分析抽取 6 张画面，其中后半段 4 张用于判断角色性别。批量分析按列表顺序逐条处理。</p></section>
-      <section>${sectionHeading("02", "AI 连接")}
-        ${field("API Key", input("smart-api-key", session.apiKey, "password", 'autocomplete="off" spellcheck="false" placeholder="填写你的 API Key"'))}
-        <div class="smart-key-actions"><label class="smart-check"><input id="smart-remember-key" type="checkbox" ${session.rememberKey ? "checked" : ""}><span>在此浏览器记住 Key</span></label><button type="button" data-smart-action="clear-key">清除 Key</button></div>
-        ${field("识别模型 / 接入点 ID", input("smart-model", session.config.model, "text", 'autocomplete="off" placeholder="填写控制台已启用的模型或 ep-接入点 ID"'))}
-        ${field("Base URL", input("smart-base-url", session.config.baseURL, "url", `spellcheck="false" placeholder="${DEFAULT_BASE_URL}"`))}
-        <p class="smart-note">支持火山方舟及兼容 Chat Completions 的视觉模型。请填写当前账号已启用的模型。未配置 API 也可手动命名。</p>
-        <label class="smart-consent"><input id="smart-consent" type="checkbox"><span>允许将所选素材的抽帧图片发送到上方 API 进行分析<small>火山接口可经本应用服务转发，Key 仅用于调用；原文件和音频不上传。AI 调用使用你的账号额度，结果可手动修正。</small></span></label>
-        <button type="button" id="smart-analyze" class="button primary smart-full" data-smart-action="analyze">${icon("search")}分析所选素材</button>
-        <button type="button" id="smart-cancel" class="button secondary smart-full" data-smart-action="cancel" hidden>停止分析</button>
-        <div id="smart-analysis-progress" class="smart-progress" role="status" hidden><div class="smart-progress-track"><span></span></div><p></p></div>
-      </section>
-      <section>${sectionHeading("03", "命名规则")}
+      <section>${sectionHeading("01", "添加素材")}${upload("smart-files", "选择视频或图片", "拖入文件，支持多选 · 每批最多 100 个素材", "video/*,image/*,.mp4,.mov,.webm,.jpg,.jpeg,.png,.webp,.gif", true, true)}<p id="smart-import-status" class="smart-note" role="status"></p></section>
+      <section>${sectionHeading("02", "命名规则")}
         <div class="smart-field-pair">${settingInput("date", "日期 / YYMMDD", 'maxlength="10" inputmode="numeric"')}${settingInput("shorthand", "剪辑人 / 缩写", 'maxlength="32" placeholder="如 ZYY，代理填写公司名" title="制作人名字首字母；代理制作填写公司名称，与创意人字段分开。"')}</div>
         <label class="smart-check"><input type="checkbox" id="smart-original-sequence" checked><span>沿用原文件序号</span></label>
         <div class="smart-field-pair">${settingInput("start", "起始序号", 'min="0" max="999999" step="1"', "number")}${settingInput("padding", "序号位数", 'min="1" max="8" step="1"', "number")}</div>
@@ -14775,10 +16329,31 @@ function setupSmartEditor(api) {
         <details class="smart-template-help"><summary>可用命名字段</summary><div class="smart-token-list">${[...SMART_FIELDS.map((descriptor) => [descriptor.id, descriptor.label]), ["date", "日期"], ["shorthand", "缩写"], ["sequence", "序号"], ["ratio", "比例"], ["duration", "时长"], ["resolution", "分辨率"], ["original", "原名"]].map(([id, label]) => `<button type="button" data-smart-action="insert-token" data-smart-token="${id}" title="插入 {${id}}">${escape(label)} <code>{${id}}</code></button>`).join("")}</div><p>空字段会自动省略，原扩展名保留。非法字符会清理，重复文件名会自动加序号。</p></details>
         <button type="button" class="smart-text-button" data-smart-action="reset-template">恢复默认模板</button>
       </section>
-      <p class="smart-note smart-session-note">文件和分析结果仅保留在当前标签页，切换工具不会丢失；刷新后需重新导入。建议及时导出命名清单。</p>
+      <details id="smart-ai" class="smart-disclosure">
+        <summary>AI 画面分析<small id="smart-ai-status">可选</small></summary>
+        <p class="smart-note">每个视频抽取 6 张画面，其中后半段 4 张用于判断角色性别。按列表顺序逐条分析。</p>
+        ${field("API Key", input("smart-api-key", session.apiKey, "password", 'autocomplete="off" spellcheck="false" placeholder="填写你的 API Key"'))}
+        <div class="smart-key-actions"><label class="smart-check"><input id="smart-remember-key" type="checkbox" ${session.rememberKey ? "checked" : ""}><span>在此浏览器记住 Key</span></label><button type="button" data-smart-action="clear-key">清除 Key</button></div>
+        ${field("识别模型 / 接入点 ID", input("smart-model", session.config.model, "text", 'autocomplete="off" placeholder="填写控制台已启用的模型或 ep-接入点 ID"'))}
+        ${field("Base URL", input("smart-base-url", session.config.baseURL, "url", `spellcheck="false" placeholder="${DEFAULT_BASE_URL}"`))}
+        <p class="smart-note">支持火山方舟及兼容 Chat Completions 的视觉模型。请填写当前账号已启用的模型。未配置 API 也可手动命名。</p>
+        <label class="smart-consent"><input id="smart-consent" type="checkbox"><span>允许将所选素材的抽帧图片发送到上方 API 进行分析<small>火山接口可经本应用服务转发，Key 仅用于调用；原文件和音频不上传。AI 调用使用你的账号额度，结果可手动修正。</small></span></label>
+        <button type="button" id="smart-analyze" class="button primary smart-full" data-smart-action="analyze">${icon("search")}分析所选素材</button>
+        <button type="button" id="smart-cancel" class="button secondary smart-full" data-smart-action="cancel" hidden>停止分析</button>
+        <div id="smart-analysis-progress" class="smart-progress" role="status" hidden><div class="smart-progress-track"><span></span></div><p></p></div>
+      </details>
+      <p class="smart-note smart-session-note">原文件保留在本地。刷新后需重新导入，请及时导出命名清单。</p>
     </div>`,
     `<div class="smart-output">
-      <section class="smart-uniform-section"><div class="smart-section-heading"><h3>统一修改</h3><button type="button" class="smart-text-button" data-smart-action="options">管理字段选项</button></div><p class="smart-note">勾选并填写字段后，待分析素材会自动预填。分析结果优先，逐条手动修改的字段会保留。要批量更改已分析的素材，可点「应用统一修改」。</p><div class="smart-uniform-grid">${uniformMarkup()}</div><div class="smart-uniform-actions"><select id="smart-uniform-scope" aria-label="统一修改范围"><option value="selected">应用到所选素材</option><option value="all">应用到全部素材</option></select><button type="button" class="button secondary" data-smart-action="apply-uniform">应用统一修改</button><button type="button" class="smart-text-button" data-smart-action="clear-uniform">清空统一设置</button><button type="button" class="button secondary" data-smart-action="presets" aria-haspopup="dialog" aria-controls="smart-presets-dialog">管理预设</button><div id="smart-quick-preset" class="smart-quick-preset" aria-label="快捷预设"><select id="smart-quick-list" aria-label="选择并载入预设" disabled><option value="">正在读取预设…</option></select><button type="button" class="button secondary" data-quick-action="load" disabled>载入</button><button type="button" class="button secondary" data-quick-action="new" disabled>新建</button><button type="button" class="button secondary" data-quick-action="overwrite" disabled>覆盖所选</button><button type="button" class="smart-text-button smart-quick-delete" data-quick-action="delete" disabled>删除</button><form class="smart-quick-form" hidden><input type="text" maxlength="60" placeholder="新预设名称" aria-label="新预设名称" required><button type="submit" class="button secondary">保存</button><button type="button" class="smart-text-button" data-quick-action="cancel-new">取消</button></form><span class="smart-quick-status smart-note" role="status" aria-live="polite"></span></div><button type="button" id="smart-account-btn" class="smart-text-button" data-smart-action="presets">Google 账号登录</button></div></section>
+      <section class="smart-uniform-section"><div class="smart-section-heading"><h3>统一修改</h3><button type="button" class="smart-text-button" data-smart-action="options">管理字段选项</button></div><p class="smart-note">填写后自动预填。AI 分析优先，逐条手改的内容会保留。</p><div class="smart-uniform-grid" id="uniform-fields">${uniformMarkup()}</div>
+        <button type="button" class="smart-text-button" aria-expanded="false" id="smart-more-fields" aria-controls="uniform-fields"></button>
+        <div class="smart-uniform-actions"><select id="smart-uniform-scope" aria-label="统一修改范围"><option value="selected">应用到所选素材</option><option value="all">应用到全部素材</option></select><button type="button" class="button secondary" data-smart-action="apply-uniform">应用统一修改</button><button type="button" class="smart-text-button" data-smart-action="clear-uniform">清空统一设置</button><button type="button" class="button secondary" data-smart-action="presets" aria-haspopup="dialog" aria-controls="smart-presets-dialog">管理预设</button></div><div class="smart-preset-shelf"><div id="smart-quick-preset" class="smart-quick-preset" aria-label="快捷预设"><select id="smart-quick-list" aria-label="选择并载入预设" disabled><option value="">正在读取预设…</option></select><button type="button" class="button secondary" data-quick-action="load" disabled>载入</button><button type="button" class="button secondary" data-quick-action="new" disabled>新建</button><button type="button" class="button secondary" data-quick-action="overwrite" disabled>覆盖所选</button><button type="button" class="smart-text-button smart-quick-delete" data-quick-action="delete" disabled>删除</button><form class="smart-quick-form" hidden><input type="text" maxlength="60" placeholder="新预设名称" aria-label="新预设名称" required><button type="submit" class="button secondary">保存</button><button type="button" class="smart-text-button" data-quick-action="cancel-new">取消</button></form><span class="smart-quick-status smart-note" role="status" aria-live="polite"></span></div><button type="button" id="smart-account-btn" class="smart-text-button" data-smart-action="presets">Google 账号登录</button></div></section>
+      <div class="smart-range">
+        <div><input id="smart-range" aria-label="按输出序号选择" placeholder="序号，如 1-10,13,15" maxlength="700">
+          <button data-smart-action="range-only" type="button">仅选</button>
+          <button data-smart-action="range-except" type="button" title="选择指定序号以外的全部素材">排除</button>
+        </div>
+      </div>
       <div class="smart-list-toolbar"><label class="smart-check"><input id="smart-select-all" type="checkbox"><span id="smart-selection-count">已选 0 / 0</span></label><div><button type="button" data-smart-action="unlock-selected">解除所选字段保护</button><button type="button" data-smart-action="remove-selected">移除所选</button></div></div>
       <p id="smart-summary" class="smart-summary" role="status" hidden></p><p id="smart-name-error" class="smart-error" role="alert" hidden></p>
       <div id="smart-assets" class="smart-assets"></div>
@@ -14902,6 +16477,8 @@ function setupSmartEditor(api) {
   function quickMessage(message) { if (!hostedPresets) quickStatus.textContent = message; }
   function updateAccountUI() {
     const accountBtn = $("#smart-account-btn");
+    if (!hostedPresets) quick.hidden = !authConfig.user;
+    accountBtn.hidden = hostedPresets || !!authConfig.user;
     const accountBar = $("#smart-presets-account");
     const avatar = $("#smart-presets-avatar");
     const userName = $("#smart-presets-user-name");
@@ -15300,10 +16877,29 @@ function setupSmartEditor(api) {
     });
   };
 
+  $("#smart-assets").addEventListener("click", event => {
+    if (event.target.closest("#smart-pick-start")) $("#smart-files").click();
+  }, {signal});
+  const moreFields = $("#smart-more-fields");
+  function fieldVisibility() {
+    const expanded = moreFields.getAttribute("aria-expanded") === "true";
+    const extra = $$(".smart-uniform-field", root).filter(field => !frequent.has(field.dataset.uniformKey));
+    const inactive = extra.filter(field => !uniformEnabled.has(field.dataset.uniformKey));
+    for (const field of extra) field.hidden = !expanded && inactive.includes(field);
+    moreFields.hidden = !inactive.length && !expanded;
+    moreFields.textContent = expanded ? "收起未选字段" : `更多字段（${inactive.length}）`;
+  }
+  moreFields.addEventListener("click", () => {
+    moreFields.setAttribute("aria-expanded", String(moreFields.getAttribute("aria-expanded") !== "true"));
+    fieldVisibility();
+  }, { signal });
   function syncControls() {
     if (signal.aborted) return;
     const selected = selectedAssets();
     const analyzing = Boolean(analysisController);
+    $("#smart-ai-status").textContent = analyzing ? "分析中" :
+      session.apiKey && $("#smart-consent").checked ? "已授权" : "可选";
+    fieldVisibility();
     for (const id of ["smart-api-key", "smart-model", "smart-base-url"])
       document.getElementById(id).disabled = analyzing;
     $("#smart-analyze").disabled =
@@ -15624,7 +17220,7 @@ function setupSmartEditor(api) {
     } else {
       $("#smart-assets").innerHTML = assets.length
         ? assets.map(assetMarkup).join("")
-        : `<div class="smart-empty">${icon("file")}<strong>素材列表会显示在这里</strong><p>添加视频或图片后，可手动命名，也可使用 AI 补齐字段。</p></div>`;
+        : `<div class="smart-empty">${icon("file")}<strong>素材列表会显示在这里</strong><p>添加视频或图片后，可手动命名，也可使用 AI 补齐字段。</p><button type="button" id="smart-pick-start" class="button secondary">选择素材</button></div>`;
     }
     $("#smart-summary").hidden = !session.summary;
     $("#smart-summary").textContent = session.summary;
@@ -15770,6 +17366,37 @@ function setupSmartEditor(api) {
       source.lastModified === file.lastModified;
   };
 
+  function createAsset(file, result) {
+    return {
+      id: uid(), file, originalName: file.name, ...result,
+      fields: defaultSmartFields({ ...result.metadata, name: file.name }),
+      manualFields: [], namingMetadata: {}, customStem: "",
+      selected: true, status: "idle", summary: "",
+    };
+  }
+
+  // Only this handoff's accepted File objects should be selected for ZIP.
+  // Keep prior edits without accidentally carrying older selections forward.
+  function importChecked(rows) {
+    const incoming = new Set(rows.map(row => row.file));
+    const existing = new Set(session.assets.map(asset => asset.file));
+    const additions = rows.filter(row => !existing.has(row.file));
+    const status = $("#smart-import-status");
+    if (session.assets.length + additions.length > 100) {
+      status.textContent = "转入后会超过 100 条。请先移除旧素材，再从成片质检转入。";
+      toast(status.textContent);
+      return;
+    }
+    const preserve = $("#smart-original-sequence");
+    recordEdit(() => {
+      for (const asset of session.assets) asset.selected = incoming.has(asset.file);
+      for (const { file, metadata, frames } of additions)
+        session.assets.push(createAsset(file, { metadata, thumbnail: frames[0].url }));
+    });
+    status.textContent = `已选中本次通过的 ${incoming.size} 条，新增 ${additions.length} 条。${preserve.checked ? "沿用原序号，缺号或重号自动补号。" : "使用连续编号，可勾选「沿用原文件序号」。"}`;
+    renderAssets();
+  }
+
   async function importFiles(files) {
     if (loading || signal.aborted) return;
     const candidates = [...files];
@@ -15799,19 +17426,7 @@ function setupSmartEditor(api) {
         try {
           const result = await inspectSmartMedia(file, { signal });
           if (signal.aborted) break;
-          added.push({
-            id: uid(),
-            file,
-            originalName: file.name,
-            ...result,
-            fields: defaultSmartFields({ ...result.metadata, name: file.name }),
-            manualFields: [],
-            namingMetadata: {},
-            customStem: "",
-            selected: true,
-            status: "idle",
-            summary: "",
-          });
+          added.push(createAsset(file, result));
         } catch (error) {
           if (error.name === "AbortError" || signal.aborted) break;
           failures.push(`${file.name}：${error.message || "无法读取素材"}`);
@@ -16152,6 +17767,8 @@ function setupSmartEditor(api) {
       });
       renderAssets();
     } else if (target.dataset.smartUniformEnable) {
+      if (!target.checked && !frequent.has(target.dataset.smartUniformEnable))
+        moreFields.setAttribute("aria-expanded","true");
       target.checked
         ? uniformEnabled.add(target.dataset.smartUniformEnable)
         : uniformEnabled.delete(target.dataset.smartUniformEnable);
@@ -16199,7 +17816,15 @@ function setupSmartEditor(api) {
     const action = button.dataset.smartAction;
     const assetElement = button.closest("[data-smart-id]");
     const asset = assetElement && getAsset(assetElement.dataset.smartId);
-    if (action === "add-cycle-slot") {
+    if (action === "range-only" || action === "range-except") {
+      if (nameError || !names.length) return toast(nameError || "请先添加素材。");
+      try {
+        const flags = smartSelection($("#smart-range").value, names.map(n => n.sequence), action === "range-except");
+        session.assets.forEach((asset, i) => { asset.selected = flags[i]; });
+        renderAssets();
+        toast(`已按输出序号选择 ${selectedAssets().length} 个素材。`);
+      } catch (error) { toast(error.message); }
+    } else if (action === "add-cycle-slot") {
       const cycle = session.settings.countryCycle;
       const code = session.options.country.find(({ value }) => !cycle.codes.includes(value))?.value || cycle.codes[0];
       if (cycle.codes.length < SMART_COUNTRY_CYCLE_LIMIT)
@@ -16455,9 +18080,571 @@ function setupSmartEditor(api) {
     if (authConfig.user) void requestPresets(undefined, "", true);
     else showPresets();
   });
+  return { importChecked, importFiles };
 }
 
 return { setupSmartEditor };
+})();
+const preflight_modelModule = (() => {
+const { csvCell, fileSequence } = smart_modelModule;
+
+const preflightDefaults = {
+  resolution: "1080x1920", bitrate: 5000, tolerance: 20, duration: 0, size: 32,
+  requireAudio: true, checkDark: true, range: "",
+};
+
+function expectedSequence(text) {
+  if (!text.trim()) return [];
+  const pair = text.normalize("NFKC").trim().match(/^(\d{1,6})\s*[-–至]\s*(\d{1,6})$/);
+  if (!pair || +pair[1] > +pair[2] || +pair[2] - +pair[1] >= 100)
+    throw new Error("序号范围示例为 1-15，最多连续 100 条。");
+  return Array.from({ length: +pair[2] - +pair[1] + 1 }, (_, i) => +pair[1] + i);
+}
+
+// Only equal-size files need byte comparisons. Bound temporary storage per pair.
+async function sameContent(a, b, signal) {
+  if (a.size !== b.size) return false;
+  const chunk = 1024 * 1024;
+  for (let offset = 0; offset < a.size; offset += chunk) {
+    signal?.throwIfAborted();
+    const [left, right] = await Promise.all([a, b].map(async file =>
+      new Uint8Array(await file.slice(offset, offset + chunk).arrayBuffer())));
+    signal?.throwIfAborted();
+    if (left.length !== right.length || left.length !== Math.min(chunk, a.size - offset))
+      throw new Error("文件读取不完整，请重新添加。");
+    for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
+function nearBlack(pixels) {
+  let dark = 0;
+  for (let i = 0; i < pixels.length; i += 4)
+    if (pixels[i] < 18 && pixels[i + 1] < 18 && pixels[i + 2] < 18) dark++;
+  return dark * 4 > pixels.length * 0.98;
+}
+
+const issueLabels = {
+  unreadable:"读取失败", dimensions:"画面尺寸", duration:"时长", bitrate:"码率", audio:"音轨",
+  black:"疑似黑帧", size:"文件大小", duplicate:"重复内容", sequence:"序号", note:"人工返工",
+};
+
+function inspectBatch(entries, rules) {
+  const expected = expectedSequence(rules.range);
+  const numbered = entries.map(entry => fileSequence(entry.file.name));
+  const seen = new Map();
+  const rows = entries.map((entry, index) => {
+    const { file, metadata, error, group, frames, note } = entry;
+    const sequence = numbered[index];
+    const issues = [], issueCodes = [];
+    const flag = (code, text) => { issues.push(text); issueCodes.push(code); };
+    if (error) flag("unreadable", error);
+    if (metadata) {
+      const { width, height, duration, bitrate, audio } = metadata;
+      if (rules.resolution && rules.resolution !== `${width}x${height}`)
+        flag("dimensions", `尺寸应为 ${rules.resolution.replace("x", " × ")}`);
+      if (rules.duration && duration > rules.duration + 0.001)
+        flag("duration", `时长超过 ${rules.duration} 秒`);
+      if (rules.bitrate) {
+        if (!bitrate) flag("bitrate", "无法确认视频码率");
+        else if (Math.abs(bitrate - rules.bitrate) * 100 > rules.bitrate * rules.tolerance)
+          flag("bitrate", `码率${bitrate < rules.bitrate ? "偏低" : "偏高"}（目标 ${rules.bitrate} ±${rules.tolerance}%）`);
+      }
+      if (rules.requireAudio && !audio) flag("audio", audio === false ? "缺少音轨" : "无法确认音轨");
+      if (rules.checkDark) {
+        const dark = frames.filter(frame => frame.dark).map(frame => frame.label);
+        if (dark.length) flag("black", `疑似黑帧：${dark.join("、")}`);
+      }
+    }
+    if (rules.size && file.size > rules.size * 1024 * 1024) flag("size", `文件超过 ${rules.size} MB`);
+    if (seen.has(group)) flag("duplicate", `与第 ${seen.get(group)} 条内容相同`);
+    else if (group != null) seen.set(group, index + 1);
+    if (expected.length) {
+      if (sequence === null) flag("sequence", "未找到序号");
+      else if (!expected.includes(sequence)) flag("sequence", `序号 ${sequence} 超出范围`);
+      else if (numbered.indexOf(sequence) !== numbered.lastIndexOf(sequence))
+        flag("sequence", `序号 ${sequence} 重复`);
+    }
+    if (note?.trim()) flag("note", "人工返工");
+    return { ...entry, index, sequence, issues, issueCodes };
+  });
+  const missing = expected.filter(n => !numbered.includes(n));
+  const passed = rows.filter(row => !row.issues.length);
+  const counts = Object.fromEntries(Object.keys(issueLabels).map(key =>
+    [key, rows.filter(row => row.issueCodes.includes(key)).length]));
+  return { rows, missing, passed, counts };
+}
+
+function reviewScope(report, filter = "all", code = "") {
+  if (filter === "passed") return {rows:report.passed, missing:[]};
+  const rows = report.rows.filter(row => (!code || row.issueCodes.includes(code)) &&
+    (filter !== "issues" || row.issues.length));
+  return { rows, missing: !code || code === "sequence" ? report.missing : [] };
+}
+
+function reviewSummary({rows,missing}) {
+  const items = rows.filter(row => row.issues.length);
+  const safe = value => String(value || "").replace(/[\r\n\t]+/g," ").trim();
+  if (!items.length && !missing.length) return "";
+  const lines = [`成片复核 · ${items.length} 条待检查`];
+  if (missing.length) lines.push("漏号 " + missing.join("、"));
+  for (const {file, issues, note} of items) {
+    const reasons = issues.filter(reason => reason !== "人工返工");
+    if (note?.trim()) reasons.push("备注 " + safe(note));
+    lines.push(safe(file.name) + "  ·  " + reasons.map(safe).join(" / "));
+  }
+  return lines.join("\n");
+}
+
+function preflightCsv(rows, missing) {
+  const lines = [["文件名", "序号", "结果", "问题", "返工备注", "尺寸", "时长 (s)", "平均视频码率 (kbps)", "平均帧率", "音轨", "大小 (MB)"]];
+  for (const { file, sequence, issues, note, metadata: m } of rows) {
+    lines.push([file.name, sequence, issues.length ? "需复核" : "通过", issues.join("；"), note,
+      m ? `${m.width}x${m.height}` : "", m?.duration.toFixed(3),
+      m?.bitrate, m?.fps?.toFixed(2), m?.audio == null ? "未知" : m.audio ? "有" : "无",
+      (file.size / 1048576).toFixed(2)]);
+  }
+  for (const n of missing) lines.push(["", n, "漏号", "未导入该序号", "", "", "", "", "", "", ""]);
+  return "\uFEFF" + lines.map(line => line.map(csvCell).join(",")).join("\r\n") + "\r\n";
+}
+
+return { preflightDefaults, expectedSequence, sameContent, nearBlack, issueLabels, inspectBatch, reviewScope, reviewSummary, preflightCsv };
+})();
+const preflight_mediaModule = (() => {
+const { loadMediabunny } = media_librariesModule;
+const { loadVideo, disposeVideo } = videoModule;
+const { seekFrame } = smart_mediaModule;
+const { smartRatio } = smart_modelModule;
+const { sameContent, nearBlack } = preflight_modelModule;
+
+async function trackStats(file, signal) {
+  const stats = { audio: null, bitrate: null, fps: null };
+  let input;
+  const cancel = () => input?.dispose();
+  try {
+    const media = await loadMediabunny(signal);
+    signal.throwIfAborted();
+    input = new media.Input({ source: new media.BlobSource(file), formats: media.ALL_FORMATS });
+    signal.addEventListener("abort", cancel, { once: true });
+    stats.audio = Boolean(await input.getPrimaryAudioTrack());
+    const video = await input.getPrimaryVideoTrack();
+    if (video) {
+      const packets = await video.computePacketStats();
+      if (Number.isFinite(packets.averageBitrate)) stats.bitrate = Math.round(packets.averageBitrate / 1000);
+      if (Number.isFinite(packets.averagePacketRate)) stats.fps = packets.averagePacketRate;
+    }
+  } catch {
+    // Decodable in the browser does not guarantee the demuxer can read the tracks.
+    signal.throwIfAborted();
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    if (!signal.aborted) input?.dispose();
+  }
+  return stats;
+}
+
+async function samples(video, signal) {
+  const d = video.duration;
+  const times = [
+    ["开头", Math.min(d * 0.08, 0.1)],
+    [d >= 4 ? "3 秒" : "中段", d >= 4 ? 3 : d / 2],
+    ["结尾", d - Math.min(0.12, d * 0.08)],
+  ];
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(1, 240 / Math.max(video.videoWidth, video.videoHeight));
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const frames = [];
+  for (const [label, time] of times) {
+    await seekFrame(video, time, signal);
+    signal.throwIfAborted();
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dark = nearBlack(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
+    frames.push({ label, time, dark, url: canvas.toDataURL("image/jpeg", 0.82) });
+  }
+  return frames;
+}
+
+async function inspectVideo(file, previous, signal) {
+  const item = { file, note: "", group: crypto.randomUUID(), frames: [] };
+  try {
+    if (!file.size) throw new Error("文件为空");
+    const checked = new Set();
+    for (const other of previous) {
+      if (other.error || checked.has(other.group)) continue;
+      if (await sameContent(file, other.file, signal))
+        return { ...item, group: other.group, metadata: other.metadata, frames: other.frames };
+      checked.add(other.group);
+    }
+    const video = await loadVideo(file, { signal });
+    try {
+      const { videoWidth: width, videoHeight: height, duration } = video;
+      item.frames = await samples(video, signal);
+      item.metadata = { type: "video", width, height, duration, ratio: smartRatio(width, height) };
+    } finally {
+      disposeVideo(video);
+    }
+    Object.assign(item.metadata, await trackStats(file, signal));
+  } catch (error) {
+    signal.throwIfAborted();
+    item.error = error.message || "视频读取失败";
+  }
+  return item;
+}
+
+return { inspectVideo };
+})();
+const preflight_uiModule = (() => {
+const { download } = mediaModule;
+const { disposeVideo } = videoModule;
+const { inspectVideo } = preflight_mediaModule;
+const { preflightDefaults, inspectBatch, preflightCsv, reviewScope, reviewSummary, issueLabels } = preflight_modelModule;
+
+const storageKey = "frame-preflight-rules-v1";
+const resolutions = [
+  ["1080x1920", "竖屏  ·  1080 × 1920"], ["1920x1080", "横屏  ·  1920 × 1080"],
+  ["1080x1080", "方形  ·  1080 × 1080"], ["1080x1350", "竖屏  ·  1080 × 1350"],
+  ["720x1280", "竖屏  ·  720 × 1280"], ["", "不限尺寸"],
+];
+const generatedFiles = new WeakMap();
+const filters = { all: "全部", issues: "需复核", passed: "通过" };
+
+function setupPreflight(api, sendToNaming) {
+  const { mountTool, upload, field, select, input, icon, on, signal, toast,
+    escapeHTML: escape, registerUndo, recordEdit, addCleanup } = api;
+  const $ = selector => document.querySelector(selector);
+  let entries = [], filter = "all", issue = "", job = null, report = null, replaceAt = -1;
+  const numeric = (id, label, hint, max, step = 1) =>
+    field(label, input("pf-" + id, preflightDefaults[id], "number", `min="0" max="${max}" step="${step}" required`), hint);
+  const margins = [["top", "上", 10], ["bottom", "下", 22], ["left", "左", 6], ["right", "右", 15]];
+  mountTool("preflight", `<div class="pf-settings">
+    ${upload("pf-files", "添加成片", "多选或拖入 · 最多 100 条视频", "video/*,.mp4,.mov,.webm", true, true)}
+    <div id="pf-progress" hidden><span role="status"></span><progress></progress><button type="button">取消本批</button></div>
+    <button id="pf-jump" class="button secondary" hidden></button>
+    <div class="pf-heading"><strong>交付规格</strong><button id="pf-reset">恢复默认</button></div>
+    <div id="pf-rules">
+      ${field("画面尺寸", select("pf-resolution", resolutions, preflightDefaults.resolution))}
+      <div class="field-row">${numeric("bitrate", "视频码率", "kbps", 1000000)}${numeric("tolerance", "容差", "± %", 100)}</div>
+      <div class="field-row">${numeric("duration", "最长时长", "秒", 86400, 0.1)}${numeric("size", "大小上限", "MB", 100000, 0.1)}</div>
+      <p class="pf-hint">码率、时长或大小填 0 表示不限。按视频轨平均码率检查，1 MB 按 1024² 字节计算。</p>
+      <label class="pf-check"><input id="pf-requireAudio" type="checkbox" checked>检查是否包含音轨</label>
+      <label class="pf-check"><input id="pf-checkDark" type="checkbox" checked>标出抽样画面中的疑似黑帧</label>
+      <hr class="setting-divider">
+      ${field("应交序号", input("pf-range", "", "text", 'placeholder="如 1-15，留空不查" maxlength="20"'), "选填")}
+      <p class="pf-hint">优先读 Frame 命名中的序号，其他文件取最后一组独立的 1–4 位数字。按范围检查漏号、重号和越界。</p>
+    </div>
+    <button id="pf-send" class="button primary" disabled>转到智能命名</button>
+    <p class="pf-hint">仅转入通过的成片。文件留在浏览器内，刷新后需重新添加。</p>
+  </div>`, `<section class="pf-results">
+    <div class="pf-toolbar" tabindex="-1"><div id="pf-filters" role="group" aria-label="筛选结果"></div><select id="pf-issue" aria-label="按问题类型筛选" hidden></select><button id="pf-clear">清空</button></div>
+    <input id="pf-replacement" type="file" accept="video/*,.mp4,.mov,.webm" hidden>
+    <p id="pf-warning" role="status" hidden></p>
+    <div id="pf-list"></div>
+    <div class="pf-footer"><span id="pf-summary" role="status"></span><button id="pf-copy" class="button secondary" hidden>返工摘要</button><button id="pf-csv" class="button secondary" disabled>导出清单</button></div>
+    <dialog class="bench-dialog" id="pf-summary-dialog" aria-labelledby="pf-review-title">
+      <div class="bench-title"><h2 id="pf-review-title">返工摘要</h2><form method="dialog"><button class="bar-icon" aria-label="关闭返工摘要">${icon("close")}</button></form></div>
+      <p>只列出当前筛选内的待复核项和相关漏号。可编辑后复制。</p>
+      <textarea id="pf-review-text" rows="9" aria-label="待复制的返工摘要"></textarea>
+      <div class="bench-actions"><span id="pf-copy-state" role="status"></span><button class="button primary" id="pf-copy-now">复制摘要</button></div>
+    </dialog>
+    <dialog id="pf-viewer" aria-labelledby="pf-title">
+      <div class="pf-heading"><strong id="pf-title"></strong><button id="pf-close" aria-label="关闭预览">${icon("close")}</button></div>
+      <div class="pf-stage"><div id="pf-picture"><video playsinline controls preload="metadata"></video><div id="pf-mask"></div></div></div>
+      <div class="pf-view-controls">
+        <div class="pf-heading"><label class="pf-check"><input type="checkbox" id="pf-guides" checked>安全区参考</label><span>仅预览 · 边距占画面百分比</span></div>
+        <div class="pf-margins">${margins.map(([id,label,value]) => `<label>${label} <input type="range" min="0" max="45" value="${value}" id="pf-${id}"><output></output></label>`).join("")}</div>
+      </div>
+    </dialog>
+  </section>`);
+
+  function applyRules(values) {
+    for (const [key, fallback] of Object.entries(preflightDefaults)) {
+      const control = $("#pf-" + key);
+      const value = typeof values?.[key] === typeof fallback ? values[key] : fallback;
+      if (control.type === "checkbox") control.checked = value;
+      else {
+        control.value = value;
+        if (!control.validity.valid || control.selectedIndex === -1) control.value = fallback;
+      }
+    }
+  }
+  try { applyRules(JSON.parse(localStorage.getItem(storageKey))); } catch { applyRules(preflightDefaults); }
+
+  function rules() {
+    const values = {};
+    for (const key of Object.keys(preflightDefaults)) {
+      const control = $("#pf-" + key);
+      if (!control.validity.valid) throw new Error(`请检查「${control.labels[0].innerText.trim()}」的数值。`);
+      values[key] = control.type === "checkbox" ? control.checked :
+        control.type === "number" ? control.valueAsNumber : control.value;
+    }
+    // The expected range belongs to a single delivery, not to future batches.
+    try { localStorage.setItem(storageKey, JSON.stringify({ ...values, range: "" })); } catch {}
+    return values;
+  }
+
+  function card({ file, index, frames, metadata: m, issues, note, sequence }) {
+    const details = m ? [`${m.width} × ${m.height}`, `${m.duration.toFixed(2)} s`,
+      m.bitrate ? `${m.bitrate} kbps` : "码率未知", m.fps ? `${m.fps.toFixed(2)} fps` : "帧率未知",
+      m.audio == null ? "音轨未知" : m.audio ? "有音轨" : "无音轨"] : [];
+    details.push(`${(file.size / 1048576).toFixed(2)} MB`);
+    return `<article class="pf-card" data-index="${index}">
+      <div class="pf-heading"><span class="pf-id">${String(index + 1).padStart(2, "0")}</span>
+        <strong title="${escape(file.name)}">${escape(file.name)}</strong>
+        <span class="pf-tag ${issues.length ? "review" : ""}">${issues.length ? "需复核" : "通过"}</span>
+        <button data-recheck title="替换并重新检查，保留备注" aria-label="替换并重检 ${escape(file.name)}">${icon("refresh")}</button>
+        <button data-remove aria-label="移除 ${escape(file.name)}">${icon("trash")}</button></div>
+      <div class="pf-body">
+        ${frames.length ? `<div class="pf-film">${frames.map((frame, i) =>
+          `<button data-frame="${i}" aria-label="预览 ${escape(file.name)} ${frame.label}"><img alt="" src="${frame.url}"><span>${frame.label}</span></button>`).join("")}</div>` : ""}
+        <div class="pf-meta">
+          <p>${sequence == null ? "" : `序号 ${sequence} · `}${details.join(" · ")}</p>
+          ${issues.length ? `<p class="pf-issues">${escape(issues.join(" · "))}</p>` : ""}
+          <input data-note type="text" aria-label="${escape(file.name)} 的返工备注" placeholder="填写备注标为返工，清空可取消" maxlength="300" value="${escape(note)}">
+        </div>
+      </div></article>`;
+  }
+
+  function scope() {
+    return report ? reviewScope(report,filter,issue) : {rows:[],missing:[]};
+  }
+
+  function render() {
+    let warning = "";
+    try {
+      report = inspectBatch(entries, rules());
+      if (report.missing.length) warning = `漏号 ${report.missing.length} 个 · ${report.missing.join("、")}`;
+    } catch (error) {
+      report = null;
+      warning = error.message;
+    }
+    const picker = $("#pf-issue");
+    const options = Object.keys(issueLabels).filter(key => report?.counts[key] || (key === "sequence" && report?.missing.length));
+    if (!options.includes(issue) || filter === "passed") issue = "";
+    picker.replaceChildren(new Option("所有问题类型",""),...options.map(key =>
+      new Option(issueLabels[key]+" · " + report.counts[key] +
+        (key === "sequence" && report.missing.length ? "，漏 " + report.missing.length : ""),key)));
+    picker.value = issue;
+    picker.hidden = filter === "passed" || !options.length;
+    const {rows,missing} = scope();
+    $("#pf-copy").hidden = !reviewSummary({rows,missing});
+    $("#pf-copy").disabled = !!job;
+    if (report && !missing.length) warning = "";
+    const count = entries.length, passed = report?.passed.length ?? 0;
+    const counts = { all: count, passed, issues: report ? count - passed : 0 };
+    for (const id of Object.keys(filters)) {
+      const button = $(`#pf-filters [data-filter="${id}"]`);
+      button.setAttribute("aria-pressed", String(id === filter));
+      button.querySelector("b").textContent = counts[id];
+    }
+    $("#pf-jump").hidden = !count;
+    $("#pf-jump").textContent = report ? `查看结果 · ${counts.issues} 条需复核 ↓` : "查看规格问题 ↓";
+    $("#pf-warning").textContent = warning;
+    $("#pf-warning").hidden = !warning;
+    $("#pf-list").innerHTML = rows.length ? rows.map(card).join("") : count ?
+      `<p class="pf-empty">${report ? "此筛选下没有成片" : "修正规格后即可查看结果"}</p>` :
+      `<button class="pf-empty" id="pf-add">${icon("video")}<strong>添加成片，开始检查</strong><span>逐条检查规格与重复内容，抽查开头、3 秒和结尾。<br>点击缩略图可播放视频、查看安全区。</span></button>`;
+    $("#pf-summary").textContent = count ? `显示 ${rows.length} / ${count} 条 · 抽检不覆盖全片` : "视频不上传 · 不修改原件";
+    $("#pf-send").textContent = passed ? `将 ${passed} 条通过项转入智能命名` : "转到智能命名";
+    $("#pf-csv").textContent = filter === "issues" ? "导出返工清单" : filter === "passed" ? "导出通过清单" : "导出全部 CSV";
+    if (issue) $("#pf-csv").textContent = "导出筛选结果";
+    $("#pf-csv").disabled = !!job || !(rows.length || missing.length);
+    $("#pf-clear").disabled = !!job || !count;
+    $("#pf-send").disabled = !!job || !passed;
+    $("#pf-files").disabled = !!job;
+    $("#pf-progress").hidden = !job;
+    $("#pf-list").inert = !!job;
+  }
+
+  async function addFiles(files, replacement = -1) {
+    if (job || !files.length) return;
+    if (replacement < 0 && entries.length + files.length > 100) return toast("每批最多 100 条，请分批添加。");
+    const controller = new AbortController();
+    job = controller;
+    const stop = AbortSignal.any([signal, controller.signal]);
+    const added = [];
+    render();
+    try {
+      for (const [i, file] of files.entries()) {
+        $("#pf-progress span").textContent = `检查 ${i + 1} / ${files.length} · ${file.name}`;
+        $("#pf-progress progress").value = i / files.length;
+        added.push(await inspectVideo(file, [...entries.filter((_,i)=>i!==replacement), ...added], stop));
+        stop.throwIfAborted();
+      }
+      if (replacement >= 0) {
+        if (added[0].error) return toast("新文件无法读取，已保留原片。");
+        const previous = entries[replacement];
+        recordEdit(() => { entries[replacement] = {...added[0],note:previous.note}; });
+        toast(previous.note ? "已重检，原返工备注仍保留，确认后可清空。" : "已替换并重新检查。");
+      } else {
+        recordEdit(() => entries.push(...added));
+      }
+      filter = "all";
+      issue = "";
+      if (replacement < 0) $("#pf-list").scrollTop = 0;
+    } catch (error) {
+      if (!stop.aborted) toast(error.message);
+    } finally {
+      if (!signal.aborted && job === controller) {
+        job = null;
+        render();
+        if (replacement >= 0) $(`#pf-list [data-index="${replacement}"] [data-recheck]`)?.focus();
+      }
+    }
+  }
+
+  function checkOutputs(results) {
+    const existing = new Set(entries.map(row => row.file));
+    const files = [];
+    for (const {blob,name} of results) {
+      if (!blob?.size) continue;
+      if (!generatedFiles.has(blob)) generatedFiles.set(blob,new Map());
+      const cached = generatedFiles.get(blob);
+      if (!cached.has(name)) cached.set(name,new File([blob],name,{type:blob.type || "video/mp4"}));
+      const file = cached.get(name);
+      if (existing.has(file)) continue;
+      files.push(file);
+      existing.add(file);
+    }
+    filter = "all";
+    issue = "";
+    if (!files.length) {
+      render();
+      return toast("这些成片已经在本次质检中。");
+    }
+    return addFiles(files);
+  }
+
+  function cancel() {
+    job?.abort();
+    job = null;
+  }
+  const viewer = $("#pf-viewer"), video = $("#pf-picture video");
+  let url;
+  function release() {
+    if (!url) return;
+    disposeVideo(video);
+    URL.revokeObjectURL(url);
+    url = null;
+  }
+  function preview(entry, frame) {
+    release();
+    const { width, height } = entry.metadata;
+    $("#pf-title").textContent = entry.file.name;
+    $("#pf-picture").style.aspectRatio = `${width} / ${height}`;
+    $("#pf-picture").style.width = `min(100%, ${56 * width / height}dvh)`;
+    url = URL.createObjectURL(entry.file);
+    video.src = url;
+    video.currentTime = entry.frames[frame].time;
+    viewer.showModal();
+  }
+  function guides() {
+    $("#pf-mask").hidden = !$("#pf-guides").checked;
+    for (const [id] of margins) {
+      const slider = $("#pf-" + id);
+      slider.disabled = !$("#pf-guides").checked;
+      slider.nextElementSibling.textContent = $("#pf-mask").style[id] = slider.value + "%";
+    }
+  }
+  viewer.addEventListener("input", guides, { signal });
+  viewer.addEventListener("close", release, { signal });
+  $("#pf-close").addEventListener("click", () => viewer.close(), { signal });
+  guides();
+  addCleanup(() => { cancel(); release(); });
+
+  on($("#pf-files"), "change", event => {
+    const files = Array.from(event.target.files);
+    event.target.value = "";
+    void addFiles(files);
+  });
+  on($("#pf-progress button"), "click", () => { cancel(); render(); toast("已取消本次添加，之前的结果已保留。"); });
+  on($("#pf-rules"), "input", render);
+  on($("#pf-reset"), "click", () => { applyRules(preflightDefaults); render(); });
+  $("#pf-filters").innerHTML = Object.entries(filters).map(([id, label]) =>
+    `<button data-filter="${id}">${label} <b></b></button>`).join("");
+  on($("#pf-jump"), "click", () => {
+    $(".pf-toolbar").focus({ preventScroll: true });
+    $(".pf-toolbar").scrollIntoView({ block: "start" });
+  });
+  on($("#pf-filters"), "click", event => {
+    const button = event.target.closest("[data-filter]");
+    if (!button) return;
+    filter = button.dataset.filter;
+    issue = "";
+    render();
+    $("#pf-list").scrollTop = 0;
+    $(`[data-filter="${filter}"]`).focus({ preventScroll: true });
+  });
+  on($("#pf-issue"), "change", event => {
+    issue = event.target.value;
+    render();
+    $("#pf-list").scrollTop = 0;
+  });
+  on($("#pf-replacement"), "change", event => {
+    const file = event.target.files[0], index = replaceAt;
+    replaceAt = -1;
+    event.target.value = "";
+    if (file && entries[index]) void addFiles([file],index);
+  });
+  on($("#pf-list"), "click", event => {
+    const button = event.target.closest("button");
+    if (!button || job) return;
+    if (button.id === "pf-add") return $("#pf-files").click();
+    const i = Number(button.closest("[data-index]").dataset.index);
+    if (button.hasAttribute("data-recheck")) {
+      replaceAt = i;
+      $("#pf-replacement").click();
+    }
+    else if (button.hasAttribute("data-remove")) { entries.splice(i, 1); render(); }
+    else if (button.hasAttribute("data-frame")) preview(entries[i], Number(button.dataset.frame));
+  });
+  on($("#pf-list"), "input", event => {
+    if (!event.target.hasAttribute("data-note")) return;
+    entries[Number(event.target.closest("[data-index]").dataset.index)].note = event.target.value;
+  });
+  on($("#pf-list"), "change", event => {
+    if (!event.target.hasAttribute("data-note")) return;
+    render();
+  });
+  on($("#pf-clear"), "click", () => { entries = []; filter = "all"; render(); });
+  on($("#pf-csv"), "click", () => {
+    const {rows,missing} = scope();
+    const csv = preflightCsv(rows,missing);
+    download(new Blob([csv], { type: "text/csv;charset=utf-8" }), `Frame_成片质检_${issueLabels[issue] || filters[filter]}.csv`);
+  });
+  const summaryDialog = $("#pf-summary-dialog");
+  const reviewText = $("#pf-review-text");
+  $("#pf-copy").addEventListener("click", () => {
+    reviewText.value = reviewSummary(scope());
+    $("#pf-copy-state").textContent = "";
+    summaryDialog.showModal();
+    $("#pf-copy-now").focus();
+  },{signal});
+  $("#pf-copy-now").addEventListener("click", async () => {
+    const status = $("#pf-copy-state");
+    try {
+      await navigator.clipboard.writeText(reviewText.value);
+      status.textContent = "已复制";
+    } catch {
+      reviewText.focus();
+      reviewText.select();
+      status.textContent = "文本已选中，请手动复制。";
+    }
+  },{signal});
+  $("#pf-send").addEventListener("click", () => {
+    if (report?.passed.length) sendToNaming(report.passed);
+  }, { signal });
+  registerUndo({
+    controls: "#pf-rules input, #pf-rules select",
+    capture: () => entries,
+    restore(state) { cancel(); entries = state; filter = "all"; issue = ""; render(); },
+  });
+  render();
+  return {checkOutputs};
+}
+
+return { setupPreflight };
 })();
 const account_preset_modelModule = (() => {
 const { normalizeChatProject } = chat_modelModule;
@@ -16954,10 +19141,13 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
 return { setupAccountPresetUI };
 })();
 (() => {
+const { setupFileLibrary } = workbench_filesModule;
+const { setupWorkbench } = workbenchModule;
+const { toolGlyph } = workbench_artModule;
 const { mountEditorWorkspace } = editor_workspaceModule;
 const { mediaWindow, paintMedia } = media_slotModule;
 const { categories, tools, searchTools, readToolIds, rememberTool } = tool_catalogModule;
-const { endcardScenes, addFrameMaterial, sharedFrameMaterials } = endcard_scenesModule;
+const { endcardScenes, appendSimulatorShot, addFrameMaterial, sharedFrameMaterials } = endcard_scenesModule;
 const { setupEndcard } = endcard_uiModule;
 const { setupPlayable } = playableModule;
 const { accountPresetControlIds, normalizeAccountPreset } = account_preset_modelModule;
@@ -16974,6 +19164,8 @@ const { setupChatEditor } = chat_uiModule;
 const { setupChoiceEditor } = choice_uiModule;
 const { setupMixEditor } = mix_uiModule;
 const { setupSmartEditor } = smart_uiModule;
+const { formatTime, parseTime, subtitleIssues, readingHint, readSubtitleDocument, shiftSubtitles, replaceSubtitleText, subtitleFile, languageFiles } = subtitle_modelModule;
+const { setupPreflight } = preflight_uiModule;
 const {
   VIDEO_FORMATS,
   exportCanvasVideo,
@@ -16992,6 +19184,19 @@ const escapeHTML = (value) =>
       ],
   );
 const paths = {
+  back: "M15 5l-7 7 7 7",
+  sidebar: "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm5 0v16M5.5 8h.1m-.1 4h.1",
+  up: "M12 20V4m-7 7 7-7 7 7",
+  list: "M4 6h.1m0 6h.1m0 6h.1M9 6h11M9 12h11M9 18h11",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2",
+  undo: "M8 4 3 9l5 5M3 9h11a6 6 0 1 1 0 12h-4",
+  redo: "m16 4 5 5-5 5m5-5H10a6 6 0 1 0 0 12h4",
+  tune: "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M12 6a2 2 0 1 0-4 0 2 2 0 0 0 4 0Zm6 6a2 2 0 1 0-4 0 2 2 0 0 0 4 0Zm-8 6a2 2 0 1 0-4 0 2 2 0 0 0 4 0Z",
+  spark: "M10 3q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9Zm9-2v6m-3-3h6m-3 12v5m-2.5-2.5h5",
+  keyboard: "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm2 4h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15.5h8",
+  account: "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1",
+  expand: "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5",
+
   grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   layers: "m12 3 10 5-10 5L2 8zm-10 9 10 5 10-5M2 16l10 5 10-5",
   video: "M3 5h14v14H3zM17 9l4-3v12l-4-3M8 9l5 3-5 3z",
@@ -17023,80 +19228,6 @@ const hydrateIcons = (root = document) =>
   $$("[data-icon]", root).forEach(
     (el) => (el.innerHTML = icon(el.dataset.icon)),
   );
-function artwork(id) {
-  const files = ["素材_001.mp4", "素材_002.mp4", "素材_003.mp4"];
-  return {
-    compose:
-      '<div class="mini-screen"><div class="mini-mountain"></div><div class="mini-ruler"></div><div class="mini-phone"></div></div>',
-    mix: `<div class="mix-card-art"><div><span>01 / HOOK</span>${icon("play")}</div>${icon("plus")}<div><span>02 / VIDEO</span>${icon("video")}</div></div>`,
-    rename: `<div class="rename-rows">${files.map((x) => `<div class="rename-row">${icon("file")}<span>${x}</span><em>✓</em></div>`).join("")}</div>`,
-    smart: `<div class="rename-rows">${["读取画面 · 提取字段", "US_261115_QS_01.mp4", "命名就绪 · 保留原文件"].map((text, index) => `<div class="rename-row">${icon(index === 0 ? "image" : "file")}<span>${text}</span><em>${index === 0 ? "✦" : "✓"}</em></div>`).join("")}</div>`,
-    subtitles: `<div class="subtitle-art"><div class="subtitle-wave">${Array.from({ length: 29 }, (_, i) => `<i style="height:${8 + Math.sin(i * 1.9) ** 2 * 23}px"></i>`).join("")}</div><div class="subtitle-line"><b>00:01</b><span>把每一个瞬间</span></div><div class="subtitle-line"><b>00:04</b><span>都变成值得记录的故事</span></div></div>`,
-    chat: '<div class="chat-art"><div class="chat-bubble">今天，也要去看风景吗？</div><div class="chat-bubble reply">当然，出发吧。</div><div class="chat-bubble"><span class="typing-dots"><i></i><i></i><i></i></span></div></div>',
-    timer:
-      '<div class="timer-art"><span class="timer-digit">0</span><span class="timer-digit">0</span><span class="timer-colon">:</span><span class="timer-digit">1</span><span class="timer-digit">0</span></div>',
-    "chat-simulator": `<svg class="tool-vignette" viewBox="0 0 240 120" fill="none">
-      <g transform="rotate(-8 86 60)">
-        <rect x="56" y="10" width="61" height="100" rx="13" fill="#24262c"/>
-        <rect x="59" y="13" width="55" height="94" rx="10" fill="white"/>
-        <path d="M81 18h11" stroke="#24262c" stroke-width="3" stroke-linecap="round"/>
-        <circle cx="86" cy="39" r="12" fill="#dae8ff"/>
-        <path d="M78 46q8-11 16 0a11 11 0 0 1-16 0" fill="#669cff"/>
-        <circle cx="86" cy="36" r="4.5" fill="#669cff"/>
-        <path d="M70 60h32M70 68h20M70 92h32" stroke="#e0e3e9" stroke-width="4" stroke-linecap="round"/>
-      </g>
-      <g class="floating-detail">
-        <path fill="white" d="M105 28h53a12 12 0 0 1 0 24h-48l-13 5 1-7a12 12 0 0 1 7-22"/>
-        <path d="M107 40h29m6 0h12" stroke="#a3abbb" stroke-width="4" stroke-linecap="round"/>
-        <path fill="#1265ff" d="M128 60h50a12 12 0 0 1 8 21l1 8-14-5h-45a12 12 0 0 1 0-24"/>
-        <path d="M130 72h23" stroke="white" stroke-width="4" stroke-linecap="round"/>
-        <path d="m163 72 3 3 6-6m-1 6 6-6" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-        <rect x="91" y="84" width="33" height="17" rx="8.5" fill="white"/>
-        <path d="M101 92.5h.1m6 0h.1m6 0h.1" stroke="#929bac" stroke-width="3.5" stroke-linecap="round"/>
-      </g>
-    </svg>`,
-    endcard: `<svg class="tool-vignette" viewBox="0 0 240 120" fill="none">
-      <g transform="rotate(-6 100 55)">
-        <rect x="36" y="24" width="119" height="70" rx="8" fill="#292c33"/>
-        <path d="M44 29h102M44 89h102" stroke="#fff" stroke-width="3" stroke-dasharray="5 6"/>
-        <path fill="#d9e6fc" d="M41 34h109v50H41z"/>
-        <circle cx="66" cy="47" r="7" fill="white"/>
-        <path fill="#a2bdeb" d="m41 74 26-16 22 14 33-29 28 18v23H41z"/>
-        <path fill="#648dd6" d="m41 80 11-7 20 6 26-18 52 21v2H41z"/>
-      </g>
-      <g class="floating-detail" transform="rotate(6 158 62)">
-        <rect x="128" y="16" width="60" height="91" rx="10" fill="white"/>
-        <rect x="142" y="29" width="32" height="32" rx="9" fill="#1265ff"/>
-        <path fill="white" d="M158 56q-17-12-8-17 4-2 8 3 4-5 8-3 9 5-8 17"/>
-        <path d="M142 70h32" stroke="#434955" stroke-width="4" stroke-linecap="round"/>
-        <path d="M148 77h20" stroke="#c4c9d2" stroke-width="3" stroke-linecap="round"/>
-        <path d="M158 84v10m-4-4 4 4 4-4m-11 5v2h14v-2" stroke="#1265ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      </g>
-    </svg>`,
-    playable: `<svg class="tool-vignette" viewBox="0 0 240 120" fill="none">
-      <path d="M92 60h12q8 0 8-8v-9q0-8 8-8h15" stroke="#aeb6c5" stroke-width="2"/>
-      <path d="M92 60h12q8 0 8 8v10q0 8 8 8h15" stroke="#1265ff" stroke-width="2"/>
-      <circle cx="111" cy="60" r="4" fill="#1265ff" stroke="white" stroke-width="1.5"/>
-      <rect x="37" y="22" width="57" height="76" rx="9" fill="white"/>
-      <path d="M46 30h.1m5 0h.1m5 0h.1" stroke="#9ea7b7" stroke-width="3" stroke-linecap="round"/>
-      <rect x="42" y="37" width="47" height="55" rx="5" fill="#262b36"/>
-      <path d="M60 54v21l16-10.5z" fill="white" stroke="white" stroke-width="3" stroke-linejoin="round"/>
-      <rect x="130" y="19" width="62" height="32" rx="9" fill="white"/>
-      <rect x="130" y="70" width="62" height="32" rx="9" fill="#1265ff"/>
-      <g stroke-linecap="round" stroke-linejoin="round">
-        <path d="m141 40 5-10 5 10m-8-3h6m11-2h20" stroke="#929bac" stroke-width="2.5"/>
-        <path d="M142 81v10h6a2.5 2.5 0 0 0 0-5h-6 5a2.5 2.5 0 0 0 0-5zm18 5h20" stroke="white" stroke-width="2.5"/>
-        <path class="floating-detail" d="m178 82 24 10-10 3 6 10-6 3-6-10-5 8z" fill="#20242d" stroke="white" stroke-width="2.5"/>
-      </g>
-    </svg>`,
-    choices: `<div class="choice-art"><div class="choice-line"><b>A</b><i></i></div><div class="choice-line selected"><b>B</b><i></i>${icon("check")}</div><div class="choice-line"><b>C</b><i></i></div></div>`,
-    polaroid:
-      '<div class="polaroid-art"><div class="polaroid-photo"></div></div><div class="polaroid-art second"><div class="polaroid-photo"></div></div>',
-    bubbles: '<div class="bubble-sample">灵感，正在发生。</div>',
-    palette: `<div class="palette-art">${'<span class="palette-swatch"></span>'.repeat(5)}</div>`,
-  }[id] ?? "";
-}
-
 function loadTools(key) {
   try {
     return readToolIds(localStorage.getItem(key));
@@ -17122,6 +19253,7 @@ let activeCategory = "all",
   toolController,
   cleanups = [],
   currentTool = null,
+  currentEditor = null,
   operationController = null;
 const compactNavigation = window.matchMedia("(max-width: 950px)");
 const navigationAnimations = new Set();
@@ -17150,11 +19282,17 @@ function renderNavigation() {
   for (const animation of navigationAnimations) animation.cancel();
   navigationAnimations.clear();
   const groups = [
-    ...categories,
+    categories[0],
+    { id: "inputs", name: "素材库", icon: "folder", library: true },
+    { id: "outputs", name: "导出记录", icon: "download", library: true },
     { id: "favorites", name: "我的收藏", icon: "star" },
+    ...categories.slice(1),
   ];
   navigation.innerHTML = groups
     .map((category) => {
+      if (category.library) return `<div class="nav-group"><button type="button" class="nav-item" data-library="${category.id}" aria-label="${category.name}" title="${category.name}" aria-haspopup="dialog">
+        <span data-icon="${category.icon}"></span><span class="nav-text">${category.name}</span>
+        <span class="nav-count" hidden data-library-badge="${category.id}"></span></button></div>`;
       const items = tools.filter(
         (tool) =>
           category.id === "all" ||
@@ -17169,13 +19307,14 @@ function renderNavigation() {
         (!compactNavigation.matches || mobileNavigationOpen);
       const selected = activeCategory === category.id;
       const panelId = `nav-tools-${category.id}`;
-      return `${category.id === "favorites" ? '<div class="nav-divider"></div>' : ""}<div class="nav-group">
-      <button id="nav-category-${category.id}" class="nav-item ${selected ? "active" : ""}" data-category="${category.id}" aria-label="${category.name}" title="${category.name}" ${selected && !currentTool ? 'aria-current="page"' : ""} ${expandable ? `aria-expanded="${expanded}" aria-controls="${panelId}"` : ""}><span data-icon="${category.icon}"></span><span class="nav-text">${category.name}</span>${category.id === "all" ? "" : `<span class="nav-count">${items.length}</span>`}${expandable ? '<svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>' : ""}</button>
-      ${expandable ? `<div id="${panelId}" class="nav-submenu" aria-labelledby="nav-category-${category.id}" ${expanded ? "" : "hidden"}><div class="nav-submenu-heading"><strong>${category.name}</strong><button type="button" data-action="close-navigation" aria-label="关闭工具菜单">${icon("close")}</button></div>${items.length ? items.map((tool) => `<button type="button" class="nav-tool ${selected && currentTool === tool.id ? "active" : ""}" data-nav-tool="${tool.id}" data-nav-category="${category.id}" ${selected && currentTool === tool.id ? 'aria-current="page"' : ""}><span class="nav-tool-dot" aria-hidden="true"></span><span>${tool.name}</span></button>`).join("") : '<p class="nav-empty">还没有收藏。<br>点击工具卡片上的星标添加。</p>'}</div>` : ""}
+      return `${category.id === "video" ? '<div class="nav-divider"></div><div class="nav-label">工具分类</div>' : ""}<div class="nav-group">
+      <button id="nav-category-${category.id}" class="nav-item ${selected ? "active" : ""}" data-category="${category.id}" aria-label="${category.name}${category.id === "all" ? "" : " "+items.length}" title="${category.name}" ${selected && !currentTool ? 'aria-current="page"' : ""} ${expandable ? `aria-expanded="${expanded}" aria-controls="${panelId}"` : ""}><span data-icon="${category.icon}"></span><span class="nav-text">${category.name}</span>${category.id === "all" ? "" : `<span class="nav-count">${items.length}</span>`}${expandable ? '<svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>' : ""}</button>
+      ${expandable ? `<div id="${panelId}" class="nav-submenu" aria-labelledby="nav-category-${category.id}" ${expanded ? "" : "hidden"}><div class="nav-submenu-heading"><strong>${category.name}</strong><button type="button" data-action="close-navigation" aria-label="关闭工具菜单">${icon("close")}</button></div>${items.length ? items.map((tool) => `<button type="button" class="nav-tool ${selected && currentTool === tool.id ? "active" : ""}" data-nav-tool="${tool.id}" data-nav-category="${category.id}" ${selected && currentTool === tool.id ? 'aria-current="page"' : ""}><span class="nav-tool-dot" aria-hidden="true"></span><span>${tool.name}</span></button>`).join("") : '<p class="nav-empty">还没有收藏。<br>点按工具右侧的星标添加。</p>'}</div>` : ""}
     </div>`;
     })
     .join("");
   hydrateIcons(navigation);
+  library.syncCounts();
   positionNavigationMenu();
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   for (const panel of $$(".nav-submenu", navigation)) {
@@ -17263,14 +19402,21 @@ function closeNavigationMenu(restoreFocus = false) {
   if (restoreFocus) $(`#nav-category-${category}`)?.focus();
 }
 function renderRecent() {
-  const visible = activeCategory === "all" && !$("#search").value.trim() && recent.length > 0;
+  const visible = recent.length > 0 && (!$("#home").contains($("#recent-tools")) || (activeCategory === "all" && !$("#search").value.trim()));
   $("#recent-tools").hidden = !visible;
   $("#recent-list").innerHTML = visible ? recent.map((id) => {
     const name = tools.find((tool) => tool.id === id).name;
-    return `<span class="recent-item"><button type="button" data-recent-tool="${id}">${name}</button><button type="button" data-remove-recent="${id}" aria-label="从最近使用移除${name}" title="从最近使用移除">×</button></span>`;
+    return `<span class="recent-item"><button type="button" data-recent-tool="${id}">${toolGlyph(id)}<span>${name}</span></button><button type="button" data-remove-recent="${id}" aria-label="从最近使用移除${name}" title="从最近使用移除">×</button></span>`;
   }).join("") : "";
 }
 window.addEventListener("storage", (event) => {
+  if (event.key === "frame-favorites" || event.key === null) {
+    const id = document.activeElement.dataset.favorite;
+    favorites.clear();
+    for (const saved of loadTools("frame-favorites")) favorites.add(saved);
+    renderTools();
+    if (id) ($(`#tool-grid [data-favorite="${id}"]`) || $("#search")).focus({ preventScroll: true });
+  }
   if (event.key !== null && event.key !== recentKey) return;
   const focused = document.activeElement;
   const restore = $("#recent-list").contains(focused);
@@ -17286,6 +19432,7 @@ window.addEventListener("storage", (event) => {
 });
 function renderTools(updateNavigation = true) {
   $("#tool-total").textContent = String(tools.length);
+  $('[data-action="browse-tools"]').textContent = activeCategory === "all" && !$("#search").value ? "回到工具列表" : "回到全部工具";
   const query = $("#search").value.trim();
   const matches = searchTools(query);
   const resultsFor = (category) => matches.filter((tool) =>
@@ -17294,16 +19441,18 @@ function renderTools(updateNavigation = true) {
   );
   const visible = resultsFor(activeCategory);
   const filters = [...categories, { id: "favorites", name: "我的收藏" }];
+  const shortName = {all:"全部", video:"视频", batch:"批量", image:"图片", files:"效率", favorites:"收藏"};
   const categoryName = filters.find((c) => c.id === activeCategory).name;
   $("#section-title").innerHTML =
-    activeCategory === "all" && !query
-      ? categoryName
-      : `${categoryName} <span id="tool-count">${visible.length}</span>`;
+    `${query ? "搜索结果" : activeCategory === "all" ? "全部工具" : categoryName} <span id="tool-count">${visible.length}</span>`;
+  $(".launchpad").hidden = activeCategory !== "all" || Boolean(query);
+  $(".home-title").textContent = categoryName;
   if (!currentTool) $("#breadcrumb-current").textContent = categoryName;
+  $("#filters").classList.toggle("searching", !!query);
   $("#filters").innerHTML = filters.map(({ id, name }) => {
     const active = activeCategory === id;
-    const count = query ? ` <span>${resultsFor(id).length}</span>` : "";
-    return `<button type="button" class="filter${active ? " active" : ""}" data-category="${id}" aria-pressed="${active}">${id === "all" ? "全部" : name}${count}</button>`;
+    const count = query ? " " + resultsFor(id).length : "";
+    return `<button type="button" class="filter${active ? " active" : ""}" data-category="${id}" aria-label="${id === "all" ? "全部" : name}${count}" aria-pressed="${active}"><span class="filter-name">${id === "all" ? "全部" : name}${count}</span><span class="filter-short">${shortName[id]}</span></button>`;
   }).join("");
   renderRecent();
   $("#search-status").textContent = `${categoryName}，找到 ${visible.length} 个工具`;
@@ -17311,7 +19460,14 @@ function renderTools(updateNavigation = true) {
   $("#tool-grid").innerHTML = visible
     .map(
       (t) =>
-        `<article class="tool-card"><button class="favorite ${favorites.has(t.id) ? "active" : ""}" data-favorite="${t.id}" aria-label="${favorites.has(t.id) ? "取消收藏" : "收藏"}${t.name}" aria-pressed="${favorites.has(t.id)}">${icon("star")}</button><button class="card-open" data-open="${t.id}"><div class="card-art art-${t.id}" aria-hidden="true">${artwork(t.id)}</div><div class="card-content"><div class="card-title-line"><h3>${t.name}</h3>${t.tag ? `<span class="card-tag">${t.tag}</span>` : ""}</div><p>${t.description}</p><div class="card-footer"><span>${t.meta}</span>${icon("arrow")}</div></div></button></article>`,
+        `<article class="tool-card">
+          <button type="button" class="card-open" data-open="${t.id}">
+            ${toolGlyph(t.id)}
+            <div class="card-content"><h3>${t.name}</h3><p>${t.description}</p></div>
+            <span class="card-meta">${t.meta}</span>
+          </button>
+          <button type="button" class="favorite" data-favorite="${t.id}" aria-label="${favorites.has(t.id) ? "取消收藏" : "收藏"}${t.name}" aria-pressed="${favorites.has(t.id)}" title="${favorites.has(t.id) ? "取消收藏" : "收藏"}">${icon("star")}</button>
+        </article>`,
     )
     .join("");
   $("#empty-state").hidden = visible.length > 0;
@@ -17320,7 +19476,7 @@ function renderTools(updateNavigation = true) {
   $("#empty-text").textContent = elsewhere
     ? `其他分类中有 ${matches.length} 个匹配的工具。`
     : activeCategory === "favorites" && !query
-      ? "点击工具卡片右上角的星标，把常用工具留在这里。"
+      ? "点按工具右侧的星标，把常用工具留在这里。"
       : "试试其他关键词，或切换分类。";
   const reset = $("#empty-state button");
   reset.textContent = elsewhere ? "查看全部匹配" : query ? "清空搜索" : "返回工作台";
@@ -17333,12 +19489,14 @@ let undoEditor = null;
 let recordingUndo = false;
 
 function syncUndoButton() {
-  const button = $("#undo");
-  const latest = undoHistory.latest;
-  button.disabled = !latest || Boolean(operationController);
-  button.title = latest
-    ? `撤销${tools.find(({ id }) => id === latest.tool).name}的上一步（Ctrl / ⌘ + Z）`
-    : "撤销（Ctrl / ⌘ + Z）";
+  for (const [id, text, entry, keys] of [
+    ["undo", "撤销", undoHistory.latest, "Ctrl / ⌘ Z"],
+    ["redo", "重做", undoHistory.next, "Ctrl / ⌘ Shift Z"],
+  ]) {
+    const button = $("#" + id);
+    button.disabled = !entry || Boolean(operationController);
+    button.title = text + (entry ? " · " + tools.find(t => t.id === entry.tool).name : "") + "（" + keys + "）";
+  }
 }
 
 const settingsControls =
@@ -17407,24 +19565,31 @@ function recordEdit(edit, key) {
 }
 
 // Used when a modal operation owns the editor until its asynchronous work finishes.
-function beginUndoEdit() {
+function beginUndoEdit(key = null, beforeInput = false) {
   const editor = undoEditor;
   const tool = currentTool;
-  const before = editor.capture();
+  const before = beforeInput ? editor.before() : editor.capture();
   return () => {
     if (undoEditor !== editor) return;
-    undoHistory.record(tool, before, editor.capture());
+    undoHistory.record(tool, before, editor.capture(), key);
+    editor.refreshFields();
     syncUndoButton();
   };
 }
 
-function undoLastEdit() {
-  if (operationController || !undoHistory.latest) return false;
-  const { tool, before } = undoHistory.pop();
-  if (currentTool !== tool) openTool(tool, activeCategory, before);
-  else undoEditor.restore(before);
+function stepHistory(direction) {
+  if (operationController) return false;
+  const redo = direction === "redo";
+  const entry = redo ? undoHistory.next : undoHistory.latest;
+  if (!entry) return false;
+  const { tool, state } = entry;
+  const current = currentTool === tool ? undoEditor?.capture() : toolStates.get(tool);
+  if (!current) return false;
+  if (currentTool !== tool) openTool(tool, activeCategory, state);
+  else undoEditor.restore(state);
+  undoHistory.step(direction, current);
   syncUndoButton();
-  toast(`已撤销${tools.find(({ id }) => id === tool).name}的上一步。`);
+  toast(`已${redo ? "重做" : "撤销"}${tools.find(({ id }) => id === tool).name}的编辑。`);
   return true;
 }
 
@@ -17440,7 +19605,7 @@ function closeWorkspace() {
     } catch {}
   });
   cleanups = [];
-  currentTool = null;
+  currentTool = currentEditor = null;
   $("#workspace").hidden = true;
   $("#home").hidden = false;
   const breadcrumbTitle = $("#breadcrumb-current");
@@ -17476,7 +19641,7 @@ function upload(id, title, hint, accept, multiple = false, compact = false, shap
   const kind = multiple ? "batch" : accept.startsWith("audio/") ? "audio"
     : accept.startsWith("image/") ? "image" : accept.startsWith("video/") ? "video" : "file";
   const visual = kind === "image" || kind === "video";
-  return `<label data-frame-shape="${visual ? shape : "square"}" data-media-kind="${kind}" class="upload-box ${compact ? "compact" : ""}" tabindex="0" role="button" aria-label="${title}">${mediaWindow(kind)}<strong>${title}</strong><small>${hint}</small><input id="${id}" type="file" accept="${accept}" ${multiple ? "multiple" : ""}></label>`;
+  return `<label data-frame-shape="${visual ? shape : "square"}" data-media-kind="${kind}" class="upload-box ${compact ? "compact" : ""}" tabindex="0" role="button">${mediaWindow(kind)}<strong>${title}</strong> <small>${hint}</small><input id="${id}" type="file" accept="${accept}" ${multiple ? "multiple" : ""}></label>`;
 }
 function exportButton(label = "导出 PNG") {
   return `<button id="export" class="button primary export-button">${icon("download")}${label}</button>`;
@@ -17632,7 +19797,7 @@ function mountTool(id, settings, preview, sidebar = "") {
     id === "smart" ? "可选 AI 分析" : "浏览器处理";
   const tool = tools.find((t) => t.id === id);
   $("#workspace").innerHTML =
-    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${["choices","playable","endcard"].includes(id) ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
+    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${["choices","playable","endcard","preflight"].includes(id) ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置</div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : id === "preflight" ? "检查结果" : "作品预览"}</div>${preview}</section>${sidebar}</div>`;
   $("#breadcrumb-current").textContent = tool.name;
   $$(".upload-box").forEach((box) => {
     const fileInput = $("input", box);
@@ -18302,24 +20467,6 @@ function setupRename() {
   });
 }
 
-function formatTime(seconds, srt = false) {
-  const ms = Math.round(Math.max(0, seconds) * 1000);
-  const h = Math.floor(ms / 3600000),
-    m = Math.floor(ms / 60000) % 60,
-    s = Math.floor(ms / 1000) % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}${srt ? "," : "."}${String(ms % 1000).padStart(3, "0")}`;
-}
-function parseTime(value) {
-  if (/^\d+(\.\d+)?$/.test(value.trim())) return Number(value);
-  const match = value.trim().match(/^(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})$/);
-  if (!match || Number(match[2]) > 59 || Number(match[3]) > 59) return NaN;
-  return (
-    Number(match[1]) * 3600 +
-    Number(match[2]) * 60 +
-    Number(match[3]) +
-    Number(match[4].padEnd(3, "0")) / 1000
-  );
-}
 function setupSubtitles() {
   const signal = toolController.signal;
   mountTool(
@@ -18342,28 +20489,141 @@ function setupSubtitles() {
       '<button id="generate-subtitles" class="button secondary" style="width:100%">生成时间轴</button><hr class="setting-divider">' +
       upload(
         "srt-file",
-        "导入已有 SRT",
-        "可选，支持 UTF-8 字幕文件",
-        ".srt",
+        "导入 SRT 或 WebVTT",
+        "UTF-8 · 保留时间码与纯文本",
+        ".srt,.vtt,text/vtt",
         false,
         true,
       ) +
-      `<p class="setting-hint">支持手动编辑时间和文字。时间格式为 HH:MM:SS.mmm，也可直接输入秒数。本工具不包含语音识别。</p>` +
+      `<div class="subtitle-tools">
+        <details open><summary>批量校时</summary>
+          ${field("偏移量", input("sub-offset", 200, "number", 'step="1"'), "毫秒 · 负数提前")}
+          <div class="field-row">
+            ${field("从第几条", input("sub-first", "", "number", 'min="1" step="1" placeholder="首条"'))}
+            ${field("到第几条", input("sub-last", "", "number", 'min="1" step="1" placeholder="末条"'))}
+          </div>
+          <button class="button secondary" id="sub-shift">应用偏移</button>
+        </details>
+        <details><summary>保留时间轴换译文</summary>
+          <p class="setting-hint">每行对应一条字幕，条内换行用 \\n。请粘贴已翻译的文案。</p>
+          <button class="text-link" id="sub-extract">提取当前文案</button>
+          ${field("译文", '<textarea id="sub-translation" rows="5" placeholder="每行一条，顺序须与右侧一致"></textarea>')}
+          ${field("文件名后缀", input("sub-language", "", "text", 'maxlength="24" placeholder="如 DE、FR 或 ES"'), "选填")}
+          <button class="button secondary" id="sub-replace">只替换文字</button>
+          <p class="setting-hint">多语言批量导出时，在上方译文框粘贴表格。首行写 DE、FR、ES 等语言代码，每种语言一列，按制表符分隔。打包保留原时间轴。</p>
+          <button class="button secondary" id="sub-zip">打包多语言 SRT</button>
+        </details>
+        <p class="setting-hint">时间可填秒数或 HH:MM:SS.mmm。范围留空时，整条时间轴一起移动。</p>
+      </div>` +
+      field("导出格式",select("sub-format",[["srt","SRT"],["vtt","WebVTT"]],"srt")) +
       exportButton("导出 SRT 字幕"),
-    '<div id="subtitle-list" class="subtitle-list"></div><button id="add-subtitle" class="button secondary add-subtitle">添加一条字幕</button><div class="preview-caption"><span id="subtitle-info"></span><span>精确至毫秒</span></div>',
+    '<button type="button" id="sub-issues" hidden></button><button type="button" id="sub-reading" hidden></button><p id="sub-import-note" class="setting-hint" role="status" hidden></p><div id="subtitle-list" class="subtitle-list"></div><button id="add-subtitle" class="button secondary add-subtitle">添加一条字幕</button><div class="preview-caption"><span id="subtitle-info"></span><span>精确至毫秒</span></div>',
   );
-  let rows = [], importRevision = 0;
+  let rows = [], importRevision = 0, extraNotice = "", hintIndex = -1;
+  const hints = new WeakMap();
+  function formatControls() {
+    const format = $("#sub-format").value.toUpperCase();
+    $("#sub-zip").textContent = "打包多语言 " + format;
+    $("#export").innerHTML = icon("download") + "导出 " + format + " 字幕";
+  }
+  on($("#sub-format"), "change", formatControls);
+  function validate() {
+    const issues = subtitleIssues(rows);
+    const first = issues.findIndex(Boolean);
+    const button = $("#sub-issues");
+    button.hidden = first === -1;
+    button.textContent = first === -1 ? "" : `${issues.filter(Boolean).length} 条待修正 · 第 ${first + 1} 条${issues[first]}，点击定位`;
+    const warnings = [];
+    $$(".subtitle-row").forEach((node, index) => {
+      const row = rows[index];
+      const cache = hints.get(row);
+      if (!cache || row.start !== cache.start || row.end !== cache.end || row.text !== cache.text)
+        hints.set(row,{...row, warning:readingHint(row)});
+      const hint = issues[index] ? "" : hints.get(row).warning;
+      if (hint) warnings.push(index);
+      node.classList.toggle("sub-invalid", Boolean(issues[index]));
+      node.classList.toggle("sub-fast", Boolean(hint));
+      node.title = issues[index] || hint;
+      $(".sub-readout",node).textContent = hint;
+    });
+    const jump = $("#sub-reading");
+    jump.hidden = !warnings.length;
+    jump.textContent = warnings.length ? `${warnings.length} 条显示较短或阅读较快，点按逐条查看` : "";
+    jump.title = "参考阈值为 0.5 秒和每秒 20 个非空白字符，提示不影响导出。";
+    return first;
+  }
+  function locateIssue() {
+    const first = validate();
+    if (first === -1) return;
+    const node = $$(".subtitle-row")[first];
+    node.scrollIntoView({ block: "center" });
+    $("input", node).focus({ preventScroll: true });
+  }
+  on($("#sub-issues"), "click", locateIssue);
+  on($("#sub-reading"), "click", () => {
+    const nodes = $$(".subtitle-row");
+    const candidates = nodes.filter(node => node.classList.contains("sub-fast"));
+    const next = candidates.find(node => nodes.indexOf(node) > hintIndex) || candidates[0];
+    if (!next) return;
+    hintIndex = nodes.indexOf(next);
+    next.scrollIntoView({block:"center"});
+    $("textarea",next).focus({preventScroll:true});
+    toast(`第 ${hintIndex + 1} 条${next.title}，仅供参考。`);
+  });
+  on($("#sub-shift"), "click", () => {
+    try {
+      const from = $("#sub-first"), to = $("#sub-last");
+      if (!from.reportValidity() || !to.reportValidity()) return;
+      const first = from.value ? from.valueAsNumber : 1;
+      const last = to.value ? to.valueAsNumber : rows.length;
+      const offset = $("#sub-offset").valueAsNumber;
+      rows = shiftSubtitles(rows, offset, first, last);
+      render();
+      toast(`已将 ${last - first + 1} 条字幕${offset < 0 ? "提前" : "延后"} ${Math.abs(offset)} 毫秒。`);
+    } catch (error) { errorToast(error); }
+  });
+  on($("#sub-extract"), "click", () => {
+    const control = $("#sub-translation");
+    control.value = rows.map(row => row.text.replaceAll("\n", "\\n")).join("\n");
+    control.select();
+  });
+  on($("#sub-zip"), "click", async () => {
+    if (validate() !== -1) return locateIssue();
+    try {
+      const files = languageFiles(rows, $("#sub-translation").value, $("#sub-format").value);
+      const archive = await zipFiles(files, { signal });
+      if (signal.aborted) return;
+      download(archive, "Frame_多语言字幕.zip");
+      toast(`已打包 ${files.length} 种语言，原字幕未修改。`);
+    } catch (error) { if (!signal.aborted) errorToast(error); }
+  });
+  on($("#sub-replace"), "click", () => {
+    if ($("#sub-translation").value.includes("\t")) return toast("检测到多列译文，请使用多语言打包。");
+    try {
+      rows = replaceSubtitleText(rows, $("#sub-translation").value);
+      render();
+      toast(`已替换 ${rows.length} 条文字，时间轴保持不变。`);
+    } catch (error) { errorToast(error); }
+  });
   function render() {
+    importRevision++;
     $("#subtitle-list").innerHTML = rows
       .map(
         (row, i) =>
-          `<div class="subtitle-row"><span>${String(i + 1).padStart(2, "0")}</span><input data-row="${i}" data-key="start" value="${escapeHTML(row.start)}" aria-label="字幕 ${i + 1} 开始时间"><input data-row="${i}" data-key="end" value="${escapeHTML(row.end)}" aria-label="字幕 ${i + 1} 结束时间"><textarea class="subtitle-text" data-row="${i}" data-key="text" rows="2" aria-label="字幕 ${i + 1} 文字">${escapeHTML(row.text)}</textarea><button data-delete-row="${i}" aria-label="删除字幕 ${i + 1}">${icon("trash")}</button></div>`,
+          `<div class="subtitle-row"><span>${String(i + 1).padStart(2, "0")}</span><input data-row="${i}" data-key="start" value="${escapeHTML(row.start)}" aria-label="字幕 ${i + 1} 开始时间"><input data-row="${i}" data-key="end" value="${escapeHTML(row.end)}" aria-label="字幕 ${i + 1} 结束时间"><textarea class="subtitle-text" data-row="${i}" data-key="text" rows="2" aria-label="字幕 ${i + 1} 文字">${escapeHTML(row.text)}</textarea><button data-delete-row="${i}" aria-label="删除字幕 ${i + 1}">${icon("trash")}</button><small class="sub-readout"></small></div>`,
       )
       .join("");
+    hintIndex = -1;
+    formatControls();
+    $("#sub-import-note").hidden = !extraNotice;
+    $("#sub-import-note").textContent = extraNotice;
     $("#subtitle-info").textContent = `${rows.length} 条字幕`;
     $("#export").disabled = !rows.length;
+    $("#sub-zip").disabled = $("#sub-shift").disabled = $("#sub-replace").disabled = $("#sub-extract").disabled = !rows.length;
+    validate();
   }
   function generate() {
+    extraNotice = "";
     const lines = $("#subtitle-source")
       .value.split("\n")
       .map((x) => x.trim())
@@ -18378,8 +20638,11 @@ function setupSubtitles() {
   }
   on($("#generate-subtitles"), "click", generate);
   on($("#subtitle-list"), "input", (e) => {
-    if (e.target.dataset.row !== undefined)
+    if (e.target.dataset.row !== undefined) {
+      importRevision++;
       rows[Number(e.target.dataset.row)][e.target.dataset.key] = e.target.value;
+    }
+    validate();
   });
   on($("#subtitle-list"), "click", (e) => {
     const remove = e.target.closest("[data-delete-row]");
@@ -18405,89 +20668,47 @@ function setupSubtitles() {
     e.target.value = "";
     const revision = ++importRevision;
     try {
-      const text = (await file.text())
-        .replace(/^\uFEFF/, "")
-        .replace(/\r/g, "");
+      if (file.size > 4 * 1024 * 1024) throw new Error("请分段导入 4 MB 以内的字幕。");
+      const text = new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());
       if (signal.aborted || revision !== importRevision) return;
-      const parsed = text
-        .split(/\n\s*\n/)
-        .filter((s) => s.trim())
-        .map((block) => {
-          const lines = block.split("\n");
-          const timing = lines.findIndex((line) => line.includes("-->"));
-          if (timing < 0)
-            throw new Error("无法读取 SRT 时间轴，请检查文件格式。");
-          const [start, end] = lines[timing].split("-->").map((x) => x.trim());
-          if (
-            !Number.isFinite(parseTime(start)) ||
-            !Number.isFinite(parseTime(end))
-          )
-            throw new Error("SRT 中有无效的时间格式。");
-          return {
-            start: start.replace(",", "."),
-            end: end.replace(",", "."),
-            text: lines
-              .slice(timing + 1)
-              .join("\n")
-              .replace(/\n+$/, ""),
-          };
-        });
-      if (!parsed.length) throw new Error("字幕文件为空。");
+      const parsed = readSubtitleDocument(text, file.name);
+      if (parsed.rows.length > 5000) throw new Error("请将字幕分成 5000 条以内的片段导入。");
       recordEdit(() => {
-        rows = parsed;
+        extraNotice = parsed.extras ? "已保留时间码与纯文本。样式、定位、标识和注释未导入，原文件未修改。" : "";
+        rows = parsed.rows;
+        $("#sub-format").value = parsed.format;
         render();
       });
-      toast(`已导入 ${rows.length} 条字幕。`);
+      toast(`已导入 ${rows.length} 条字幕，可撤销。`);
     } catch (error) {
-      errorToast(error);
+      if (!signal.aborted && revision === importRevision) {
+        if (error instanceof TypeError) toast("文件无法按 UTF-8 读取，原字幕未修改。");
+        else errorToast(error);
+      }
     }
-    e.target.value = "";
   });
   on($("#export"), "click", () => {
-    let previousEnd = 0;
-    const blocks = [];
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i],
-        start = Math.round(parseTime(row.start) * 1000) / 1000,
-        end = Math.round(parseTime(row.end) * 1000) / 1000;
-      if (
-        !Number.isFinite(start) ||
-        !Number.isFinite(end) ||
-        end <= start ||
-        start < previousEnd ||
-        !row.text.trim()
-      ) {
-        toast(`第 ${i + 1} 条字幕无效：请检查时间顺序、重叠或空白文字。`);
-        return;
-      }
-      previousEnd = end;
-      blocks.push(
-        `${i + 1}\n${formatTime(start, true)} --> ${formatTime(end, true)}\n${row.text}`,
-      );
-    }
-    download(
-      new Blob(["\uFEFF" + blocks.join("\n\n") + "\n"], {
-        type: "application/x-subrip;charset=utf-8",
-      }),
-      "Frame_字幕.srt",
-    );
-    toast("SRT 字幕已导出。");
+    if (validate() !== -1) return locateIssue();
+    const format = $("#sub-format").value;
+    const label = $("#sub-language").value.trim();
+    const suffix = label ? "_" + cleanFilename(label) : "";
+    download(subtitleFile(rows, format),`Frame_字幕${suffix}.${format}`);
+    toast(format.toUpperCase()+" 字幕已导出。");
   });
   generate();
   registerUndo({
     controls: settingsControls,
-    capture: () => rows,
+    capture: () => ({ rows, extraNotice }),
     preset: {
       capture: () => ({ rows }),
       apply(state) {
-        importRevision++;
+        extraNotice = "";
         rows = state.rows;
         render();
       },
     },
     restore(state) {
-      importRevision++;
-      rows = state;
+      ({rows, extraNotice} = state);
       render();
     },
   });
@@ -18684,11 +20905,14 @@ function setupChatAnimation() {
 }
 
 function setupMix() {
-  setupMixEditor(editorApi());
+  return setupMixEditor({...editorApi(), checkOutputs(results) {
+    if (!results.length || operationController) return;
+    openTool("preflight").checkOutputs(results);
+  }});
 }
 
 function setupSmart() {
-  setupSmartEditor(editorApi());
+  return setupSmartEditor(editorApi());
 }
 
 function setupTimer() {
@@ -19070,7 +21294,8 @@ function setupChatSimulator() {
   $("#breadcrumb-current").textContent = "应用模拟对话";
   $("#processing-label").textContent = "浏览器处理";
   const signal = toolController.signal;
-  let frame, layoutObserver, deadline, slowNotice;
+  let frame, layoutObserver, deadline, slowNotice, resolveReady;
+  const handle = {};
   const clearClocks = () => {
     clearTimeout(deadline);
     clearTimeout(slowNotice);
@@ -19078,6 +21303,8 @@ function setupChatSimulator() {
   function start() {
     clearClocks();
     layoutObserver?.disconnect();
+    resolveReady?.(false);
+    handle.ready = new Promise(resolve => { resolveReady = resolve; });
     frame?.remove();
     frame = document.createElement("iframe");
     frame.className = "reference-chat-frame";
@@ -19096,22 +21323,32 @@ function setupChatSimulator() {
     deadline = setTimeout(() => {
       status.textContent = "没能打开 应用模拟对话，请重试。";
       retry.hidden = false;
+      resolveReady(false);
     }, 12000);
   }
   window.addEventListener("message", (event) => {
-    if (event.origin===location.origin && event.source===frame?.contentWindow && event.data?.type==="frame:add-endcard-shot"){
+    if (event.origin !== location.origin || event.source !== frame?.contentWindow) return;
+    if (event.data?.type === "frame:chat-export") {
+      const {blob,name} = event.data;
+      if (blob instanceof Blob && typeof name === "string" && /\.(mp4|mov|webm|png|zip|srt|wav)$/i.test(name))
+        library.record(blob,name,"应用模拟对话");
+      return;
+    }
+    if (event.data?.type === "frame:add-endcard-shot"){
       const shot=event.data.shot;
       if(shot?.project && ["chat","home"].includes(shot.project.module) && Number.isFinite(shot.start) && Number.isFinite(shot.end) && shot.end>shot.start){
         const list=endcardScenes();
         if(list.length>=20)return toast("尾版最多 20 段，请先删除不用的片段。");
-        list.push({...shot,id:crypto.randomUUID()});toast("已加入尾版制作。");
+        appendSimulatorShot(shot);toast("已加入尾版制作。");
       }
       return;
     }
-    if (event.origin !== location.origin || event.source !== frame?.contentWindow ||
-        event.data?.type !== "frame:chat-editor-ready" || loading.hidden) return;
+    if (event.data?.type !== "frame:chat-editor-ready" || loading.hidden) return;
     clearClocks();
     const doc = frame.contentDocument;
+    doc.addEventListener("keydown", event => {
+      if (!doc.querySelector("dialog[open]")) bench.shortcut(event);
+    }, { signal });
     // On phones, let Frame own the scroll instead of trapping it in a nested page.
     const fit = () => {
       const height = frame.clientWidth <= 680 ? doc.body.scrollHeight + 2 + "px" : "";
@@ -19124,6 +21361,7 @@ function setupChatSimulator() {
     frame.inert = false;
     frame.removeAttribute("aria-busy");
     loading.hidden = true;
+    resolveReady(true);
     fit();
   }, { signal });
   retry.addEventListener("click", start, { signal });
@@ -19131,14 +21369,73 @@ function setupChatSimulator() {
   cleanups.push(() => {
     clearClocks();
     layoutObserver?.disconnect();
+    resolveReady(false);
     shell.remove();
     workspace.classList.remove("reference-chat-workspace");
   });
+  return handle;
 }
 
-function openTool(id, sourceCategory = activeCategory, undoState) {
+// Keep file and search data out of browser history. Only the tool is deep-linked.
+const homeOrigins = new Map();
+let homeOrigin = null;
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+function navigate(id) {
+  const next = id ? "#" + id : "";
+  if (location.hash !== next) {
+    const state = id && homeOrigin ? {frameFrom:homeOrigin.key} : null;
+    history.pushState(state, "", location.pathname + location.search + next);
+  }
+}
+function rememberHome(id, trigger) {
+  if (location.hash) {
+    homeOrigin = homeOrigins.get(history.state?.frameFrom) || null;
+    return;
+  }
+  const element = trigger || document.activeElement;
+  const source = element?.dataset;
+  const focus = ["launch","open","recentTool","navTool"].find(key => source?.[key]);
+  const key = crypto.randomUUID();
+  homeOrigin = {
+    key, category:activeCategory, expanded:expandedCategory, scroll:scrollY,
+    focus: focus || "open", id:focus ? source[focus] : id, query:$("#search").value,
+    offset: focus && $("#home").contains(element) ? element.getBoundingClientRect().top : null,
+  };
+  homeOrigins.set(key,homeOrigin);
+  if (homeOrigins.size > 50) homeOrigins.delete(homeOrigins.keys().next().value);
+  history.replaceState({frameHome:key},"");
+}
+function showHome(resume = true) {
+  const saved = resume && (homeOrigins.get(history.state?.frameHome) || homeOrigin);
+  activeCategory = saved?.category || "all";
+  expandedCategory = saved?.expanded ?? null;
+  $("#search").value = saved?.query || "";
+  closeWorkspace();
+  document.title = "Frame — 素材工具台";
+  navigate("");
+  const dest = saved && $$("#home button, .sidebar button").find(el =>
+    el.dataset[saved.focus] === saved.id && el.offsetWidth);
+  if (saved) (dest || $("#search")).focus({preventScroll:true});
+  // A newly added Recent row can shift the target, especially on a phone.
+  const top = dest && saved.scroll > 0 && saved.offset !== null
+    ? scrollY + dest.getBoundingClientRect().top - saved.offset : saved?.scroll || 0;
+  window.scrollTo({top,behavior:"instant"});
+}
+function openRoute(id, trigger) {
+  return openTool(id === "mix-sheet" ? "mix" : id, activeCategory, null, id, trigger);
+}
+
+function openTool(id, sourceCategory = activeCategory, undoState, route = id, trigger) {
   const tool = tools.find((item) => item.id === id);
   if (!tool) return;
+  if (id === currentTool && !undoState) {
+    if (id === "mix") route === "mix-sheet" ? currentEditor.showSheet() : currentEditor.showClassic();
+    return currentEditor;
+  }
+  if (!currentTool) rememberHome(id, trigger);
+  else if (history.state?.frameFrom && homeOrigins.has(history.state.frameFrom))
+    homeOrigin = homeOrigins.get(history.state.frameFrom);
+  navigate(route);
   activeCategory =
     sourceCategory === "favorites" && favorites.has(id)
       ? "favorites"
@@ -19149,8 +21446,9 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
   toolController = new AbortController();
   $("#home").hidden = true;
   $("#workspace").hidden = false;
-  ({
+  const editor = ({
     compose: setupCompose,
+    preflight: () => setupPreflight(editorApi(), rows => openTool("smart").importChecked(rows)),
     mix: setupMix,
     rename: setupRename,
     smart: setupSmart,
@@ -19169,7 +21467,7 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
   toolStates.delete(id);
   if (state && undoEditor) undoEditor.restore(state);
   const presetEditor = undoEditor;
-  if (presetEditor && id !== "playable") setupAccountPresetUI({
+  if (presetEditor && !["playable", "preflight", "endcard"].includes(id)) setupAccountPresetUI({
     button: $("[data-account-preset-open]", $("#workspace")),
     tool: id,
     title: tool.name,
@@ -19208,11 +21506,13 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
   document.title = `${tool.name} — Frame`;
   recent = rememberTool(recent, id);
   saveTools(recentKey, recent);
-  history.replaceState(null, "", `#${id}`);
+  if (id === "mix" && !undoState) route === "mix-sheet" ? editor.showSheet() : editor.showClassic();
+  currentEditor = editor;
+  return editor;
 }
 document.addEventListener("click", (e) => {
   const target = e.target.closest("button,a");
-  if (!target) return;
+  if (!target || operationController) return;
   if (target.dataset.removeRecent) {
     const index = recent.indexOf(target.dataset.removeRecent);
     if (index < 0) return;
@@ -19225,11 +21525,11 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (target.dataset.navTool) {
-    openTool(target.dataset.navTool, target.dataset.navCategory);
+    openTool(target.dataset.navTool, target.dataset.navCategory, null, undefined, target);
     return;
   }
   if (target.dataset.open || target.dataset.recentTool) {
-    openTool(target.dataset.open || target.dataset.recentTool, activeCategory);
+    openRoute(target.dataset.open || target.dataset.recentTool, target);
     return;
   }
   if (target.dataset.category) {
@@ -19250,11 +21550,12 @@ document.addEventListener("click", (e) => {
       fromSidebar &&
       Boolean(expandedCategory);
     renderTools();
-    if (fromSidebar)
+    if (fromSidebar || !$("#filters").offsetWidth)
       $(`#nav-category-${category}`)?.focus({ preventScroll: true });
     else $(`#filters [data-category="${category}"]`)?.focus({ preventScroll: true });
     document.title = "Frame — 素材工具台";
-    history.replaceState(null, "", location.pathname);
+    navigate("");
+    if (fromSidebar) window.scrollTo({top:0,behavior:"instant"});
     return;
   }
   if (target.dataset.favorite) {
@@ -19269,7 +21570,14 @@ document.addEventListener("click", (e) => {
     return;
   }
   const action = target.dataset.action;
+  if (action === "batch-sheet") { openRoute("mix-sheet"); return; }
   if (action === "browse-tools") {
+    if (activeCategory !== "all" || $("#search").value) {
+      activeCategory = "all";
+      expandedCategory = null;
+      $("#search").value = "";
+      renderTools();
+    }
     $("#toolbox").scrollIntoView({
       block: "start",
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -19285,33 +21593,13 @@ document.addEventListener("click", (e) => {
     closeNavigationMenu(true);
     return;
   }
-  if (
-    action === "back" ||
-    action === "home" ||
-    target.classList.contains("brand")
-  ) {
+  if (action === "back" || action === "home" || target.matches(".brand,.mobile-brand")) {
     e.preventDefault();
-    if (action === "home" || target.classList.contains("brand")) {
-      activeCategory = "all";
-      $("#search").value = "";
-    }
-    closeWorkspace();
-    document.title = "Frame — 素材工具台";
-    history.replaceState(null, "", location.pathname);
-    if (target.classList.contains("brand"))
-      requestAnimationFrame(() =>
-        window.scrollTo({
-          top: 0,
-          behavior: window.matchMedia("(prefers-reduced-motion: reduce)")
-            .matches
-            ? "instant"
-            : "smooth",
-        }),
-      );
+    showHome(!target.matches(".brand,.mobile-brand"));
+    return;
   }
-  if (action === "undo") undoLastEdit();
+  if (action === "undo" || action === "redo") stepHistory(action);
   if (action === "help") $("#help-dialog").showModal();
-  if (action === "close-help") $("#help-dialog").close();
   if (action === "clear-recent") {
     recent = [];
     saveTools(recentKey, recent);
@@ -19393,10 +21681,12 @@ window.addEventListener("resize", positionNavigationMenu);
 $("#navigation").addEventListener("scroll", positionNavigationMenu);
 document.addEventListener("focusout", () => undoHistory.breakGroup(), true);
 document.addEventListener("keydown", (e) => {
-  if (!e.defaultPrevented && !e.isComposing && !e.shiftKey && !e.altKey &&
-      (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" &&
-      !e.target.closest('[contenteditable="true"], input[type="password"], #search, #chat-paste-content, #smart-option-form') &&
-      !$("dialog[open]") && undoLastEdit()) {
+  const key = e.key.toLowerCase();
+  const redo = (key === "z" && e.shiftKey) || (key === "y" && e.ctrlKey && !e.shiftKey);
+  if (!e.defaultPrevented && !e.isComposing && !e.altKey &&
+      (e.metaKey || e.ctrlKey) && (key === "z" || redo) &&
+      currentTool && !e.target.closest('[contenteditable="true"], input[type="password"], #search, #chat-paste-content, #smart-option-form') &&
+      !$("dialog[open]") && stepHistory(redo ? "redo" : "undo")) {
     e.preventDefault();
     return;
   }
@@ -19419,20 +21709,13 @@ document.addEventListener("keydown", (e) => {
 });
 function followToolLink() {
   if (operationController) {
-    history.replaceState(
-      null,
-      "",
-      currentTool ? `#${currentTool}` : location.pathname,
-    );
+    const sheet = currentTool === "mix" && $(".ms-view",$("#workspace"));
+    history.replaceState(null, "", location.pathname + location.search + (sheet ? "#mix-sheet" : currentTool ? "#" + currentTool : ""));
     return;
   }
   const id = location.hash.slice(1);
-  if (id === currentTool) return;
-  if (tools.some((tool) => tool.id === id)) openTool(id);
-  else if (currentTool) {
-    closeWorkspace();
-    document.title = "Frame — 素材工具台";
-  }
+  if (id === "mix-sheet" || tools.some(tool => tool.id === id)) openRoute(id);
+  else if (currentTool) showHome();
 }
 window.addEventListener("hashchange", followToolLink);
 
@@ -19447,24 +21730,10 @@ window.addEventListener("hashchange", followToolLink);
   const logoutBtn = $("#global-logout-btn");
   const loginBtn = $("#global-login-btn");
   const guestBtn = $("#auth-guest-btn");
-  const guestKey = "frame:guest-mode";
-
   if (!dialog) return;
 
-  function hasChosenGuest() {
-    try {
-      return sessionStorage.getItem(guestKey) === "1";
-    } catch {
-      return false;
-    }
-  }
-
+  // Guest access is already local. Only open sign-in on an explicit account action.
   function continueAsGuest() {
-    try {
-      sessionStorage.setItem(guestKey, "1");
-    } catch {
-      // The current page can still be used when storage is unavailable.
-    }
     dialog.close();
     loginBtn?.focus();
   }
@@ -19473,7 +21742,6 @@ window.addEventListener("hashchange", followToolLink);
     if (user && (user.name || user.email || user.id)) {
       if (profileBox) profileBox.hidden = false;
       if (loginBtn) loginBtn.hidden = true;
-      try { sessionStorage.removeItem(guestKey); } catch {}
       if (userName) userName.textContent = user.name || user.email || "已登录";
       if (user.picture && avatar) {
         avatar.src = user.picture;
@@ -19485,7 +21753,6 @@ window.addEventListener("hashchange", followToolLink);
     } else {
       if (profileBox) profileBox.hidden = true;
       if (loginBtn) loginBtn.hidden = false;
-      if (!hasChosenGuest() && !dialog.open) dialog.showModal();
     }
   }
 
@@ -19501,7 +21768,7 @@ window.addEventListener("hashchange", followToolLink);
   const chatGPTBtn = $("#auth-chatgpt-btn");
   let siteAuth = location.hostname.endsWith(".chatgpt.site");
   function siteAuthPath(action) {
-    const returnTo = currentTool ? "/#" + currentTool : "/";
+    const returnTo = currentTool ? "/" + location.hash : "/";
     return "/" + action + "-with-chatgpt?return_to=" + encodeURIComponent(returnTo);
   }
   function configureProvider() {
@@ -19614,6 +21881,14 @@ window.addEventListener("hashchange", followToolLink);
     console.warn("Auth config check error:", err);
   }
 })();
+const bench = setupWorkbench({
+  open: openRoute, renderRecent,
+  recent: () => recent, favorites: () => favorites, current: () => currentTool,
+  blocked: () => Boolean(operationController), icon, toast,
+});
+const library = setupFileLibrary({
+  open: openRoute, current: () => currentTool, blocked: () => Boolean(operationController), icon, toast,
+});
 hydrateIcons();
 renderTools();
 followToolLink();

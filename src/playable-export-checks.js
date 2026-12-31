@@ -252,6 +252,7 @@ export function triggerPlayableDownload(blob, filename, { document = globalThis.
   try { anchor.click(); }
   catch (error) { url.revokeObjectURL(href); throw error; }
   finally { anchor.remove(); }
+  document.dispatchEvent?.(new CustomEvent("frame:local-export", {detail:{blob, name:filename}}));
   // Safari can consume the object URL after the synchronous click has returned.
   defer(() => url.revokeObjectURL(href), 60_000);
 }

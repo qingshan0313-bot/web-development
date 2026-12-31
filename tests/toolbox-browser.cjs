@@ -62,7 +62,7 @@ async function checkToolbox(browser, width) {
   await page.keyboard.press("Home");
   assert.ok(await cards.first().evaluate(el => document.activeElement === el));
   await grid.locator("[data-favorite=timer]").click();
-  await page.locator("#filters [data-category=favorites]").click();
+  await page.locator(width > 950 ? "#nav-category-favorites" : "#filters [data-category=favorites]").click();
   assert.deepEqual(await grid.locator("h3").allTextContents(), ["数字计时器"]);
   await grid.locator("[data-favorite=timer]").click();
   assert.ok(await focused("#empty-state button"));

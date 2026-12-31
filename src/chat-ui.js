@@ -279,12 +279,10 @@ export function setupChatEditor(api) {
   actions.className = "chat-header-actions";
   actions.innerHTML = `<span id="chat-save-status">草稿已就绪</span><button id="export" class="button primary">${icon("download")}导出动画</button>`;
   $(".workspace-badge").replaceWith(actions);
-  $(".panel-heading small", $(".settings-panel")).textContent = "CHAT EDITOR";
   const summary = document.createElement("div");
   summary.id = "chat-project-summary";
   summary.className = "chat-project-summary";
   $(".preview-panel .panel-heading").append(summary);
-  $(".preview-panel .panel-heading small").remove();
 
   function render(time) {
     const config = schedule.config;

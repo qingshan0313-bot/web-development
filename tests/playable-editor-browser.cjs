@@ -6,7 +6,7 @@ const { chromium } = require("playwright");
 (async () => {
   const browser = await chromium.launch({ channel: "chrome", args: ["--mute-audio"] });
   try {
-    const base = process.env.FRAME_H5_EDITOR_URL || "http://127.0.0.1:4186/#playable";
+    const base = process.env.FRAME_H5_EDITOR_URL || new URL("/#playable", process.env.FRAME_URL || "http://127.0.0.1:4186/").href;
     const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, acceptDownloads: true });
     const page = await context.newPage();
     const exceptions = [];

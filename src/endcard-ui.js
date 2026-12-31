@@ -1,6 +1,6 @@
 import { paintMedia } from "./media-slot.js";
 import {
-  endcardScenes,
+  endcardScenes, sceneSnapshot, restoreScenes,
   openEndcardPlayer,
   useSimulatorShot,
   sharedFrameMaterials,
@@ -162,6 +162,7 @@ async function soundtrack(file, template, enabled) {
   scheduleCalls(ctx, await callBuffers(ctx, sounds), 0, !!file);
   return ctx.startRendering();
 }
+let lastCatalog, lastTab = 0, lastPosition = 0;
 export function setupEndcard({
   mountTool,
   field,
@@ -171,6 +172,7 @@ export function setupEndcard({
   toast,
   errorToast,
   runOperation,
+  registerUndo, recordEdit, beginUndoEdit,
   addCleanup,
   signal,
 }) {
@@ -291,12 +293,16 @@ export function setupEndcard({
  <a href="https://marketspark.yukework.com/characters/team" target="_blank" rel="noopener noreferrer">打开 Ad Spark 团队角色 ↗ · 返回选角粘贴图片</a><div id="ec-results"></div><div class="ec-row">${btn("ec-prev", "上一页")}<span id="ec-total"></span>${btn("ec-next", "下一页")}${btn("ec-add", "加入双列")}</div>
  ${up("ec-import", "导入授权图鉴 JSON", "application/json")}<p>可选缩略图（ID → 图片）：</p>${up("ec-thumbs", "导入缩略图 JSON", "application/json")}<p>图鉴数组字段：id、title、cn、region、gender、tags、url。图片需内嵌或支持跨域的 HTTPS 地址；翻页时会向图片源加载图片。</p></dialog>`,
   );
+  $("ec-job").setAttribute("aria-label","当前正片");
+  $("ec-version").setAttribute("aria-label","编辑版本");
+  $("ec-output").setAttribute("aria-label","导出范围");
+  $("ec-scope").setAttribute("aria-label","批量导出版本");
   let jobs = [newJob()],
     job = jobs[0],
     side = 0,
     cast = [],
     defaults = [],
-    catalog = roster(),
+    catalog = lastCatalog || roster(),
     page = 0,
     selected = new Set(),
     position = 0,
@@ -317,6 +323,7 @@ export function setupEndcard({
       draw();
     };
   }
+  let refreshSkins = () => {};
   function setupSkins() {
     const fields = {home:"双列／会话列表",chat:"自由聊天",call:"来电样式",locale:"界面语言"};
     const settings = $("ec-skin-settings");
@@ -368,6 +375,7 @@ export function setupEndcard({
         else showScene(key === "home" ? "双列选角" : fields[key]);
       };
     }
+    refreshSkins = refresh;
     refresh();
   }
   const remember = (blob, name) => {
@@ -386,18 +394,24 @@ export function setupEndcard({
     canvas.height = d.height;
     draw();
   };
-  const click = (id, fn) =>
-    ($(id).onclick = () => Promise.resolve().then(fn).catch(errorToast));
+  const click = (id, fn) => {
+    $(id).onclick = async () => {
+      const edit = ["ec-apply","ec-remove","ec-snap","ec-write","ec-undo","ec-mute","ec-reset",
+        "ec-add","ec-preset-add","ec-cta-add"].includes(id);
+      const finish = edit ? beginUndoEdit() : null;
+      try { await fn(); } catch (error) { if (!signal.aborted) errorToast(error); }
+      finally { finish?.(); }
+    };
+  };
   function files(id, fn) {
     $(id).onchange = async (e) => {
       const list = [...e.target.files];
       e.target.value = "";
-      if (list.length)
-        try {
-          await fn(list);
-        } catch (err) {
-          errorToast(err);
-        }
+      if (!list.length) return;
+      const finish = beginUndoEdit();
+      try { await fn(list); }
+      catch (err) { if (!signal.aborted) errorToast(err); }
+      finally { finish(); }
     };
   }
   function stop() {
@@ -415,6 +429,9 @@ export function setupEndcard({
     epoch++;
   }
   addCleanup(() => {
+    lastCatalog = catalog.filter(row => !row.presetKey);
+    lastTab = [...$("ec-tabs").children].findIndex(tab => tab.classList.contains("active"));
+    lastPosition = position;
     stop();
     soundContext?.close();
     previewTask?.abort();
@@ -463,7 +480,7 @@ export function setupEndcard({
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = title;
-    b.onclick = fn;
+    b.onclick = event => recordEdit(() => fn(event));
     parent.append(b);
     return b;
   }
@@ -769,7 +786,7 @@ export function setupEndcard({
     });
     draw();
   }
-  async function add(rows, append = false) {
+  async function add(rows, append = false, preload = false) {
     const loaded = await Promise.allSettled(
       rows.map(async (r) => ({
         ...r,
@@ -785,9 +802,12 @@ export function setupEndcard({
       .map((r) => r.value);
     if (!good.length) throw Error("角色图片无法加载，请确认图片源允许跨域读取");
     if (good.length < rows.length) toast("部分图片加载失败，已跳过");
-    if (append) cast.push(...good);
-    else cast.unshift(...good);
-    showCast();
+    if (!preload) {
+      if (append) cast.push(...good);
+      else cast.unshift(...good);
+      showCast();
+    }
+    return good;
   }
   document.addEventListener(
     "paste",
@@ -804,12 +824,14 @@ export function setupEndcard({
       if (!list.length) return;
       event.preventDefault();
       try {
+        const finish = beginUndoEdit();
         await add(
           list.map((f, i) => ({
             title: "角色 " + (cast.length + i + 1),
             url: f,
           })),
         );
+        finish();
         showScene("双列选角");
         toast("已添加 " + list.length + " 张角色图片");
       } catch (err) {
@@ -1108,18 +1130,14 @@ export function setupEndcard({
     for (const { file } of sharedFrameMaterials())
       button(
         "使用 " + file.name,
-        () => useMaterial(file).catch(errorToast),
+        () => {
+          const finish = beginUndoEdit();
+          useMaterial(file).catch(errorToast).finally(finish);
+        },
         $("ec-materials"),
       );
   }
-  document.addEventListener(
-    "frame:save-shared-material",
-    () =>
-      queueMicrotask(() => {
-        if (!signal.aborted) showMaterials();
-      }),
-    { signal },
-  );
+  document.addEventListener("frame:shared-materials-changed", showMaterials, {signal});
   files("ec-material-files", (list) => {
     for (const file of list) addFrameMaterial(file);
     showMaterials();
@@ -1297,6 +1315,45 @@ export function setupEndcard({
   $("ec-use-shots").checked = !!scenes.length;
   showScenes();
   showMaterials();
+  // Keep navigation and playback out of the undo queue. File and image objects
+  // stay local and are shared by reference between snapshots.
+  const controls = ["brand","cta","effects","quality","output","scope","theme","cue","use-shots",
+    "character-avatar","user-avatar"].map(id=>"#ec-"+id).join(",");
+  const workspace = $("workspace");
+  registerUndo({
+    controls,
+    capture: () => ({ jobs, current:jobs.indexOf(job), side, ui, cast, storyboard:sceneSnapshot() }),
+    restore(state) {
+      stop();
+      jobs = state.jobs;
+      side = state.side;
+      Object.assign(ui,state.ui);
+      cast = state.cast.length ? state.cast : [...defaults];
+      if (restoreScenes(state.storyboard)) {
+        $("ec-use-shots").checked = true;
+        $("ec-arrangement").open = true;
+      }
+      refreshSkins();
+      const keepPosition = position;
+      open(jobs[state.current] || jobs[0]).catch(error => { if (!signal.aborted) errorToast(error); });
+      $("ec-quality").onchange();
+      showCast();
+      showScenes();
+      draw(keepPosition);
+    },
+  });
+  const edits = new WeakMap();
+  for (const type of ["input","change"]) {
+    workspace.addEventListener(type, event => {
+      const el = event.target;
+      if (!el.matches("input,textarea,select") || el.type === "file" || el.id === "ec-seek" || el.closest("dialog")) return;
+      const key = type === "input" && !el.matches("select,[type=checkbox]") ? el : null;
+      edits.set(event, beginUndoEdit(key,true));
+    }, {capture:true,signal});
+    workspace.addEventListener(type, event => edits.get(event)?.(), {signal});
+  }
+  if (lastTab > 0) $("ec-tabs").children[lastTab]?.click();
+  if (lastPosition) draw(lastPosition);
   openEndcardPlayer(signal)
     .then(async player => {
       signal.throwIfAborted();
@@ -1306,9 +1363,11 @@ export function setupEndcard({
         ...row,id:"sim-" + i,cn:"",region:"",gender:"",tags:[],
       }));
       catalog = [...builtin, ...catalog];
-      await add(builtin, true);
+      const restored = cast.length ? [...cast] : null;
+      const newCards = await add(builtin, !restored, !!restored);
       signal.throwIfAborted();
-      defaults = cast.filter(card=>card.presetKey);
+      defaults = newCards.filter(card=>card.presetKey);
+      if (restored) showCast();
       outputActions.forEach(id => $(id).disabled = false);
     })
     .catch(err=>{

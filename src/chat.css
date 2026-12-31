@@ -793,3 +793,17 @@
 .chat-track-add { padding: 3px 8px; font-size: 11px; color: #24579f; }
 .chat-track-help { padding: 9px 14px; font-size: 12px; color: #53647c; overflow-wrap: anywhere; }
 .chat-track-ruler { touch-action: pan-y; cursor: ew-resize; }
+
+.chat-track-labels span {min-height:36px;padding-block:9px}
+.chat-track-ruler,.chat-track-lane {height:36px}
+.chat-track-clip {height:30px}
+.chat-track-clip:has(.chat-track-grip) {display:flex;align-items:stretch;overflow:hidden}
+.chat-track-clip:has(.chat-track-grip) .chat-track-clip-body {min-width:0;flex:1;padding-inline:6px}
+.chat-track-grip {position:relative;display:flex;align-items:center;justify-content:center;width:24px;flex:none}
+.chat-track-grip.start,.chat-track-grip.end {border:none}
+.chat-track-grip::before {content:"";width:3px;height:16px;border-radius:3px;background:currentColor;opacity:.55}
+.chat-track-grip:hover {background:#fff7}
+.chat-track-adjust {display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 12px 0}
+.chat-track-adjust :is(button,select) {min-height:36px;border-radius:8px;background:#f3f3f6;color:var(--ink);font-size:.83rem;border:none;padding:0 10px}
+.chat-track-adjust button:hover {color:var(--accent);background:var(--accent-soft)}
+@media(pointer:coarse) { .chat-track-adjust :is(button,select) {min-height:44px} }

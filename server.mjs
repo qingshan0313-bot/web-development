@@ -78,10 +78,13 @@ const server = http.createServer(async (request, response) => {
   try {
     url = new URL(request.url, "http://localhost");
     const pathname = decodeURIComponent(url.pathname);
-    file = path.resolve(
-      root,
-      "." + (pathname === "/" ? "/index.html" : pathname),
-    );
+    if (pathname === "/polybuzz-chat") {
+      response.writeHead(308, {Location: "/polybuzz-chat/" + url.search});
+      response.end();
+      return;
+    }
+    const directory = pathname === "/" || pathname === "/polybuzz-chat/";
+    file = path.resolve(root, "." + pathname + (directory ? "index.html" : ""));
   } catch {
     response.writeHead(400);
     response.end("Bad request");

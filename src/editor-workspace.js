@@ -34,6 +34,54 @@ export function mountEditorWorkspace(workspace, tool, signal) {
   }, {once:true});
   if (!panel || !settings) return;
 
+  // Stacked editors keep all fields in document order. A compact jump bar lets
+  // touch and keyboard users get back to the canvas without losing their place.
+  const jumps = document.createElement("nav");
+  jumps.className = "editor-jumps";
+  jumps.setAttribute("aria-label","编辑区域");
+  jumps.hidden = true;
+  const sections = [...layout.children].map(section => {
+    const heading = section.querySelector(".panel-heading");
+    const label = section === settings ? "设置" : section === panel ?
+      (heading?.firstChild?.textContent.trim() || "预览") : "工具";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    listen(button,"click",() => {
+      section.tabIndex = -1;
+      section.focus({preventScroll:true});
+      section.scrollIntoView({block:"start",behavior:"instant"});
+      markSection();
+    });
+    return {section,button};
+  });
+  layout.before(jumps);
+  function markSection() {
+    if (jumps.hidden) return;
+    const available = sections.filter(({section})=>section.offsetHeight);
+    const line = jumps.getBoundingClientRect().bottom + 28;
+    const visible = item => {
+      const rect = item.section.getBoundingClientRect();
+      return Math.min(innerHeight,rect.bottom) - Math.max(line,rect.top);
+    };
+    const largest = available.sort((a,b)=>visible(b)-visible(a))[0];
+    for (const item of sections) {
+      if (item === largest) item.button.setAttribute("aria-current","location");
+      else item.button.removeAttribute("aria-current");
+    }
+  }
+  function arrangeJumps() {
+    const stacked = !desktop.matches && Math.abs(settings.getBoundingClientRect().left-panel.getBoundingClientRect().left)<40;
+    jumps.hidden = !stacked;
+    if (!stacked) return;
+    const ordered = sections.filter(({section})=>section.offsetHeight)
+      .sort((a,b)=>a.section.getBoundingClientRect().top-b.section.getBoundingClientRect().top);
+    if (jumps.children.length !== ordered.length || ordered.some((item,i)=>jumps.children[i]!==item.button))
+      jumps.replaceChildren(...ordered.map(item=>item.button));
+    markSection();
+  }
+  listen(window,"scroll",markSection);
+  signal.addEventListener("abort",() => jumps.remove(),{once:true});
   const setFocus = enabled => {
     layout.classList.toggle("preview-only", enabled);
     focus.setAttribute("aria-pressed", String(enabled));
@@ -66,6 +114,7 @@ export function mountEditorWorkspace(workspace, tool, signal) {
     layout.append(grip);
   }
   function measure() {
+    arrangeJumps();
     if (!desktop.matches) return;
     panel.classList.toggle("fits-editor", panel.offsetHeight + 90 <= innerHeight);
     if (!resizable || layout.classList.contains("preview-only")) return;

@@ -1,4 +1,17 @@
 const pending = [];
+let arrival = 0;
+export function appendSimulatorShot(shot) {
+  pending.push({...shot,id:crypto.randomUUID(),arrival:++arrival});
+}
+export function sceneSnapshot() {
+  return { arrival, shots: pending };
+}
+export function restoreScenes(snapshot) {
+  // A scene sent from another tool after this edit is never discarded by Undo.
+  const incoming = pending.filter(shot => shot.arrival > snapshot.arrival);
+  pending.splice(0, pending.length, ...snapshot.shots, ...incoming);
+  return incoming.length;
+}
 const materials = [];
 export function endcardScenes() {
   return pending;
@@ -9,8 +22,12 @@ export function sharedFrameMaterials() {
 export function addFrameMaterial(file) {
   if (!(file instanceof File) || !/^(image|video|audio)\//.test(file.type))
     throw Error("请选择图片、视频或音频");
+  const old = materials.find(item => item.file === file);
+  if (old) return old;
+  if (materials.length >= 100) throw Error("素材库最多保留 100 项，请先移除不用的素材。");
   const item = { id: crypto.randomUUID(), file };
   materials.push(item);
+  document.dispatchEvent(new Event("frame:shared-materials-changed"));
   return item;
 }
 async function openPlayer(signal, template = false) {

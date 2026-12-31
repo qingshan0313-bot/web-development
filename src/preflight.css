@@ -131,3 +131,24 @@
   #pf-warning { margin-inline: 12px; }
   #pf-list .pf-empty { min-height: 180px; }
 }
+
+.pf-toolbar #pf-issue {min-width:135px;max-width:100%;min-height:36px;margin-left:auto;padding-left:12px;
+  border:1px solid var(--line);border-radius:9px;background-color:#f5f5f7;font-size:.85rem;color:var(--ink)}
+.pf-footer #pf-summary {margin-right:auto}
+.pf-results #pf-issue,.pf-results .pf-meta p,.pf-results .pf-meta input {font-size:.82rem}
+.pf-results #pf-filters {background:#f2f2f4;border-radius:10px;padding:3px}
+.pf-results #pf-filters button {border-radius:7px;font-size:.85rem;min-height:30px;color:#515155}
+.pf-results #pf-filters button[aria-pressed=true] {color:var(--ink);background:white;box-shadow:0 1px 3px #0002}
+#pf-review-text {width:100%;resize:vertical;padding:14px;line-height:1.5;border-radius:10px;
+  background:#f5f5f7;color:var(--ink);font-size:.9rem;border:1px solid var(--line)}
+#pf-copy-state {margin-right:auto;font-size:.85rem}
+@media(max-width:720px) {
+  .pf-results .pf-heading button,.pf-results #pf-filters button,.pf-toolbar #pf-issue {min-height:44px}
+  .pf-results .pf-heading button {min-width:36px}
+  .pf-results #pf-filters {width:100%;flex-wrap:nowrap}
+  .pf-results #pf-filters button {flex:1;white-space:nowrap;padding-inline:2px;font-size:.835rem}
+  .pf-toolbar #pf-issue {margin:0 auto 0 0;max-width:75%;font-size:1rem}
+  #pf-summary {width:100%}
+  .pf-footer .button {flex:1;padding-inline:5px}
+  #pf-review-text,.pf-results .pf-meta input {font-size:1rem}
+}

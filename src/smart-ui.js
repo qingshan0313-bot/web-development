@@ -214,28 +214,18 @@ export function setupSmartEditor(api) {
         `data-smart-setting="${key}" ${attrs}`,
       ),
     );
+  const frequent = new Set(["country","product","creator","channel"]);
   const uniformMarkup = () =>
-    SMART_FIELDS.map(
+    [...SMART_FIELDS].sort((a,b) => Number(frequent.has(b.id)) - Number(frequent.has(a.id))).map(
       (descriptor) =>
-        `<div class="smart-uniform-field"><div class="smart-field-heading"><label><input type="checkbox" data-smart-uniform-enable="${descriptor.id}" ${uniformEnabled.has(descriptor.id) ? "checked" : ""} aria-label="统一${escape(descriptor.label)}">${fieldCaption(descriptor)}</label>${newTagButton(descriptor)}</div>${fieldControl(descriptor, uniformValues[descriptor.id], "uniform", `统一${descriptor.label}的值`, "不统一")}</div>`,
+        `<div class="smart-uniform-field" data-uniform-key="${descriptor.id}"><div class="smart-field-heading"><label><input type="checkbox" data-smart-uniform-enable="${descriptor.id}" ${uniformEnabled.has(descriptor.id) ? "checked" : ""} aria-label="统一${escape(descriptor.label)}">${fieldCaption(descriptor)}</label>${newTagButton(descriptor)}</div>${fieldControl(descriptor, uniformValues[descriptor.id], "uniform", `统一${descriptor.label}的值`, "不统一")}</div>`,
     ).join("");
 
   mountTool(
     "smart",
     `<div class="smart-settings">
-      <section>${sectionHeading("01", "添加素材")}${upload("smart-files", "选择视频或图片", "拖入文件，支持多选 · 每批最多 100 个素材", "video/*,image/*,.mp4,.mov,.webm,.jpg,.jpeg,.png,.webp,.gif", true, true)}<p id="smart-import-status" class="smart-note" role="status"></p><p class="smart-note">原文件保留在本地。视频分析抽取 6 张画面，其中后半段 4 张用于判断角色性别。批量分析按列表顺序逐条处理。</p></section>
-      <section>${sectionHeading("02", "AI 连接")}
-        ${field("API Key", input("smart-api-key", session.apiKey, "password", 'autocomplete="off" spellcheck="false" placeholder="填写你的 API Key"'))}
-        <div class="smart-key-actions"><label class="smart-check"><input id="smart-remember-key" type="checkbox" ${session.rememberKey ? "checked" : ""}><span>在此浏览器记住 Key</span></label><button type="button" data-smart-action="clear-key">清除 Key</button></div>
-        ${field("识别模型 / 接入点 ID", input("smart-model", session.config.model, "text", 'autocomplete="off" placeholder="填写控制台已启用的模型或 ep-接入点 ID"'))}
-        ${field("Base URL", input("smart-base-url", session.config.baseURL, "url", `spellcheck="false" placeholder="${DEFAULT_BASE_URL}"`))}
-        <p class="smart-note">支持火山方舟及兼容 Chat Completions 的视觉模型。请填写当前账号已启用的模型。未配置 API 也可手动命名。</p>
-        <label class="smart-consent"><input id="smart-consent" type="checkbox"><span>允许将所选素材的抽帧图片发送到上方 API 进行分析<small>火山接口可经本应用服务转发，Key 仅用于调用；原文件和音频不上传。AI 调用使用你的账号额度，结果可手动修正。</small></span></label>
-        <button type="button" id="smart-analyze" class="button primary smart-full" data-smart-action="analyze">${icon("search")}分析所选素材</button>
-        <button type="button" id="smart-cancel" class="button secondary smart-full" data-smart-action="cancel" hidden>停止分析</button>
-        <div id="smart-analysis-progress" class="smart-progress" role="status" hidden><div class="smart-progress-track"><span></span></div><p></p></div>
-      </section>
-      <section>${sectionHeading("03", "命名规则")}
+      <section>${sectionHeading("01", "添加素材")}${upload("smart-files", "选择视频或图片", "拖入文件，支持多选 · 每批最多 100 个素材", "video/*,image/*,.mp4,.mov,.webm,.jpg,.jpeg,.png,.webp,.gif", true, true)}<p id="smart-import-status" class="smart-note" role="status"></p></section>
+      <section>${sectionHeading("02", "命名规则")}
         <div class="smart-field-pair">${settingInput("date", "日期 / YYMMDD", 'maxlength="10" inputmode="numeric"')}${settingInput("shorthand", "剪辑人 / 缩写", 'maxlength="32" placeholder="如 ZYY，代理填写公司名" title="制作人名字首字母；代理制作填写公司名称，与创意人字段分开。"')}</div>
         <label class="smart-check"><input type="checkbox" id="smart-original-sequence" checked><span>沿用原文件序号</span></label>
         <div class="smart-field-pair">${settingInput("start", "起始序号", 'min="0" max="999999" step="1"', "number")}${settingInput("padding", "序号位数", 'min="1" max="8" step="1"', "number")}</div>
@@ -265,10 +255,25 @@ export function setupSmartEditor(api) {
         <details class="smart-template-help"><summary>可用命名字段</summary><div class="smart-token-list">${[...SMART_FIELDS.map((descriptor) => [descriptor.id, descriptor.label]), ["date", "日期"], ["shorthand", "缩写"], ["sequence", "序号"], ["ratio", "比例"], ["duration", "时长"], ["resolution", "分辨率"], ["original", "原名"]].map(([id, label]) => `<button type="button" data-smart-action="insert-token" data-smart-token="${id}" title="插入 {${id}}">${escape(label)} <code>{${id}}</code></button>`).join("")}</div><p>空字段会自动省略，原扩展名保留。非法字符会清理，重复文件名会自动加序号。</p></details>
         <button type="button" class="smart-text-button" data-smart-action="reset-template">恢复默认模板</button>
       </section>
-      <p class="smart-note smart-session-note">文件和分析结果仅保留在当前标签页，切换工具不会丢失；刷新后需重新导入。建议及时导出命名清单。</p>
+      <details id="smart-ai" class="smart-disclosure">
+        <summary>AI 画面分析<small id="smart-ai-status">可选</small></summary>
+        <p class="smart-note">每个视频抽取 6 张画面，其中后半段 4 张用于判断角色性别。按列表顺序逐条分析。</p>
+        ${field("API Key", input("smart-api-key", session.apiKey, "password", 'autocomplete="off" spellcheck="false" placeholder="填写你的 API Key"'))}
+        <div class="smart-key-actions"><label class="smart-check"><input id="smart-remember-key" type="checkbox" ${session.rememberKey ? "checked" : ""}><span>在此浏览器记住 Key</span></label><button type="button" data-smart-action="clear-key">清除 Key</button></div>
+        ${field("识别模型 / 接入点 ID", input("smart-model", session.config.model, "text", 'autocomplete="off" placeholder="填写控制台已启用的模型或 ep-接入点 ID"'))}
+        ${field("Base URL", input("smart-base-url", session.config.baseURL, "url", `spellcheck="false" placeholder="${DEFAULT_BASE_URL}"`))}
+        <p class="smart-note">支持火山方舟及兼容 Chat Completions 的视觉模型。请填写当前账号已启用的模型。未配置 API 也可手动命名。</p>
+        <label class="smart-consent"><input id="smart-consent" type="checkbox"><span>允许将所选素材的抽帧图片发送到上方 API 进行分析<small>火山接口可经本应用服务转发，Key 仅用于调用；原文件和音频不上传。AI 调用使用你的账号额度，结果可手动修正。</small></span></label>
+        <button type="button" id="smart-analyze" class="button primary smart-full" data-smart-action="analyze">${icon("search")}分析所选素材</button>
+        <button type="button" id="smart-cancel" class="button secondary smart-full" data-smart-action="cancel" hidden>停止分析</button>
+        <div id="smart-analysis-progress" class="smart-progress" role="status" hidden><div class="smart-progress-track"><span></span></div><p></p></div>
+      </details>
+      <p class="smart-note smart-session-note">原文件保留在本地。刷新后需重新导入，请及时导出命名清单。</p>
     </div>`,
     `<div class="smart-output">
-      <section class="smart-uniform-section"><div class="smart-section-heading"><h3>统一修改</h3><button type="button" class="smart-text-button" data-smart-action="options">管理字段选项</button></div><p class="smart-note">勾选并填写字段后，待分析素材会自动预填。分析结果优先，逐条手动修改的字段会保留。要批量更改已分析的素材，可点「应用统一修改」。</p><div class="smart-uniform-grid">${uniformMarkup()}</div><div class="smart-uniform-actions"><select id="smart-uniform-scope" aria-label="统一修改范围"><option value="selected">应用到所选素材</option><option value="all">应用到全部素材</option></select><button type="button" class="button secondary" data-smart-action="apply-uniform">应用统一修改</button><button type="button" class="smart-text-button" data-smart-action="clear-uniform">清空统一设置</button><button type="button" class="button secondary" data-smart-action="presets" aria-haspopup="dialog" aria-controls="smart-presets-dialog">管理预设</button><div id="smart-quick-preset" class="smart-quick-preset" aria-label="快捷预设"><select id="smart-quick-list" aria-label="选择并载入预设" disabled><option value="">正在读取预设…</option></select><button type="button" class="button secondary" data-quick-action="load" disabled>载入</button><button type="button" class="button secondary" data-quick-action="new" disabled>新建</button><button type="button" class="button secondary" data-quick-action="overwrite" disabled>覆盖所选</button><button type="button" class="smart-text-button smart-quick-delete" data-quick-action="delete" disabled>删除</button><form class="smart-quick-form" hidden><input type="text" maxlength="60" placeholder="新预设名称" aria-label="新预设名称" required><button type="submit" class="button secondary">保存</button><button type="button" class="smart-text-button" data-quick-action="cancel-new">取消</button></form><span class="smart-quick-status smart-note" role="status" aria-live="polite"></span></div><button type="button" id="smart-account-btn" class="smart-text-button" data-smart-action="presets">Google 账号登录</button></div></section>
+      <section class="smart-uniform-section"><div class="smart-section-heading"><h3>统一修改</h3><button type="button" class="smart-text-button" data-smart-action="options">管理字段选项</button></div><p class="smart-note">填写后自动预填。AI 分析优先，逐条手改的内容会保留。</p><div class="smart-uniform-grid" id="uniform-fields">${uniformMarkup()}</div>
+        <button type="button" class="smart-text-button" aria-expanded="false" id="smart-more-fields" aria-controls="uniform-fields"></button>
+        <div class="smart-uniform-actions"><select id="smart-uniform-scope" aria-label="统一修改范围"><option value="selected">应用到所选素材</option><option value="all">应用到全部素材</option></select><button type="button" class="button secondary" data-smart-action="apply-uniform">应用统一修改</button><button type="button" class="smart-text-button" data-smart-action="clear-uniform">清空统一设置</button><button type="button" class="button secondary" data-smart-action="presets" aria-haspopup="dialog" aria-controls="smart-presets-dialog">管理预设</button></div><div class="smart-preset-shelf"><div id="smart-quick-preset" class="smart-quick-preset" aria-label="快捷预设"><select id="smart-quick-list" aria-label="选择并载入预设" disabled><option value="">正在读取预设…</option></select><button type="button" class="button secondary" data-quick-action="load" disabled>载入</button><button type="button" class="button secondary" data-quick-action="new" disabled>新建</button><button type="button" class="button secondary" data-quick-action="overwrite" disabled>覆盖所选</button><button type="button" class="smart-text-button smart-quick-delete" data-quick-action="delete" disabled>删除</button><form class="smart-quick-form" hidden><input type="text" maxlength="60" placeholder="新预设名称" aria-label="新预设名称" required><button type="submit" class="button secondary">保存</button><button type="button" class="smart-text-button" data-quick-action="cancel-new">取消</button></form><span class="smart-quick-status smart-note" role="status" aria-live="polite"></span></div><button type="button" id="smart-account-btn" class="smart-text-button" data-smart-action="presets">Google 账号登录</button></div></section>
       <div class="smart-range">
         <div><input id="smart-range" aria-label="按输出序号选择" placeholder="序号，如 1-10,13,15" maxlength="700">
           <button data-smart-action="range-only" type="button">仅选</button>
@@ -398,6 +403,8 @@ export function setupSmartEditor(api) {
   function quickMessage(message) { if (!hostedPresets) quickStatus.textContent = message; }
   function updateAccountUI() {
     const accountBtn = $("#smart-account-btn");
+    if (!hostedPresets) quick.hidden = !authConfig.user;
+    accountBtn.hidden = hostedPresets || !!authConfig.user;
     const accountBar = $("#smart-presets-account");
     const avatar = $("#smart-presets-avatar");
     const userName = $("#smart-presets-user-name");
@@ -796,10 +803,29 @@ export function setupSmartEditor(api) {
     });
   };
 
+  $("#smart-assets").addEventListener("click", event => {
+    if (event.target.closest("#smart-pick-start")) $("#smart-files").click();
+  }, {signal});
+  const moreFields = $("#smart-more-fields");
+  function fieldVisibility() {
+    const expanded = moreFields.getAttribute("aria-expanded") === "true";
+    const extra = $$(".smart-uniform-field", root).filter(field => !frequent.has(field.dataset.uniformKey));
+    const inactive = extra.filter(field => !uniformEnabled.has(field.dataset.uniformKey));
+    for (const field of extra) field.hidden = !expanded && inactive.includes(field);
+    moreFields.hidden = !inactive.length && !expanded;
+    moreFields.textContent = expanded ? "收起未选字段" : `更多字段（${inactive.length}）`;
+  }
+  moreFields.addEventListener("click", () => {
+    moreFields.setAttribute("aria-expanded", String(moreFields.getAttribute("aria-expanded") !== "true"));
+    fieldVisibility();
+  }, { signal });
   function syncControls() {
     if (signal.aborted) return;
     const selected = selectedAssets();
     const analyzing = Boolean(analysisController);
+    $("#smart-ai-status").textContent = analyzing ? "分析中" :
+      session.apiKey && $("#smart-consent").checked ? "已授权" : "可选";
+    fieldVisibility();
     for (const id of ["smart-api-key", "smart-model", "smart-base-url"])
       document.getElementById(id).disabled = analyzing;
     $("#smart-analyze").disabled =
@@ -1120,7 +1146,7 @@ export function setupSmartEditor(api) {
     } else {
       $("#smart-assets").innerHTML = assets.length
         ? assets.map(assetMarkup).join("")
-        : `<div class="smart-empty">${icon("file")}<strong>素材列表会显示在这里</strong><p>添加视频或图片后，可手动命名，也可使用 AI 补齐字段。</p></div>`;
+        : `<div class="smart-empty">${icon("file")}<strong>素材列表会显示在这里</strong><p>添加视频或图片后，可手动命名，也可使用 AI 补齐字段。</p><button type="button" id="smart-pick-start" class="button secondary">选择素材</button></div>`;
     }
     $("#smart-summary").hidden = !session.summary;
     $("#smart-summary").textContent = session.summary;
@@ -1667,6 +1693,8 @@ export function setupSmartEditor(api) {
       });
       renderAssets();
     } else if (target.dataset.smartUniformEnable) {
+      if (!target.checked && !frequent.has(target.dataset.smartUniformEnable))
+        moreFields.setAttribute("aria-expanded","true");
       target.checked
         ? uniformEnabled.add(target.dataset.smartUniformEnable)
         : uniformEnabled.delete(target.dataset.smartUniformEnable);

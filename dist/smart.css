@@ -1094,3 +1094,75 @@
 .smart-quick-delete:not(:disabled) { color:#a33e3e; }
 .smart-quick-preset :is(select,input,button):focus-visible { outline:2px solid #1265ff; outline-offset:2px; }
 @media(max-width:620px) { .smart-quick-preset { flex:1 1 100%; } .smart-quick-preset #smart-quick-list { flex:1 1 140px; } }
+
+.smart-range, .smart-range > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.smart-range {
+  justify-content: space-between;
+  padding: 16px 24px 0;
+  flex-wrap: wrap;
+}
+.smart-range > div { min-width: 0; flex: 1; max-width: 350px; flex-basis: 235px; }
+#smart-range {
+  width: 100%;
+  min-width: 0;
+  border-radius: 7px;
+  border: 1px solid #dfe1e5;
+  background: #fafbfc;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.smart-range button {
+  flex: none;
+  font-size: 11px;
+  background: var(--accent-soft);
+  color: #175ad6;
+  padding: 8px 11px;
+  border-radius: 8px;
+}
+.smart-range button:hover { background: #deebff; }
+@media(max-width: 720px) {
+  .smart-range { padding: 15px 14px 0; }
+  .smart-range > div { gap: 6px; }
+}
+
+/* Keep frequently changed naming options in view even when AI is unused. */
+.smart-settings .smart-note:empty,.smart-preset-shelf:has(> [hidden]+[hidden]) {display:none}
+.smart-settings > section + section {margin-top:20px;padding-top:20px}
+.smart-disclosure {border-top:1px solid var(--line);margin-top:18px;padding-top:5px}
+.smart-disclosure summary {display:flex;align-items:center;gap:7px;cursor:pointer;min-height:44px;font-weight:600;font-size:.9rem;list-style:none}
+.smart-disclosure summary::-webkit-details-marker {display:none}
+.smart-disclosure summary::before {content:"";width:7px;height:7px;transform:rotate(45deg);border:solid var(--muted);border-width:1.6px 1.6px 0 0;margin:0 5px 0 2px}
+.smart-disclosure[open] summary::before {transform:rotate(135deg)}
+.smart-disclosure summary small {margin-left:auto;font-weight:400;color:var(--muted)}
+.smart-settings .smart-session-note {margin-bottom:0}
+.smart-output .smart-uniform-section {padding:20px 22px}
+.smart-uniform-section .smart-section-heading {margin:0}
+.smart-uniform-section .smart-section-heading h3,.smart-settings .smart-section-heading h3 {font-size:.94rem}
+.smart-uniform-section .smart-field-heading,.smart-uniform-section .smart-field-caption {font-size:.80rem;color:#505055}
+.smart-output .smart-uniform-field :is(select,input[type=text]),.smart-output .smart-uniform-actions select,.smart-quick-preset select {font-size:.82rem;border-radius:8px;min-height:36px}
+.smart-output .smart-uniform-field:has(input:checked) .smart-field-caption {color:var(--accent)}
+.smart-output .smart-uniform-actions {margin-top:5px}
+.smart-output .smart-text-button,.smart-output .smart-uniform-actions .button,.smart-preset-shelf .button {font-size:.79rem;min-height:35px}
+#smart-more-fields {color:var(--accent);padding:0;font-size:.82rem}
+#smart-more-fields::after {content:"";display:inline-block;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-3px) rotate(45deg);margin-left:6px}
+#smart-more-fields[aria-expanded=true]::after {transform:rotate(225deg)}
+.smart-preset-shelf {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px}
+.smart-output .smart-empty {min-height:215px;background:#f7f7f9;color:var(--muted);padding:22px;gap:8px}
+.smart-output .smart-empty strong {font-size:1rem;color:var(--ink);font-weight:600}
+.smart-output .smart-empty p {font-size:.845rem;line-height:1.55}
+#smart-pick-start {margin-top:6px}
+#smart-quick-list {border:1px solid var(--line);padding-left:10px;color:var(--ink);background-color:var(--paper)}
+@media (max-width:720px) {
+  .smart-output .smart-uniform-section {padding:15px}
+  .smart-output .smart-text-button,#smart-more-fields,.smart-disclosure summary {min-height:44px}
+  .smart-uniform-grid .smart-field-heading {align-items:center;min-height:34px}
+}
+
+
+.smart-settings .smart-check:has(#smart-original-sequence) {min-height:35px;margin-bottom:7px;font-size:.8rem}
+.smart-output .smart-preset-shelf:not(:has(.smart-quick-preset:not([hidden]))) {display:none}
+.smart-workspace .smart-settings > section:nth-of-type(2) .field {margin-bottom:12px}

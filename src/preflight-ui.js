@@ -1,7 +1,7 @@
 import { download } from "./media.js";
 import { disposeVideo } from "./video.js";
 import { inspectVideo } from "./preflight-media.js";
-import { preflightDefaults, inspectBatch, preflightCsv } from "./preflight-model.js";
+import { preflightDefaults, inspectBatch, preflightCsv, reviewScope, reviewSummary, issueLabels } from "./preflight-model.js";
 
 const storageKey = "frame-preflight-rules-v1";
 const resolutions = [
@@ -9,13 +9,14 @@ const resolutions = [
   ["1080x1080", "方形  ·  1080 × 1080"], ["1080x1350", "竖屏  ·  1080 × 1350"],
   ["720x1280", "竖屏  ·  720 × 1280"], ["", "不限尺寸"],
 ];
+const generatedFiles = new WeakMap();
 const filters = { all: "全部", issues: "需复核", passed: "通过" };
 
 export function setupPreflight(api, sendToNaming) {
   const { mountTool, upload, field, select, input, icon, on, signal, toast,
     escapeHTML: escape, registerUndo, recordEdit, addCleanup } = api;
   const $ = selector => document.querySelector(selector);
-  let entries = [], filter = "all", job = null, report = null;
+  let entries = [], filter = "all", issue = "", job = null, report = null, replaceAt = -1;
   const numeric = (id, label, hint, max, step = 1) =>
     field(label, input("pf-" + id, preflightDefaults[id], "number", `min="0" max="${max}" step="${step}" required`), hint);
   const margins = [["top", "上", 10], ["bottom", "下", 22], ["left", "左", 6], ["right", "右", 15]];
@@ -38,10 +39,17 @@ export function setupPreflight(api, sendToNaming) {
     <button id="pf-send" class="button primary" disabled>转到智能命名</button>
     <p class="pf-hint">仅转入通过的成片。文件留在浏览器内，刷新后需重新添加。</p>
   </div>`, `<section class="pf-results">
-    <div class="pf-toolbar" tabindex="-1"><div id="pf-filters" role="group" aria-label="筛选结果"></div><button id="pf-clear">清空</button></div>
+    <div class="pf-toolbar" tabindex="-1"><div id="pf-filters" role="group" aria-label="筛选结果"></div><select id="pf-issue" aria-label="按问题类型筛选" hidden></select><button id="pf-clear">清空</button></div>
+    <input id="pf-replacement" type="file" accept="video/*,.mp4,.mov,.webm" hidden>
     <p id="pf-warning" role="status" hidden></p>
     <div id="pf-list"></div>
-    <div class="pf-footer"><span id="pf-summary" role="status"></span><button id="pf-csv" class="button secondary" disabled>导出清单</button></div>
+    <div class="pf-footer"><span id="pf-summary" role="status"></span><button id="pf-copy" class="button secondary" hidden>返工摘要</button><button id="pf-csv" class="button secondary" disabled>导出清单</button></div>
+    <dialog class="bench-dialog" id="pf-summary-dialog" aria-labelledby="pf-review-title">
+      <div class="bench-title"><h2 id="pf-review-title">返工摘要</h2><form method="dialog"><button class="bar-icon" aria-label="关闭返工摘要">${icon("close")}</button></form></div>
+      <p>只列出当前筛选内的待复核项和相关漏号。可编辑后复制。</p>
+      <textarea id="pf-review-text" rows="9" aria-label="待复制的返工摘要"></textarea>
+      <div class="bench-actions"><span id="pf-copy-state" role="status"></span><button class="button primary" id="pf-copy-now">复制摘要</button></div>
+    </dialog>
     <dialog id="pf-viewer" aria-labelledby="pf-title">
       <div class="pf-heading"><strong id="pf-title"></strong><button id="pf-close" aria-label="关闭预览">${icon("close")}</button></div>
       <div class="pf-stage"><div id="pf-picture"><video playsinline controls preload="metadata"></video><div id="pf-mask"></div></div></div>
@@ -87,6 +95,7 @@ export function setupPreflight(api, sendToNaming) {
       <div class="pf-heading"><span class="pf-id">${String(index + 1).padStart(2, "0")}</span>
         <strong title="${escape(file.name)}">${escape(file.name)}</strong>
         <span class="pf-tag ${issues.length ? "review" : ""}">${issues.length ? "需复核" : "通过"}</span>
+        <button data-recheck title="替换并重新检查，保留备注" aria-label="替换并重检 ${escape(file.name)}">${icon("refresh")}</button>
         <button data-remove aria-label="移除 ${escape(file.name)}">${icon("trash")}</button></div>
       <div class="pf-body">
         ${frames.length ? `<div class="pf-film">${frames.map((frame, i) =>
@@ -99,10 +108,8 @@ export function setupPreflight(api, sendToNaming) {
       </div></article>`;
   }
 
-  function visibleRows() {
-    if (filter === "passed") return report.passed;
-    if (filter === "issues") return report.rows.filter(row => row.issues.length);
-    return report.rows;
+  function scope() {
+    return report ? reviewScope(report,filter,issue) : {rows:[],missing:[]};
   }
 
   function render() {
@@ -114,7 +121,18 @@ export function setupPreflight(api, sendToNaming) {
       report = null;
       warning = error.message;
     }
-    const rows = report ? visibleRows() : [];
+    const picker = $("#pf-issue");
+    const options = Object.keys(issueLabels).filter(key => report?.counts[key] || (key === "sequence" && report?.missing.length));
+    if (!options.includes(issue) || filter === "passed") issue = "";
+    picker.replaceChildren(new Option("所有问题类型",""),...options.map(key =>
+      new Option(issueLabels[key]+" · " + report.counts[key] +
+        (key === "sequence" && report.missing.length ? "，漏 " + report.missing.length : ""),key)));
+    picker.value = issue;
+    picker.hidden = filter === "passed" || !options.length;
+    const {rows,missing} = scope();
+    $("#pf-copy").hidden = !reviewSummary({rows,missing});
+    $("#pf-copy").disabled = !!job;
+    if (report && !missing.length) warning = "";
     const count = entries.length, passed = report?.passed.length ?? 0;
     const counts = { all: count, passed, issues: report ? count - passed : 0 };
     for (const id of Object.keys(filters)) {
@@ -132,7 +150,8 @@ export function setupPreflight(api, sendToNaming) {
     $("#pf-summary").textContent = count ? `显示 ${rows.length} / ${count} 条 · 抽检不覆盖全片` : "视频不上传 · 不修改原件";
     $("#pf-send").textContent = passed ? `将 ${passed} 条通过项转入智能命名` : "转到智能命名";
     $("#pf-csv").textContent = filter === "issues" ? "导出返工清单" : filter === "passed" ? "导出通过清单" : "导出全部 CSV";
-    $("#pf-csv").disabled = !!job || !(rows.length || (filter !== "passed" && report?.missing.length));
+    if (issue) $("#pf-csv").textContent = "导出筛选结果";
+    $("#pf-csv").disabled = !!job || !(rows.length || missing.length);
     $("#pf-clear").disabled = !!job || !count;
     $("#pf-send").disabled = !!job || !passed;
     $("#pf-files").disabled = !!job;
@@ -140,9 +159,9 @@ export function setupPreflight(api, sendToNaming) {
     $("#pf-list").inert = !!job;
   }
 
-  async function addFiles(files) {
+  async function addFiles(files, replacement = -1) {
     if (job || !files.length) return;
-    if (entries.length + files.length > 100) return toast("每批最多 100 条，请分批添加。");
+    if (replacement < 0 && entries.length + files.length > 100) return toast("每批最多 100 条，请分批添加。");
     const controller = new AbortController();
     job = controller;
     const stop = AbortSignal.any([signal, controller.signal]);
@@ -152,20 +171,51 @@ export function setupPreflight(api, sendToNaming) {
       for (const [i, file] of files.entries()) {
         $("#pf-progress span").textContent = `检查 ${i + 1} / ${files.length} · ${file.name}`;
         $("#pf-progress progress").value = i / files.length;
-        added.push(await inspectVideo(file, [...entries, ...added], stop));
+        added.push(await inspectVideo(file, [...entries.filter((_,i)=>i!==replacement), ...added], stop));
         stop.throwIfAborted();
       }
-      recordEdit(() => entries.push(...added));
+      if (replacement >= 0) {
+        if (added[0].error) return toast("新文件无法读取，已保留原片。");
+        const previous = entries[replacement];
+        recordEdit(() => { entries[replacement] = {...added[0],note:previous.note}; });
+        toast(previous.note ? "已重检，原返工备注仍保留，确认后可清空。" : "已替换并重新检查。");
+      } else {
+        recordEdit(() => entries.push(...added));
+      }
       filter = "all";
-      $("#pf-list").scrollTop = 0;
+      issue = "";
+      if (replacement < 0) $("#pf-list").scrollTop = 0;
     } catch (error) {
       if (!stop.aborted) toast(error.message);
     } finally {
       if (!signal.aborted && job === controller) {
         job = null;
         render();
+        if (replacement >= 0) $(`#pf-list [data-index="${replacement}"] [data-recheck]`)?.focus();
       }
     }
+  }
+
+  function checkOutputs(results) {
+    const existing = new Set(entries.map(row => row.file));
+    const files = [];
+    for (const {blob,name} of results) {
+      if (!blob?.size) continue;
+      if (!generatedFiles.has(blob)) generatedFiles.set(blob,new Map());
+      const cached = generatedFiles.get(blob);
+      if (!cached.has(name)) cached.set(name,new File([blob],name,{type:blob.type || "video/mp4"}));
+      const file = cached.get(name);
+      if (existing.has(file)) continue;
+      files.push(file);
+      existing.add(file);
+    }
+    filter = "all";
+    issue = "";
+    if (!files.length) {
+      render();
+      return toast("这些成片已经在本次质检中。");
+    }
+    return addFiles(files);
   }
 
   function cancel() {
@@ -223,16 +273,32 @@ export function setupPreflight(api, sendToNaming) {
     const button = event.target.closest("[data-filter]");
     if (!button) return;
     filter = button.dataset.filter;
+    issue = "";
     render();
     $("#pf-list").scrollTop = 0;
     $(`[data-filter="${filter}"]`).focus({ preventScroll: true });
+  });
+  on($("#pf-issue"), "change", event => {
+    issue = event.target.value;
+    render();
+    $("#pf-list").scrollTop = 0;
+  });
+  on($("#pf-replacement"), "change", event => {
+    const file = event.target.files[0], index = replaceAt;
+    replaceAt = -1;
+    event.target.value = "";
+    if (file && entries[index]) void addFiles([file],index);
   });
   on($("#pf-list"), "click", event => {
     const button = event.target.closest("button");
     if (!button || job) return;
     if (button.id === "pf-add") return $("#pf-files").click();
     const i = Number(button.closest("[data-index]").dataset.index);
-    if (button.hasAttribute("data-remove")) { entries.splice(i, 1); render(); }
+    if (button.hasAttribute("data-recheck")) {
+      replaceAt = i;
+      $("#pf-replacement").click();
+    }
+    else if (button.hasAttribute("data-remove")) { entries.splice(i, 1); render(); }
     else if (button.hasAttribute("data-frame")) preview(entries[i], Number(button.dataset.frame));
   });
   on($("#pf-list"), "input", event => {
@@ -245,16 +311,37 @@ export function setupPreflight(api, sendToNaming) {
   });
   on($("#pf-clear"), "click", () => { entries = []; filter = "all"; render(); });
   on($("#pf-csv"), "click", () => {
-    const csv = preflightCsv(visibleRows(), filter === "passed" ? [] : report.missing);
-    download(new Blob([csv], { type: "text/csv;charset=utf-8" }), `Frame_成片质检_${filters[filter]}.csv`);
+    const {rows,missing} = scope();
+    const csv = preflightCsv(rows,missing);
+    download(new Blob([csv], { type: "text/csv;charset=utf-8" }), `Frame_成片质检_${issueLabels[issue] || filters[filter]}.csv`);
   });
+  const summaryDialog = $("#pf-summary-dialog");
+  const reviewText = $("#pf-review-text");
+  $("#pf-copy").addEventListener("click", () => {
+    reviewText.value = reviewSummary(scope());
+    $("#pf-copy-state").textContent = "";
+    summaryDialog.showModal();
+    $("#pf-copy-now").focus();
+  },{signal});
+  $("#pf-copy-now").addEventListener("click", async () => {
+    const status = $("#pf-copy-state");
+    try {
+      await navigator.clipboard.writeText(reviewText.value);
+      status.textContent = "已复制";
+    } catch {
+      reviewText.focus();
+      reviewText.select();
+      status.textContent = "文本已选中，请手动复制。";
+    }
+  },{signal});
   $("#pf-send").addEventListener("click", () => {
     if (report?.passed.length) sendToNaming(report.passed);
   }, { signal });
   registerUndo({
     controls: "#pf-rules input, #pf-rules select",
     capture: () => entries,
-    restore(state) { cancel(); entries = state; filter = "all"; render(); },
+    restore(state) { cancel(); entries = state; filter = "all"; issue = ""; render(); },
   });
   render();
+  return {checkOutputs};
 }

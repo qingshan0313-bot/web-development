@@ -25,26 +25,33 @@ function sameState(left, right) {
   return false;
 }
 
+// Keep one snapshot per edit. Capture the live inverse on travel so late media
+// loads are included and a reversible edit never retains two copies by default.
 export function createUndoHistory(limit = 50) {
-  const entries = [];
+  const undo = [], redo = [];
   let mergeKey = null;
   return {
-    get latest() { return entries.at(-1); },
+    get latest() { return undo.at(-1); },
+    get next() { return redo.at(-1); },
     breakGroup() { mergeKey = null; },
     record(tool, before, after, key) {
       if (sameState(before, after)) return;
-      const previous = entries.at(-1);
+      redo.length = 0;
+      const previous = undo.at(-1);
       if (key && key === mergeKey && previous?.tool === tool) {
-        if (sameState(previous.before, after)) entries.pop();
-      } else {
-        entries.push({ tool, before });
-        if (entries.length > limit) entries.shift();
+        if (sameState(previous.state, after)) { undo.pop(); mergeKey = null; }
+        return;
       }
+      undo.push({ tool, state: before });
+      if (undo.length > limit) undo.shift();
       mergeKey = key || null;
     },
-    pop() {
+    step(direction, current) {
       mergeKey = null;
-      return entries.pop();
+      const [from, to] = direction === "redo" ? [redo, undo] : [undo, redo];
+      const entry = from.pop();
+      if (entry) to.push({ tool: entry.tool, state: current });
+      return entry;
     },
   };
 }

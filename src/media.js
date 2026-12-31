@@ -1,5 +1,5 @@
 /** Browser-local file helpers. No runtime dependencies or network requests. */
-export function download(blob, filename = "download") {
+export function download(blob, filename = "download", record = true) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -8,6 +8,7 @@ export function download(blob, filename = "download") {
   document.body.append(link);
   link.click();
   link.remove();
+  if (record) document.dispatchEvent(new CustomEvent("frame:local-export", {detail:{blob, name:filename}}));
   // Keep the URL alive while the browser hands the download to the OS.
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }

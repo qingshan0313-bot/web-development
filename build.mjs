@@ -12,6 +12,7 @@ const browserFiles = [
   "index.html",
   "styles.css",
   "editor-workspace.css",
+  "workbench.css",
   "chat.css",
   "choice.css",
   "mix.css",
@@ -26,6 +27,8 @@ const modules = [
   "editor-workspace",
   "media-slot",
   "tool-catalog",
+  "workbench-art",
+  "workbench",
   "subtitle-model",
   "undo-history",
   "media",
@@ -53,6 +56,7 @@ const modules = [
   "endcard-model",
   "endcard-paint",
   "endcard-scenes",
+  "workbench-files",
   "endcard-ui",
   "mix-preview",
   "mix-sheet-model",
@@ -83,6 +87,7 @@ function connectImports(code) {
   );
 }
 await mkdir(browserOutput, { recursive: true });
+await cp(new URL("src/covers/", root), new URL("covers/", browserOutput), {recursive:true});
 await cp(new URL("polybuzz-chat/", new URL("src/", root)), new URL("polybuzz-chat/", browserOutput), { recursive: true });
 // The editor still uses ordered classic scripts in development. Both deployment
 // targets receive the identical content-fingerprinted app shell.

@@ -1,6 +1,7 @@
 import { mixTransitionSpan, mixSeamAmount, paintMixTransition } from "./mix-model.js";
 import { withProResEncoder } from "./prores-export.js";
 import { loadMediabunny } from "./media-libraries.js";
+import { previewColorSpace } from "./video.js";
 
 const SAMPLE_RATE = 48000;
 const AUDIO_CHUNK = SAMPLE_RATE / 2;
@@ -542,6 +543,17 @@ export async function joinVideos(
         throw new Error(
           `浏览器无法读取第 ${index + 1} 段画面，请使用可解码的 MP4 或 WebM。`,
         );
+      const native = previewColorSpace(clip.file);
+      if (native) {
+        // This version of Mediabunny caches a per-track decoder config. Only
+        // fill missing fields in this local Input, leaving tagged sources alone.
+        const config = await video.getDecoderConfig();
+        if (config && !config.colorSpace?.matrix && !Object.isFrozen(config)) {
+          const hint = {...config.colorSpace};
+          for (const key of ["matrix","primaries","transfer","fullRange"]) hint[key] ??= native[key];
+          config.colorSpace = hint;
+        }
+      }
       const duration = await input.computeDuration();
       check(signal);
       if (

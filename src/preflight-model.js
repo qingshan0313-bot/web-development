@@ -36,6 +36,11 @@ export function nearBlack(pixels) {
   return dark * 4 > pixels.length * 0.98;
 }
 
+export const issueLabels = {
+  unreadable:"读取失败", dimensions:"画面尺寸", duration:"时长", bitrate:"码率", audio:"音轨",
+  black:"疑似黑帧", size:"文件大小", duplicate:"重复内容", sequence:"序号", note:"人工返工",
+};
+
 export function inspectBatch(entries, rules) {
   const expected = expectedSequence(rules.range);
   const numbered = entries.map(entry => fileSequence(entry.file.name));
@@ -43,40 +48,64 @@ export function inspectBatch(entries, rules) {
   const rows = entries.map((entry, index) => {
     const { file, metadata, error, group, frames, note } = entry;
     const sequence = numbered[index];
-    const issues = [];
-    if (error) issues.push(error);
+    const issues = [], issueCodes = [];
+    const flag = (code, text) => { issues.push(text); issueCodes.push(code); };
+    if (error) flag("unreadable", error);
     if (metadata) {
       const { width, height, duration, bitrate, audio } = metadata;
       if (rules.resolution && rules.resolution !== `${width}x${height}`)
-        issues.push(`尺寸应为 ${rules.resolution.replace("x", " × ")}`);
+        flag("dimensions", `尺寸应为 ${rules.resolution.replace("x", " × ")}`);
       if (rules.duration && duration > rules.duration + 0.001)
-        issues.push(`时长超过 ${rules.duration} 秒`);
+        flag("duration", `时长超过 ${rules.duration} 秒`);
       if (rules.bitrate) {
-        if (!bitrate) issues.push("无法确认视频码率");
+        if (!bitrate) flag("bitrate", "无法确认视频码率");
         else if (Math.abs(bitrate - rules.bitrate) * 100 > rules.bitrate * rules.tolerance)
-          issues.push(`码率${bitrate < rules.bitrate ? "偏低" : "偏高"}（目标 ${rules.bitrate} ±${rules.tolerance}%）`);
+          flag("bitrate", `码率${bitrate < rules.bitrate ? "偏低" : "偏高"}（目标 ${rules.bitrate} ±${rules.tolerance}%）`);
       }
-      if (rules.requireAudio && !audio) issues.push(audio === false ? "缺少音轨" : "无法确认音轨");
+      if (rules.requireAudio && !audio) flag("audio", audio === false ? "缺少音轨" : "无法确认音轨");
       if (rules.checkDark) {
         const dark = frames.filter(frame => frame.dark).map(frame => frame.label);
-        if (dark.length) issues.push(`疑似黑帧：${dark.join("、")}`);
+        if (dark.length) flag("black", `疑似黑帧：${dark.join("、")}`);
       }
     }
-    if (rules.size && file.size > rules.size * 1024 * 1024) issues.push(`文件超过 ${rules.size} MB`);
-    if (seen.has(group)) issues.push(`与第 ${seen.get(group)} 条内容相同`);
+    if (rules.size && file.size > rules.size * 1024 * 1024) flag("size", `文件超过 ${rules.size} MB`);
+    if (seen.has(group)) flag("duplicate", `与第 ${seen.get(group)} 条内容相同`);
     else if (group != null) seen.set(group, index + 1);
     if (expected.length) {
-      if (sequence === null) issues.push("未找到序号");
-      else if (!expected.includes(sequence)) issues.push(`序号 ${sequence} 超出范围`);
+      if (sequence === null) flag("sequence", "未找到序号");
+      else if (!expected.includes(sequence)) flag("sequence", `序号 ${sequence} 超出范围`);
       else if (numbered.indexOf(sequence) !== numbered.lastIndexOf(sequence))
-        issues.push(`序号 ${sequence} 重复`);
+        flag("sequence", `序号 ${sequence} 重复`);
     }
-    if (note?.trim()) issues.push("人工返工");
-    return { ...entry, index, sequence, issues };
+    if (note?.trim()) flag("note", "人工返工");
+    return { ...entry, index, sequence, issues, issueCodes };
   });
   const missing = expected.filter(n => !numbered.includes(n));
   const passed = rows.filter(row => !row.issues.length);
-  return { rows, missing, passed };
+  const counts = Object.fromEntries(Object.keys(issueLabels).map(key =>
+    [key, rows.filter(row => row.issueCodes.includes(key)).length]));
+  return { rows, missing, passed, counts };
+}
+
+export function reviewScope(report, filter = "all", code = "") {
+  if (filter === "passed") return {rows:report.passed, missing:[]};
+  const rows = report.rows.filter(row => (!code || row.issueCodes.includes(code)) &&
+    (filter !== "issues" || row.issues.length));
+  return { rows, missing: !code || code === "sequence" ? report.missing : [] };
+}
+
+export function reviewSummary({rows,missing}) {
+  const items = rows.filter(row => row.issues.length);
+  const safe = value => String(value || "").replace(/[\r\n\t]+/g," ").trim();
+  if (!items.length && !missing.length) return "";
+  const lines = [`成片复核 · ${items.length} 条待检查`];
+  if (missing.length) lines.push("漏号 " + missing.join("、"));
+  for (const {file, issues, note} of items) {
+    const reasons = issues.filter(reason => reason !== "人工返工");
+    if (note?.trim()) reasons.push("备注 " + safe(note));
+    lines.push(safe(file.name) + "  ·  " + reasons.map(safe).join(" / "));
+  }
+  return lines.join("\n");
 }
 
 export function preflightCsv(rows, missing) {

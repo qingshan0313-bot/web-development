@@ -27,6 +27,9 @@ async function present(blob,name,container=document.querySelector('.export'),fee
  const box=document.createElement('section');box.id='downloadReady';box.className='download-result';
  const info=document.createElement('p');info.textContent=name+' · '+(blob.size/1024/1024).toFixed(2)+' MB';box.append(info);
  const auto=container.matches('.export');
+ if(auto && window.parent !== window && location.search.includes('frame')) {
+  window.parent.postMessage({type:'frame:chat-export',blob,name},location.origin);
+ }
  const link=document.createElement('a');link.className='downloadlink';link.download=name;link.href=url;
  link.textContent=auto?'重新下载':'下载项目';
  link.onclick=()=>status('已发起下载，请查看浏览器下载列表。未收到文件可重新下载。',record);

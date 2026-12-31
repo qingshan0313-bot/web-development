@@ -18,59 +18,60 @@
     <link rel="stylesheet" href="smart.css" />
     <link rel="stylesheet" href="preflight.css" />
     <link rel="stylesheet" href="editor-workspace.css" />
+    <link rel="stylesheet" href="workbench.css" />
     <script type="module" src="spark.js"></script>
     <script src="app.bundle.js" defer></script>
   </head>
   <body>
     <div class="app-shell">
       <aside id="tool-navigation" class="sidebar" aria-label="主导航">
-        <a class="brand" href="#" aria-label="Frame 素材工具台 · 返回首页顶部"
-          ><span class="brand-mark"
-            ><svg viewBox="0 0 24 24">
-              <path
-                d="M8 4H4v5M16 4h4v5M4 15v5h4M20 15v5h-4M9 9h6v6H9z"
-              /></svg></span
-          ><span>Frame<span class="brand-caption">素材工具台</span></span></a
-        >
-        <div class="nav-label">工作空间</div>
-        <nav id="navigation"></nav>
+        <a class="brand" href="#" aria-label="Frame 素材工作台首页">
+          <img src="icon.svg" width="34" height="34" alt=""><span>Frame</span>
+        </a>
+        <nav id="navigation" aria-label="工作空间"></nav>
+        <div id="recent-tools" class="recent-tools" hidden>
+          <div class="recent-title"><span>最近使用</span>
+            <button type="button" data-action="clear-recent" aria-label="清空最近使用的工具记录" title="清空最近使用">清空</button>
+          </div>
+          <div id="recent-list"></div>
+        </div>
         <div class="sidebar-bottom">
-          <span class="privacy-symbol" data-icon="shield"></span
-          ><strong>在本地，安心创作</strong>
-          <p>原文件保留在本地<br />智能命名可选 AI 分析</p>
-          <span class="version">QS STUDIO <i>v0.1</i></span>
+          <button type="button" class="nav-item" data-action="shortcuts"><span data-icon="keyboard"></span>键盘快捷键<kbd>?</kbd></button>
+          <div class="privacy-note"><span data-icon="shield"></span><div><strong>本机处理</strong><span>在线 AI 需单独授权</span></div></div>
         </div>
       </aside>
       <div class="main-shell">
         <header class="topbar">
+          <button type="button" id="home-navigation" class="bar-icon" aria-label="显示或隐藏侧边栏" aria-controls="tool-navigation" data-icon="sidebar" aria-expanded="true"></button>
+          <strong class="home-title">工作台</strong>
           <button class="editor-chrome" id="editor-navigation" aria-label="工具导航" aria-controls="tool-navigation" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16M5.5 9h.5m-.5 3h.5"/></svg></button>
           <div class="breadcrumb">
-            <a href="#" data-action="home" aria-label="QS STUDIO · 返回工作台"
-              >QS STUDIO</a
-            >
-            <span>/</span>
+            <a href="#" data-action="home" aria-label="返回工作台"><span data-icon="back"></span>工作台</a>
+            <span aria-hidden="true">/</span>
             <strong id="breadcrumb-current">工作台</strong>
           </div>
+          <a class="mobile-brand" href="#" aria-label="Frame 首页"><img src="icon.svg" width="29" height="29" alt=""><span>Frame</span></a>
+          <button type="button" class="command-trigger" title="快速打开工具和操作" aria-label="快速打开" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K" data-action="command">
+            <span data-icon="search"></span><span>快速打开</span><kbd data-command-key aria-hidden="true">⌘ K</kbd>
+          </button>
           <div class="topbar-right">
+            <div class="history-pair">
+              <button id="undo" type="button" aria-label="撤销" class="undo-button" data-action="undo" aria-keyshortcuts="Control+Z Meta+Z" title="撤销" data-icon="undo" disabled></button>
+              <button id="redo" type="button" aria-label="重做" class="undo-button" data-action="redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" title="重做" data-icon="redo" disabled></button>
+            </div>
+            <button type="button" class="import-main button primary" aria-label="导入素材" data-import><span data-icon="plus"></span>导入素材</button>
             <button class="editor-chrome" id="editor-focus" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg><span>专注预览</span></button>
-            <button class="button secondary mini" id="spark-open">Ad Spark</button>
+            <button type="button" id="spark-open" title="Ad Spark 创意助手" aria-label="Ad Spark 创意助手" aria-haspopup="dialog"><span data-icon="spark"></span><span>Ad Spark</span></button>
+            <button type="button" class="bar-icon library-trigger" data-library="inputs" aria-label="素材库" title="素材库" aria-haspopup="dialog"><span data-icon="folder"></span><i data-library-badge="inputs" hidden></i></button>
+            <button type="button" class="bar-icon exports-trigger" data-library="outputs" aria-label="导出记录" title="导出记录" aria-haspopup="dialog"><span data-icon="download"></span><i data-library-badge="outputs" hidden></i></button>
+            <button type="button" class="bar-icon help-button" aria-label="使用说明" title="使用说明" data-action="help" data-icon="help" aria-haspopup="dialog"></button>
+            <span id="processing-label" class="toolbox-sr">浏览器处理</span>
             <div id="global-user-profile" class="global-user-profile" hidden>
               <img id="global-user-avatar" class="global-user-avatar" alt="" hidden />
               <span id="global-user-name"></span>
               <button id="global-logout-btn" type="button" class="button secondary mini">退出</button>
             </div>
-            <button id="global-login-btn" type="button" class="button secondary mini global-login-button" aria-haspopup="dialog" aria-controls="auth-gate-dialog" hidden>登录</button>
-            <button id="undo" type="button" class="button secondary undo-button"
-              data-action="undo" aria-keyshortcuts="Control+Z Meta+Z"
-              title="撤销（Ctrl / ⌘ + Z）" disabled>撤销</button>
-            <span class="local-status"
-              ><i></i><span id="processing-label">浏览器处理</span></span
-            ><button
-              class="icon-button help-button"
-              aria-label="使用说明"
-              data-action="help"
-              data-icon="help"
-            ></button>
+            <button id="global-login-btn" type="button" class="button secondary mini global-login-button" aria-haspopup="dialog" aria-controls="auth-gate-dialog" hidden><span data-icon="account"></span>登录</button>
           </div>
         </header>
 
@@ -78,11 +79,9 @@
         <dialog id="auth-gate-dialog" class="auth-gate-dialog" aria-labelledby="auth-gate-title" aria-describedby="auth-gate-description">
           <div class="auth-gate-content">
             <div class="auth-gate-brand">
-              <span class="brand-mark">
-                <svg viewBox="0 0 24 24"><path d="M8 4H4v5M16 4h4v5M4 15v5h4M20 15v5h-4M9 9h6v6H9z"/></svg>
-              </span>
-              <h2 id="auth-gate-title">欢迎使用 Frame 素材工具台</h2>
-              <p id="auth-gate-description">可以先使用工作台；保存和跨设备载入账号预设需要登录。</p>
+              <img src="icon.svg" width="42" height="42" alt="">
+              <h2 id="auth-gate-title">登录 Frame</h2>
+              <p id="auth-gate-description">登录后可以保存预设，在其他设备上继续使用。</p>
             </div>
             <div id="auth-gate-status" class="auth-gate-status" role="status"></div>
             <div class="auth-gate-actions">
@@ -99,49 +98,29 @@
           </div>
         </dialog>
         <main id="home" class="home">
-          <section class="hero production-start" aria-label="快速制作">
-            <div><span class="eyebrow"><i></i> FRAME / PRODUCTION</span>
-              <h1>素材工作台</h1></div>
-            <div class="hero-actions">
-              <button class="button primary hero-button ms-launch" data-action="batch-sheet">按表出片 <span data-icon="arrow"></span></button>
-              <button class="button secondary hero-button" data-open="preflight">成片质检</button>
-              <button class="button secondary hero-button" data-open="smart">智能命名</button>
-              <button class="button secondary hero-button" data-action="browse-tools" aria-controls="toolbox">全部工具</button>
+          <section class="launchpad" aria-labelledby="launch-title">
+            <div class="launch-heading">
+              <h1 id="launch-title">快速开始</h1>
+              <button class="customize-launch" type="button" aria-label="编辑快捷入口" data-action="customize" aria-haspopup="dialog" title="自定义快捷入口"><span data-icon="tune"></span><span>编辑快捷入口</span></button>
             </div>
+            <div id="launchers" role="group" aria-label="快捷入口"></div>
           </section>
-          <section
-            id="toolbox"
-            class="tool-section"
-            aria-labelledby="section-title"
-          >
+          <section id="toolbox" class="tool-section" aria-labelledby="section-title">
             <div class="section-heading">
-              <div>
-                <div class="section-kicker">THE TOOLBOX</div>
-                <h2 id="section-title">工作台</h2>
+              <h2 id="section-title">全部工具</h2>
+              <div id="filters" class="filters" role="group" aria-label="工具分类"></div>
+              <label class="search">
+                <span data-icon="search"></span>
+                <input id="search" type="search" placeholder="搜索工具或格式" aria-keyshortcuts="/" aria-controls="tool-grid" aria-describedby="search-help" autocomplete="off" enterkeyhint="go" aria-label="搜索工具"/>
+                <kbd id="search-shortcut" aria-hidden="true">/</kbd>
+              </label>
+              <div class="view-picker" role="group" aria-label="工具显示方式">
+                <button type="button" data-view="grid" aria-label="网格视图" title="网格视图" data-icon="grid" aria-pressed="true"></button>
+                <button type="button" data-view="list" aria-label="列表视图" title="列表视图" data-icon="list" aria-pressed="false"></button>
               </div>
-              <label class="search"
-                ><span data-icon="search"></span
-                ><input
-                  id="search"
-                  type="search"
-                  placeholder="搜索工具、用途或格式"
-                  aria-keyshortcuts="/"
-                  aria-controls="tool-grid"
-                  aria-describedby="search-help"
-                  autocomplete="off"
-                  enterkeyhint="go"
-                  aria-label="搜索工具"
-                /><kbd id="search-shortcut" aria-hidden="true">/</kbd></label
-              >
             </div>
             <span id="search-help" class="toolbox-sr">可用空格组合关键词。按回车打开首个搜索结果，按向下键选择工具，按 Escape 清空搜索。</span>
             <span id="search-status" class="toolbox-sr" role="status"></span>
-            <div id="filters" class="filters" role="group" aria-label="工具分类"></div>
-            <div id="recent-tools" class="recent-tools" hidden>
-              <span><span data-icon="timer"></span>最近使用</span>
-              <div id="recent-list"></div>
-              <button type="button" data-action="clear-recent" aria-label="清空最近使用的工具记录">清空</button>
-            </div>
             <div id="tool-grid" class="tool-grid"></div>
             <div id="empty-state" class="empty-state" hidden>
               <span data-icon="search"></span>
@@ -153,10 +132,8 @@
             </div>
           </section>
           <footer class="footer">
-            <span>FRAME <i>/</i> 让创作回归简单。</span
-            ><span
-              ><span id="tool-total">11</span> 个工具 · 原文件保留在本地</span
-            >
+            <button type="button" class="foot-link" data-action="browse-tools" aria-controls="toolbox">回到全部工具</button>
+            <span class="drop-tip">支持拖入本地素材<span class="toolbox-sr"> · 共 <span id="tool-total">15</span> 个工具</span></span><button type="button" class="foot-link mobile-guide" data-action="help">使用说明</button>
           </footer>
         </main>
         <main id="workspace" class="workspace" hidden>
@@ -189,46 +166,53 @@
         </script>
       </div>
     </div>
-    <dialog id="help-dialog" class="help-dialog">
-      <button
-        class="icon-button dialog-close"
-        data-action="close-help"
-        aria-label="关闭说明"
-        data-icon="close"
-      ></button
-      ><span class="eyebrow">MADE FOR YOUR WORKFLOW</span>
-      <h2>打开工具，即刻开始。</h2>
-      <p>
-        选择一个工具，调整参数，预览并导出。媒体加工与打包在浏览器完成，刷新后需要重新选择文件。智能命名可选择发送抽帧画面进行
-        AI 分析。
-      </p>
-      <ul>
-        <li>
-          <strong>查找工具</strong>：按 / 搜索，多个关键词用空格分隔。按回车打开首项，用方向键选择，按 Esc 返回搜索框。「最近使用」仅在本机记录最近打开的四个工具，可随时清空。
-        </li>
-        <li>
-          <strong>视频与动画</strong>：导出 MP4、MOV 或 WebM。MP4 使用
-          H.264，MOV 使用 ProRes 4444 并支持透明通道；视频合成保留原声。
-        </li>
-        <li>
-          <strong>批量制作</strong
-          >：将片头与成片按规则配对、裁剪和拼接，批量下载。
-        </li>
-        <li>
-          <strong>图片与设计</strong>：导出
-          PNG；支持相纸图、透明气泡与图片取色。
-        </li>
-        <li>
-          <strong>素材与效率</strong>：批量重命名与智能命名下载 ZIP
-          副本，智能命名还可导出 CSV 清单；字幕编辑导出 SRT。
-        </li>
-      </ul>
-      <p>
-        智能命名的 AI 分析需填写自己的 API Key 和视觉模型
-        ID，确认发送画面后才会调用；未配置也可手动命名。原视频、音频不上传，未接入云端素材存储。推荐使用新版
-        Chrome 或 Edge。
-      </p>
-      <button class="button primary" data-action="close-help">开始使用</button>
+    <dialog id="launch-settings" class="bench-dialog" aria-labelledby="launch-edit-title">
+      <form method="dialog">
+        <div class="bench-title"><h2 id="launch-edit-title">自定义快捷入口</h2><button class="bar-icon" value="cancel" aria-label="关闭" data-icon="close"></button></div>
+        <p>选择工作台最上方的四个工具。更改仅保存在当前浏览器。</p>
+        <div id="launch-fields"></div>
+        <div class="bench-actions">
+          <button id="launch-default" type="button">恢复默认</button>
+          <button type="submit" class="button secondary" value="cancel">取消</button>
+          <button type="submit" class="button primary" value="save">保存</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="quick-open" class="bench-dialog" aria-label="快速打开">
+      <div class="quick-search">
+        <span data-icon="search"></span>
+        <input type="text" id="quick-input" role="combobox" aria-label="搜索工具和操作" aria-controls="quick-options" aria-expanded="true" aria-autocomplete="list" placeholder="查找工具或操作…" autocomplete="off" spellcheck="false" autofocus>
+        <button class="bar-icon" aria-label="关闭" data-icon="close"></button>
+      </div>
+      <div id="quick-options" role="listbox" aria-label="搜索结果"></div>
+      <div id="quick-hint"><span>↑ ↓ 选择</span><span>↵ 打开</span><span>Esc 关闭</span></div>
+    </dialog>
+    <dialog id="keyboard-help" class="bench-dialog" aria-labelledby="keyboard-title">
+      <div class="bench-title"><h2 id="keyboard-title">键盘快捷键</h2><form method="dialog"><button class="bar-icon" aria-label="关闭" data-icon="close"></button></form></div>
+      <dl id="keyboard-map"></dl>
+    </dialog>
+    <dialog id="help-dialog" class="bench-dialog" aria-labelledby="help-title">
+      <div class="bench-title">
+        <h2 id="help-title">使用 Frame</h2>
+        <form method="dialog"><button class="bar-icon" aria-label="关闭说明" data-icon="close"></button></form>
+      </div>
+      <div class="guide-list">
+        <section><h3>找到常用工具</h3>
+          <p>点按「编辑快捷入口」可更换首页的四个工具。按 <kbd data-command-key>⌘ K</kbd> 快速打开工具和操作，按 <kbd>?</kbd> 查看全部快捷键。</p>
+        </section>
+        <section><h3>在工具之间传递文件</h3>
+          <p>将文件拖到工作台，或点按「导入素材」。在素材库中勾选文件，选择目标工具并打开。导出记录可重新下载。两处内容刷新后都会清空，请先保存成品。</p>
+        </section>
+        <section><h3>批量交付</h3>
+          <p>在「按表出片」中导入清单并匹配文件。生成后点按「转到质检」，可以逐条替换后重检，再将通过项交给智能命名。抽帧检查可能漏掉短暂问题，交付前请回看成片。</p>
+        </section>
+        <section><h3>处理多语言字幕</h3>
+          <p>导入 UTF-8 编码的 SRT 或 WebVTT，按行粘贴译文即可打包。WebVTT 保留时间码和纯文本，不保留样式与位置。</p>
+        </section>
+        <section><h3>本地处理与在线功能</h3>
+          <p>本地编辑无需登录。使用智能命名的 AI 分析前，请先确认将要发送的抽帧画面。Ad Spark 和账号预设需要联网。</p>
+        </section>
+      </div>
     </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <dialog id="portrait" class="help-dialog" aria-label="试玩画面适配">

@@ -108,7 +108,12 @@ export function setupChatMultitrack({ root, on, getSchedule, seek, pause, curren
     <button type="button" class="button secondary mini" data-ct-fit>适应全部</button>
     <button type="button" class="button secondary mini" data-ct-reset>恢复自动节奏</button></div>
     <div class="chat-track-viewport" tabindex="0" aria-label="滚动浏览时间轴"><div class="chat-track-grid"><div class="chat-track-labels"></div><div class="chat-track-stage"><div class="chat-track-lanes"></div><div class="chat-track-playhead" aria-hidden="true"></div></div></div></div>
-    <div class="chat-track-help" aria-live="polite">点击定位。拖动片段移动，两端调整时长；也可用方向键按 0.1 秒调整。</div>`;
+    <div class="chat-track-adjust" hidden>
+      <select data-ct-part aria-label="调整片段"><option value="move">移动片段</option><option value="start">调整起点</option><option value="end">调整终点</option></select>
+      <button type="button" data-ct-step="-0.1" aria-label="提前 0.1 秒">− 0.1 秒</button>
+      <button type="button" data-ct-step="0.1" aria-label="延后 0.1 秒">＋ 0.1 秒</button>
+    </div>
+    <div class="chat-track-help" aria-live="polite">点按片段定位或微调。拖动片段可移动，方向键每次调整 0.1 秒。</div>`;
   const find = sel => root.querySelector(sel);
   const viewport = find(".chat-track-viewport");
   const stage = find(".chat-track-stage");
@@ -116,6 +121,8 @@ export function setupChatMultitrack({ root, on, getSchedule, seek, pause, curren
   const lanes = find(".chat-track-lanes");
   const help = find(".chat-track-help");
   const head = find(".chat-track-playhead");
+  const adjust = find(".chat-track-adjust");
+  const part = find("[data-ct-part]");
   const zoom = find("[data-ct-zoom]");
   const grip = (edge, hint) => `<button type="button" class="chat-track-grip ${edge}" data-ct-edge="${edge}" aria-label="${hint}" title="${hint}"></button>`;
   let px = 52, selected = "", drag, scrubPointer = null, skipClick = false;
@@ -123,11 +130,12 @@ export function setupChatMultitrack({ root, on, getSchedule, seek, pause, curren
   const position = time => { head.style.transform = `translateX(${time * px}px)`; };
   const title = c => `${c.label} · ${clock(c.start)}–${clock(c.end)}`;
   const key = c => `${c.track}:${c.id}`;
+  const wide = c => (c.end - c.start) * px >= (c.track === "message" ? 52 : 76);
   const piece = c => `<div class="chat-track-clip ${c.track} ${c.side || ""}${key(c) === selected ? " selected" : ""}" data-ct-clip="${key(c)}"
       style="left:${c.start * px}px;width:${Math.max(4, (c.end - c.start) * px)}px" title="${safeText(title(c))}">
-      ${c.track !== "message" ? grip("start", `调整${c.track === "typing" ? "打字" : "背景"}起点`) : ""}
+      ${wide(c) && c.track !== "message" ? grip("start", `调整${c.track === "typing" ? "打字" : "背景"}起点`) : ""}
       <button type="button" class="chat-track-clip-body" data-ct-edge="move" aria-pressed="${key(c) === selected}">${safeText(c.label)}</button>
-      ${grip("end", c.track === "typing" ? "调整打字终点" : c.track === "message" ? "调整气泡消失时间" : "调整背景终点")}</div>`;
+      ${wide(c) ? grip("end", c.track === "typing" ? "调整打字终点" : c.track === "message" ? "调整气泡消失时间" : "调整背景终点") : ""}</div>`;
   const byKey = id => {
     const clips = clipValues();
     return [...clips.typing, ...clips.messages, ...(hasImage() ? [clips.background] : [])].find(c => key(c) === id);
@@ -140,7 +148,7 @@ export function setupChatMultitrack({ root, on, getSchedule, seek, pause, curren
     const end = s.duration + 1.5;
     stage.style.width = `${Math.max(220, end * px)}px`;
     stage.style.setProperty("--chat-tick-width", `${px * step}px`);
-    labels.innerHTML = `<span>时间</span><span>逐字输入</span><span style="height:${rows * 28}px">消息</span><span>背景</span>`;
+    labels.innerHTML = `<span>时间</span><span>逐字输入</span><span style="height:${rows * 36}px">消息</span><span>背景</span>`;
     lanes.innerHTML = `<div class="chat-track-ruler">${Array.from({ length: Math.floor(end / step) + 1 }, (_, i) =>
       `<span style="left:${i * step * px}px">${clock(i * step)}</span>`).join("")}</div>
       <div class="chat-track-lane">${c.typing.map(piece).join("")}</div>
@@ -149,9 +157,17 @@ export function setupChatMultitrack({ root, on, getSchedule, seek, pause, curren
       </div><div class="chat-track-end" style="left:${s.duration * px}px" aria-hidden="true"></div>`;
     find("[data-ct-hold]").value = s.config.endHold;
     position(currentTime());
+    const clip = selected && byKey(selected);
+    adjust.hidden = !clip;
+    if (clip) help.textContent = title(clip);
+    else if (selected) { selected = ""; help.textContent = "请选择需要调整的片段。"; }
   }
   function selectClip(clip) {
+    if (selected !== key(clip)) part.value = "move";
     selected = key(clip);
+    adjust.hidden = false;
+    part.querySelector('[value="start"]').disabled = clip.track === "message";
+    if (part.selectedOptions[0]?.disabled) part.value = "move";
     for (const el of lanes.querySelectorAll("[data-ct-clip]")) {
       const active = el.dataset.ctClip === selected;
       el.classList.toggle("selected", active);
@@ -161,6 +177,16 @@ export function setupChatMultitrack({ root, on, getSchedule, seek, pause, curren
   }
   const plan = (clip, edge, delta) => planChatTrackEdit(getSchedule(), clip, edge, delta, {
     snap: find("[data-ct-opt=snap]").checked, magnet: find("[data-ct-opt=magnet]").checked, threshold: 7 / px,
+  });
+  on(adjust, "click", event => {
+    const button = event.target.closest("button");
+    const clip = byKey(selected);
+    if (!button || !clip) return;
+    pause();
+    const draft = planChatTrackEdit(getSchedule(), clip, part.value, Number(button.dataset.ctStep),
+      {snap:false,magnet:find("[data-ct-opt=magnet]").checked});
+    if (draft && Math.abs(draft.delta) >= .01) commit(clip,draft);
+    else help.textContent = "已到当前片段的可调整边界。";
   });
   on(zoom, "input", () => { px = Number(zoom.value); refresh(); });
   on(find("[data-ct-fit]"), "click", () => {
@@ -186,6 +212,7 @@ export function setupChatMultitrack({ root, on, getSchedule, seek, pause, curren
       return;
     }
     selectClip(clip); pause();
+    part.value = control.dataset.ctEdge;
     stage.setPointerCapture(e.pointerId);
     drag = { clip, edge: control.dataset.ctEdge, el, pointerId: e.pointerId, x: e.clientX, scroll: viewport.scrollLeft, draft: null };
   });

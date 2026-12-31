@@ -1,6 +1,26 @@
 import { convertVideoBlob, exportCanvasVideo } from "./video-export.js";
 
 const videoResources = new WeakMap();
+const previewColors = new WeakMap();
+
+// Keep only the browser's color description, never the decoder frame. For
+// untagged SD clips native playback may use BT.601 while WebCodecs assumes 709.
+export function previewColorSpace(file) {
+  return previewColors.get(file);
+}
+function rememberPreviewColor(file, video) {
+  if (typeof VideoFrame !== "function" || previewColors.has(file)) return;
+  let frame;
+  try {
+    frame = new VideoFrame(video);
+    const colors = frame.colorSpace.toJSON();
+    if (colors.matrix && colors.matrix !== "rgb") previewColors.set(file, colors);
+  } catch {
+    // Some browsers will not expose the first frame until the first seek.
+  } finally {
+    frame?.close();
+  }
+}
 
 function abortError() {
   return new DOMException("已取消视频导出", "AbortError");
@@ -90,6 +110,7 @@ export function loadVideo(file, { signal } = {}) {
         video.currentTime = 0;
         return;
       }
+      rememberPreviewColor(file, video);
       cleanListeners();
       resolve(video);
     };

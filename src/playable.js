@@ -274,7 +274,7 @@ export function setupPlayable({
       : k === "logo"
         ? "image/jpeg,image/png,image/webp"
         : "audio/*";
-  const local = ["localhost", "127.0.0.1"].includes(location.hostname);
+  const local = ["localhost", "127.0.0.1"].includes(location.hostname) && new URLSearchParams(location.search).has("local-media");
   const sceneFields = (m) => template(m) ? Object.fromEntries(templateFields(m).map(([key, label]) => [key, label])) : ({
     ...sceneLabels[m],
     brand: "品牌名",

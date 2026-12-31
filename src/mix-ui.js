@@ -181,7 +181,7 @@ export function setupMixEditor(api) {
     <p class="setting-hint">每条组合保存加入时的裁剪、音量和输出设置。修改参数后，重新添加组合即可。一次最多保留 50 条待处理任务。</p>
     <button type="button" id="mix-export" class="button primary mix-full" data-mix-action="export">${icon("download")}生成并下载所选组合</button><p id="mix-export-hint" class="mix-export-hint" role="status"></p></div>
     </section><p class="mix-local-note">素材仅保留在当前标签页，刷新后需重新选择。生成文件请及时下载；制作记录只保存在此浏览器，不含视频文件。</p></div>`,
-    `<div class="mix-output">${mixSheetMarkup()}${mixPreviewMarkup(icon)}<section class="mix-queue-section ms-classic"><div class="mix-section-heading"><h3>组合队列</h3><small id="mix-queue-count"></small></div><div class="mix-list-toolbar mix-queue-toolbar"><button type="button" data-mix-action="select-queue">选择待处理</button><button type="button" data-mix-action="remove-queue">移除所选</button><button type="button" data-mix-action="download-all" id="mix-download-all" hidden>下载已生成文件</button></div><p id="mix-summary" class="mix-summary" role="status" hidden></p><div id="mix-queue" class="mix-queue"></div></section>
+    `<div class="mix-output">${mixSheetMarkup()}${mixPreviewMarkup(icon)}<section class="mix-queue-section ms-classic"><div class="mix-section-heading"><h3>组合队列</h3><small id="mix-queue-count"></small></div><div class="mix-list-toolbar mix-queue-toolbar"><button type="button" data-mix-action="select-queue">选择待处理</button><button type="button" data-mix-action="remove-queue">移除所选</button><button type="button" data-mix-action="check" id="mix-check" hidden>转到质检</button><button type="button" data-mix-action="download-all" id="mix-download-all" hidden>下载已生成文件</button></div><p id="mix-summary" class="mix-summary" role="status" hidden></p><div id="mix-queue" class="mix-queue"></div></section>
     <section class="mix-records-section ms-classic"><div class="mix-section-heading"><h3>制作记录</h3><small id="mix-record-count"></small></div><div class="mix-list-toolbar"><button type="button" data-mix-action="export-records">导出记录 JSON</button><button type="button" data-mix-action="import-records">导入记录 JSON</button><input id="mix-record-file" type="file" accept=".json,application/json" hidden></div><p class="mix-record-note">显示最近 50 条，最多保留 500 条。标为完成用于跟踪制作进度，不代表已经下载文件。</p><p id="mix-storage-warning" class="mix-summary mix-warning" role="status" hidden></p><div id="mix-records" class="mix-records"></div></section></div>`,
   );
 
@@ -313,7 +313,7 @@ export function setupMixEditor(api) {
       ordered: "按素材列表从上到下配对，两组选择数量需相同。",
     }[settings().mode];
     $("#mix-transition-duration").disabled = locked() || settings().transition === "none";
-    $("#mix-download-all").hidden = !session.results.size;
+    $("#mix-check").hidden = $("#mix-download-all").hidden = !session.results.size;
     $("#mix-download-all").textContent =
       `下载已生成的 ${session.results.size} 个文件`;
     const mov = settings().format === "mov";
@@ -890,6 +890,7 @@ export function setupMixEditor(api) {
       const result = session.results.get(jobId);
       if (result) download(result.blob, result.name);
     }
+    if (action === "check" && !locked()) return api.checkOutputs([...session.results.values()]);
     if (action === "download-all")
       withOperation("正在下载混剪视频", (operationSignal, update) =>
         downloadResults([...session.results.values()], operationSignal, update),
@@ -968,5 +969,5 @@ export function setupMixEditor(api) {
       sheet.setSheet(session.sheetMode);
     },
   });
-  return { showSheet: () => sheet.setSheet(true) };
+  return { showSheet: () => sheet.setSheet(true), showClassic: () => sheet.setSheet(false) };
 }

@@ -37,7 +37,7 @@ export function mixSheetMarkup() {
       <datalist id="ms-files"></datalist>
       <div class="ms-tools"><button data-ms="add">＋ 添加行</button><button data-ms="select">选待处理</button><button data-ms="clear">取消勾选</button><button data-ms="save">保存清单</button><button data-ms="reset">清空清单</button></div>
       <p class="ms-status" id="ms-status" role="status"></p>
-      <div class="ms-actions"><button data-ms="download" class="button secondary">下载已生成</button><button data-ms="render" class="button primary">生成所选</button></div>
+      <div class="ms-actions"><button data-ms="check" class="button secondary" hidden>转到质检</button><button data-ms="download" class="button secondary">下载已生成</button><button data-ms="render" class="button primary">生成所选</button></div>
     </div>
     <p class="ms-note">最多 50 条 · 改动素材后只重做受影响的版本。清单和视频暂存在本页，刷新前请下载。</p>
   </section>`;
@@ -58,7 +58,7 @@ export function setupMixSheet(api, host) {
   };
   function setSheet(active) {
     session.sheetMode = active;
-    history.replaceState(null, "", active ? "#mix-sheet" : "#mix");
+    history.replaceState(history.state, "", active ? "#mix-sheet" : "#mix");
     layout.classList.toggle("ms-view", active);
     $("[data-ms=sheet]").setAttribute("aria-pressed", String(active));
     $("[data-ms=classic]").setAttribute("aria-pressed", String(!active));
@@ -107,6 +107,9 @@ export function setupMixSheet(api, host) {
     $("[data-ms=download]").textContent = `下载全部成片（${done.length}）`;
     $("[data-ms=render]").disabled = locked() || !pending.length;
     $("[data-ms=download]").disabled = locked() || !done.length;
+    $("[data-ms=check]").hidden = !done.length;
+    $("[data-ms=check]").disabled = locked();
+    $("[data-ms=check]").textContent = `转到质检（${done.length}）`;
     pane.inert = locked();
     $(".ms-tabs").inert = locked();
   }
@@ -242,6 +245,7 @@ export function setupMixSheet(api, host) {
       for (const item of plan()) rows[item.index].selected = action === "select" && (filter === "all" || filter === item.status);
     if (action === "preview") return void showPreview(plan()[index]);
     if (action === "render") return queueMicrotask(run);
+    if (action === "check" && !locked()) return api.checkOutputs(plan().flatMap(item => item.result ? [item.result] : []));
     if (action === "download") return void withOperation("正在打包成片", (stop, update) =>
       downloadResults(plan().flatMap(j => j.result ? [j.result] : []), stop, update));
     render();

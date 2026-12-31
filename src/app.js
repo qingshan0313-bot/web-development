@@ -1,7 +1,10 @@
+import { setupFileLibrary } from "./workbench-files.js";
+import { setupWorkbench } from "./workbench.js";
+import { toolGlyph } from "./workbench-art.js";
 import { mountEditorWorkspace } from "./editor-workspace.js";
 import { mediaWindow, paintMedia } from "./media-slot.js";
 import { categories, tools, searchTools, readToolIds, rememberTool } from "./tool-catalog.js";
-import { endcardScenes, addFrameMaterial, sharedFrameMaterials } from "./endcard-scenes.js";
+import { endcardScenes, appendSimulatorShot, addFrameMaterial, sharedFrameMaterials } from "./endcard-scenes.js";
 import { setupEndcard } from "./endcard-ui.js";
 import { setupPlayable } from "./playable.js";
 import { accountPresetControlIds, normalizeAccountPreset } from "./account-preset-model.js";
@@ -18,7 +21,7 @@ import { setupChatEditor } from "./chat-ui.js";
 import { setupChoiceEditor } from "./choice-ui.js";
 import { setupMixEditor } from "./mix-ui.js";
 import { setupSmartEditor } from "./smart-ui.js";
-import { formatTime, parseTime, subtitleIssues, shiftSubtitles, replaceSubtitleText, subtitleFile, languageFiles } from "./subtitle-model.js";
+import { formatTime, parseTime, subtitleIssues, readingHint, readSubtitleDocument, shiftSubtitles, replaceSubtitleText, subtitleFile, languageFiles } from "./subtitle-model.js";
 import { setupPreflight } from "./preflight-ui.js";
 import {
   VIDEO_FORMATS,
@@ -38,6 +41,19 @@ const escapeHTML = (value) =>
       ],
   );
 const paths = {
+  back: "M15 5l-7 7 7 7",
+  sidebar: "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm5 0v16M5.5 8h.1m-.1 4h.1",
+  up: "M12 20V4m-7 7 7-7 7 7",
+  list: "M4 6h.1m0 6h.1m0 6h.1M9 6h11M9 12h11M9 18h11",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2",
+  undo: "M8 4 3 9l5 5M3 9h11a6 6 0 1 1 0 12h-4",
+  redo: "m16 4 5 5-5 5m5-5H10a6 6 0 1 0 0 12h4",
+  tune: "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M12 6a2 2 0 1 0-4 0 2 2 0 0 0 4 0Zm6 6a2 2 0 1 0-4 0 2 2 0 0 0 4 0Zm-8 6a2 2 0 1 0-4 0 2 2 0 0 0 4 0Z",
+  spark: "M10 3q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9Zm9-2v6m-3-3h6m-3 12v5m-2.5-2.5h5",
+  keyboard: "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm2 4h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15.5h8",
+  account: "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1",
+  expand: "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5",
+
   grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   layers: "m12 3 10 5-10 5L2 8zm-10 9 10 5 10-5M2 16l10 5 10-5",
   video: "M3 5h14v14H3zM17 9l4-3v12l-4-3M8 9l5 3-5 3z",
@@ -69,92 +85,6 @@ const hydrateIcons = (root = document) =>
   $$("[data-icon]", root).forEach(
     (el) => (el.innerHTML = icon(el.dataset.icon)),
   );
-function artwork(id) {
-  const files = ["素材_001.mp4", "素材_002.mp4", "素材_003.mp4"];
-  return {
-    compose:
-      '<div class="mini-screen"><div class="mini-mountain"></div><div class="mini-ruler"></div><div class="mini-phone"></div></div>',
-    mix: `<div class="mix-card-art"><div><span>01 / HOOK</span>${icon("play")}</div>${icon("plus")}<div><span>02 / VIDEO</span>${icon("video")}</div></div>`,
-    preflight: `<svg class="tool-vignette" viewBox="0 0 240 120" aria-hidden="true">
-      <g transform="rotate(-7 88 60)">
-        <rect x="53" y="17" width="74" height="90" rx="10" fill="white" stroke="#ccd1da"/>
-        <rect x="60" y="24" width="60" height="64" rx="6" fill="#dce8ff" stroke="none"/>
-        <path d="M84 46l16 10-16 10z" fill="#487cff" stroke="none"/>
-        <path d="M62 96h47" stroke="#bdc9df" stroke-width="3"/>
-      </g>
-      <g class="floating-detail">
-        <rect x="106" y="29" width="84" height="72" rx="10" fill="white" stroke="#dce0e9"/>
-        <path d="M120 46l4 4 7-8m-11 23 4 4 7-8m-11 23 4 4 7-8" stroke="#1265ff" stroke-width="2.5"/>
-        <path d="M141 47h34m-34 19h24m-24 19h30" stroke="#cdd6e5" stroke-width="4"/>
-      </g></svg>`,
-    rename: `<div class="rename-rows">${files.map((x) => `<div class="rename-row">${icon("file")}<span>${x}</span><em>✓</em></div>`).join("")}</div>`,
-    smart: `<div class="rename-rows">${["读取画面 · 提取字段", "US_261115_QS_01.mp4", "命名就绪 · 保留原文件"].map((text, index) => `<div class="rename-row">${icon(index === 0 ? "image" : "file")}<span>${text}</span><em>${index === 0 ? "✦" : "✓"}</em></div>`).join("")}</div>`,
-    subtitles: `<div class="subtitle-art"><div class="subtitle-wave">${Array.from({ length: 29 }, (_, i) => `<i style="height:${8 + Math.sin(i * 1.9) ** 2 * 23}px"></i>`).join("")}</div><div class="subtitle-line"><b>00:01</b><span>把每一个瞬间</span></div><div class="subtitle-line"><b>00:04</b><span>都变成值得记录的故事</span></div></div>`,
-    chat: '<div class="chat-art"><div class="chat-bubble">今天，也要去看风景吗？</div><div class="chat-bubble reply">当然，出发吧。</div><div class="chat-bubble"><span class="typing-dots"><i></i><i></i><i></i></span></div></div>',
-    timer:
-      '<div class="timer-art"><span class="timer-digit">0</span><span class="timer-digit">0</span><span class="timer-colon">:</span><span class="timer-digit">1</span><span class="timer-digit">0</span></div>',
-    "chat-simulator": `<svg class="tool-vignette" viewBox="0 0 240 120" fill="none">
-      <g transform="rotate(-8 86 60)">
-        <rect x="56" y="10" width="61" height="100" rx="13" fill="#24262c"/>
-        <rect x="59" y="13" width="55" height="94" rx="10" fill="white"/>
-        <path d="M81 18h11" stroke="#24262c" stroke-width="3" stroke-linecap="round"/>
-        <circle cx="86" cy="39" r="12" fill="#dae8ff"/>
-        <path d="M78 46q8-11 16 0a11 11 0 0 1-16 0" fill="#669cff"/>
-        <circle cx="86" cy="36" r="4.5" fill="#669cff"/>
-        <path d="M70 60h32M70 68h20M70 92h32" stroke="#e0e3e9" stroke-width="4" stroke-linecap="round"/>
-      </g>
-      <g class="floating-detail">
-        <path fill="white" d="M105 28h53a12 12 0 0 1 0 24h-48l-13 5 1-7a12 12 0 0 1 7-22"/>
-        <path d="M107 40h29m6 0h12" stroke="#a3abbb" stroke-width="4" stroke-linecap="round"/>
-        <path fill="#1265ff" d="M128 60h50a12 12 0 0 1 8 21l1 8-14-5h-45a12 12 0 0 1 0-24"/>
-        <path d="M130 72h23" stroke="white" stroke-width="4" stroke-linecap="round"/>
-        <path d="m163 72 3 3 6-6m-1 6 6-6" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-        <rect x="91" y="84" width="33" height="17" rx="8.5" fill="white"/>
-        <path d="M101 92.5h.1m6 0h.1m6 0h.1" stroke="#929bac" stroke-width="3.5" stroke-linecap="round"/>
-      </g>
-    </svg>`,
-    endcard: `<svg class="tool-vignette" viewBox="0 0 240 120" fill="none">
-      <g transform="rotate(-6 100 55)">
-        <rect x="36" y="24" width="119" height="70" rx="8" fill="#292c33"/>
-        <path d="M44 29h102M44 89h102" stroke="#fff" stroke-width="3" stroke-dasharray="5 6"/>
-        <path fill="#d9e6fc" d="M41 34h109v50H41z"/>
-        <circle cx="66" cy="47" r="7" fill="white"/>
-        <path fill="#a2bdeb" d="m41 74 26-16 22 14 33-29 28 18v23H41z"/>
-        <path fill="#648dd6" d="m41 80 11-7 20 6 26-18 52 21v2H41z"/>
-      </g>
-      <g class="floating-detail" transform="rotate(6 158 62)">
-        <rect x="128" y="16" width="60" height="91" rx="10" fill="white"/>
-        <rect x="142" y="29" width="32" height="32" rx="9" fill="#1265ff"/>
-        <path fill="white" d="M158 56q-17-12-8-17 4-2 8 3 4-5 8-3 9 5-8 17"/>
-        <path d="M142 70h32" stroke="#434955" stroke-width="4" stroke-linecap="round"/>
-        <path d="M148 77h20" stroke="#c4c9d2" stroke-width="3" stroke-linecap="round"/>
-        <path d="M158 84v10m-4-4 4 4 4-4m-11 5v2h14v-2" stroke="#1265ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      </g>
-    </svg>`,
-    playable: `<svg class="tool-vignette" viewBox="0 0 240 120" fill="none">
-      <path d="M92 60h12q8 0 8-8v-9q0-8 8-8h15" stroke="#aeb6c5" stroke-width="2"/>
-      <path d="M92 60h12q8 0 8 8v10q0 8 8 8h15" stroke="#1265ff" stroke-width="2"/>
-      <circle cx="111" cy="60" r="4" fill="#1265ff" stroke="white" stroke-width="1.5"/>
-      <rect x="37" y="22" width="57" height="76" rx="9" fill="white"/>
-      <path d="M46 30h.1m5 0h.1m5 0h.1" stroke="#9ea7b7" stroke-width="3" stroke-linecap="round"/>
-      <rect x="42" y="37" width="47" height="55" rx="5" fill="#262b36"/>
-      <path d="M60 54v21l16-10.5z" fill="white" stroke="white" stroke-width="3" stroke-linejoin="round"/>
-      <rect x="130" y="19" width="62" height="32" rx="9" fill="white"/>
-      <rect x="130" y="70" width="62" height="32" rx="9" fill="#1265ff"/>
-      <g stroke-linecap="round" stroke-linejoin="round">
-        <path d="m141 40 5-10 5 10m-8-3h6m11-2h20" stroke="#929bac" stroke-width="2.5"/>
-        <path d="M142 81v10h6a2.5 2.5 0 0 0 0-5h-6 5a2.5 2.5 0 0 0 0-5zm18 5h20" stroke="white" stroke-width="2.5"/>
-        <path class="floating-detail" d="m178 82 24 10-10 3 6 10-6 3-6-10-5 8z" fill="#20242d" stroke="white" stroke-width="2.5"/>
-      </g>
-    </svg>`,
-    choices: `<div class="choice-art"><div class="choice-line"><b>A</b><i></i></div><div class="choice-line selected"><b>B</b><i></i>${icon("check")}</div><div class="choice-line"><b>C</b><i></i></div></div>`,
-    polaroid:
-      '<div class="polaroid-art"><div class="polaroid-photo"></div></div><div class="polaroid-art second"><div class="polaroid-photo"></div></div>',
-    bubbles: '<div class="bubble-sample">灵感，正在发生。</div>',
-    palette: `<div class="palette-art">${'<span class="palette-swatch"></span>'.repeat(5)}</div>`,
-  }[id] ?? "";
-}
-
 function loadTools(key) {
   try {
     return readToolIds(localStorage.getItem(key));
@@ -180,6 +110,7 @@ let activeCategory = "all",
   toolController,
   cleanups = [],
   currentTool = null,
+  currentEditor = null,
   operationController = null;
 const compactNavigation = window.matchMedia("(max-width: 950px)");
 const navigationAnimations = new Set();
@@ -208,11 +139,17 @@ function renderNavigation() {
   for (const animation of navigationAnimations) animation.cancel();
   navigationAnimations.clear();
   const groups = [
-    ...categories,
+    categories[0],
+    { id: "inputs", name: "素材库", icon: "folder", library: true },
+    { id: "outputs", name: "导出记录", icon: "download", library: true },
     { id: "favorites", name: "我的收藏", icon: "star" },
+    ...categories.slice(1),
   ];
   navigation.innerHTML = groups
     .map((category) => {
+      if (category.library) return `<div class="nav-group"><button type="button" class="nav-item" data-library="${category.id}" aria-label="${category.name}" title="${category.name}" aria-haspopup="dialog">
+        <span data-icon="${category.icon}"></span><span class="nav-text">${category.name}</span>
+        <span class="nav-count" hidden data-library-badge="${category.id}"></span></button></div>`;
       const items = tools.filter(
         (tool) =>
           category.id === "all" ||
@@ -227,13 +164,14 @@ function renderNavigation() {
         (!compactNavigation.matches || mobileNavigationOpen);
       const selected = activeCategory === category.id;
       const panelId = `nav-tools-${category.id}`;
-      return `${category.id === "favorites" ? '<div class="nav-divider"></div>' : ""}<div class="nav-group">
-      <button id="nav-category-${category.id}" class="nav-item ${selected ? "active" : ""}" data-category="${category.id}" aria-label="${category.name}" title="${category.name}" ${selected && !currentTool ? 'aria-current="page"' : ""} ${expandable ? `aria-expanded="${expanded}" aria-controls="${panelId}"` : ""}><span data-icon="${category.icon}"></span><span class="nav-text">${category.name}</span>${category.id === "all" ? "" : `<span class="nav-count">${items.length}</span>`}${expandable ? '<svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>' : ""}</button>
-      ${expandable ? `<div id="${panelId}" class="nav-submenu" aria-labelledby="nav-category-${category.id}" ${expanded ? "" : "hidden"}><div class="nav-submenu-heading"><strong>${category.name}</strong><button type="button" data-action="close-navigation" aria-label="关闭工具菜单">${icon("close")}</button></div>${items.length ? items.map((tool) => `<button type="button" class="nav-tool ${selected && currentTool === tool.id ? "active" : ""}" data-nav-tool="${tool.id}" data-nav-category="${category.id}" ${selected && currentTool === tool.id ? 'aria-current="page"' : ""}><span class="nav-tool-dot" aria-hidden="true"></span><span>${tool.name}</span></button>`).join("") : '<p class="nav-empty">还没有收藏。<br>点击工具卡片上的星标添加。</p>'}</div>` : ""}
+      return `${category.id === "video" ? '<div class="nav-divider"></div><div class="nav-label">工具分类</div>' : ""}<div class="nav-group">
+      <button id="nav-category-${category.id}" class="nav-item ${selected ? "active" : ""}" data-category="${category.id}" aria-label="${category.name}${category.id === "all" ? "" : " "+items.length}" title="${category.name}" ${selected && !currentTool ? 'aria-current="page"' : ""} ${expandable ? `aria-expanded="${expanded}" aria-controls="${panelId}"` : ""}><span data-icon="${category.icon}"></span><span class="nav-text">${category.name}</span>${category.id === "all" ? "" : `<span class="nav-count">${items.length}</span>`}${expandable ? '<svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>' : ""}</button>
+      ${expandable ? `<div id="${panelId}" class="nav-submenu" aria-labelledby="nav-category-${category.id}" ${expanded ? "" : "hidden"}><div class="nav-submenu-heading"><strong>${category.name}</strong><button type="button" data-action="close-navigation" aria-label="关闭工具菜单">${icon("close")}</button></div>${items.length ? items.map((tool) => `<button type="button" class="nav-tool ${selected && currentTool === tool.id ? "active" : ""}" data-nav-tool="${tool.id}" data-nav-category="${category.id}" ${selected && currentTool === tool.id ? 'aria-current="page"' : ""}><span class="nav-tool-dot" aria-hidden="true"></span><span>${tool.name}</span></button>`).join("") : '<p class="nav-empty">还没有收藏。<br>点按工具右侧的星标添加。</p>'}</div>` : ""}
     </div>`;
     })
     .join("");
   hydrateIcons(navigation);
+  library.syncCounts();
   positionNavigationMenu();
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   for (const panel of $$(".nav-submenu", navigation)) {
@@ -321,14 +259,21 @@ function closeNavigationMenu(restoreFocus = false) {
   if (restoreFocus) $(`#nav-category-${category}`)?.focus();
 }
 function renderRecent() {
-  const visible = activeCategory === "all" && !$("#search").value.trim() && recent.length > 0;
+  const visible = recent.length > 0 && (!$("#home").contains($("#recent-tools")) || (activeCategory === "all" && !$("#search").value.trim()));
   $("#recent-tools").hidden = !visible;
   $("#recent-list").innerHTML = visible ? recent.map((id) => {
     const name = tools.find((tool) => tool.id === id).name;
-    return `<span class="recent-item"><button type="button" data-recent-tool="${id}">${name}</button><button type="button" data-remove-recent="${id}" aria-label="从最近使用移除${name}" title="从最近使用移除">×</button></span>`;
+    return `<span class="recent-item"><button type="button" data-recent-tool="${id}">${toolGlyph(id)}<span>${name}</span></button><button type="button" data-remove-recent="${id}" aria-label="从最近使用移除${name}" title="从最近使用移除">×</button></span>`;
   }).join("") : "";
 }
 window.addEventListener("storage", (event) => {
+  if (event.key === "frame-favorites" || event.key === null) {
+    const id = document.activeElement.dataset.favorite;
+    favorites.clear();
+    for (const saved of loadTools("frame-favorites")) favorites.add(saved);
+    renderTools();
+    if (id) ($(`#tool-grid [data-favorite="${id}"]`) || $("#search")).focus({ preventScroll: true });
+  }
   if (event.key !== null && event.key !== recentKey) return;
   const focused = document.activeElement;
   const restore = $("#recent-list").contains(focused);
@@ -344,6 +289,7 @@ window.addEventListener("storage", (event) => {
 });
 function renderTools(updateNavigation = true) {
   $("#tool-total").textContent = String(tools.length);
+  $('[data-action="browse-tools"]').textContent = activeCategory === "all" && !$("#search").value ? "回到工具列表" : "回到全部工具";
   const query = $("#search").value.trim();
   const matches = searchTools(query);
   const resultsFor = (category) => matches.filter((tool) =>
@@ -352,16 +298,18 @@ function renderTools(updateNavigation = true) {
   );
   const visible = resultsFor(activeCategory);
   const filters = [...categories, { id: "favorites", name: "我的收藏" }];
+  const shortName = {all:"全部", video:"视频", batch:"批量", image:"图片", files:"效率", favorites:"收藏"};
   const categoryName = filters.find((c) => c.id === activeCategory).name;
   $("#section-title").innerHTML =
-    activeCategory === "all" && !query
-      ? categoryName
-      : `${categoryName} <span id="tool-count">${visible.length}</span>`;
+    `${query ? "搜索结果" : activeCategory === "all" ? "全部工具" : categoryName} <span id="tool-count">${visible.length}</span>`;
+  $(".launchpad").hidden = activeCategory !== "all" || Boolean(query);
+  $(".home-title").textContent = categoryName;
   if (!currentTool) $("#breadcrumb-current").textContent = categoryName;
+  $("#filters").classList.toggle("searching", !!query);
   $("#filters").innerHTML = filters.map(({ id, name }) => {
     const active = activeCategory === id;
-    const count = query ? ` <span>${resultsFor(id).length}</span>` : "";
-    return `<button type="button" class="filter${active ? " active" : ""}" data-category="${id}" aria-pressed="${active}">${id === "all" ? "全部" : name}${count}</button>`;
+    const count = query ? " " + resultsFor(id).length : "";
+    return `<button type="button" class="filter${active ? " active" : ""}" data-category="${id}" aria-label="${id === "all" ? "全部" : name}${count}" aria-pressed="${active}"><span class="filter-name">${id === "all" ? "全部" : name}${count}</span><span class="filter-short">${shortName[id]}</span></button>`;
   }).join("");
   renderRecent();
   $("#search-status").textContent = `${categoryName}，找到 ${visible.length} 个工具`;
@@ -369,7 +317,14 @@ function renderTools(updateNavigation = true) {
   $("#tool-grid").innerHTML = visible
     .map(
       (t) =>
-        `<article class="tool-card"><button class="favorite ${favorites.has(t.id) ? "active" : ""}" data-favorite="${t.id}" aria-label="${favorites.has(t.id) ? "取消收藏" : "收藏"}${t.name}" aria-pressed="${favorites.has(t.id)}">${icon("star")}</button><button class="card-open" data-open="${t.id}"><div class="card-art art-${t.id}" aria-hidden="true">${artwork(t.id)}</div><div class="card-content"><div class="card-title-line"><h3>${t.name}</h3>${t.tag ? `<span class="card-tag">${t.tag}</span>` : ""}</div><p>${t.description}</p><div class="card-footer"><span>${t.meta}</span>${icon("arrow")}</div></div></button></article>`,
+        `<article class="tool-card">
+          <button type="button" class="card-open" data-open="${t.id}">
+            ${toolGlyph(t.id)}
+            <div class="card-content"><h3>${t.name}</h3><p>${t.description}</p></div>
+            <span class="card-meta">${t.meta}</span>
+          </button>
+          <button type="button" class="favorite" data-favorite="${t.id}" aria-label="${favorites.has(t.id) ? "取消收藏" : "收藏"}${t.name}" aria-pressed="${favorites.has(t.id)}" title="${favorites.has(t.id) ? "取消收藏" : "收藏"}">${icon("star")}</button>
+        </article>`,
     )
     .join("");
   $("#empty-state").hidden = visible.length > 0;
@@ -378,7 +333,7 @@ function renderTools(updateNavigation = true) {
   $("#empty-text").textContent = elsewhere
     ? `其他分类中有 ${matches.length} 个匹配的工具。`
     : activeCategory === "favorites" && !query
-      ? "点击工具卡片右上角的星标，把常用工具留在这里。"
+      ? "点按工具右侧的星标，把常用工具留在这里。"
       : "试试其他关键词，或切换分类。";
   const reset = $("#empty-state button");
   reset.textContent = elsewhere ? "查看全部匹配" : query ? "清空搜索" : "返回工作台";
@@ -391,12 +346,14 @@ let undoEditor = null;
 let recordingUndo = false;
 
 function syncUndoButton() {
-  const button = $("#undo");
-  const latest = undoHistory.latest;
-  button.disabled = !latest || Boolean(operationController);
-  button.title = latest
-    ? `撤销${tools.find(({ id }) => id === latest.tool).name}的上一步（Ctrl / ⌘ + Z）`
-    : "撤销（Ctrl / ⌘ + Z）";
+  for (const [id, text, entry, keys] of [
+    ["undo", "撤销", undoHistory.latest, "Ctrl / ⌘ Z"],
+    ["redo", "重做", undoHistory.next, "Ctrl / ⌘ Shift Z"],
+  ]) {
+    const button = $("#" + id);
+    button.disabled = !entry || Boolean(operationController);
+    button.title = text + (entry ? " · " + tools.find(t => t.id === entry.tool).name : "") + "（" + keys + "）";
+  }
 }
 
 const settingsControls =
@@ -465,24 +422,31 @@ function recordEdit(edit, key) {
 }
 
 // Used when a modal operation owns the editor until its asynchronous work finishes.
-function beginUndoEdit() {
+function beginUndoEdit(key = null, beforeInput = false) {
   const editor = undoEditor;
   const tool = currentTool;
-  const before = editor.capture();
+  const before = beforeInput ? editor.before() : editor.capture();
   return () => {
     if (undoEditor !== editor) return;
-    undoHistory.record(tool, before, editor.capture());
+    undoHistory.record(tool, before, editor.capture(), key);
+    editor.refreshFields();
     syncUndoButton();
   };
 }
 
-function undoLastEdit() {
-  if (operationController || !undoHistory.latest) return false;
-  const { tool, before } = undoHistory.pop();
-  if (currentTool !== tool) openTool(tool, activeCategory, before);
-  else undoEditor.restore(before);
+function stepHistory(direction) {
+  if (operationController) return false;
+  const redo = direction === "redo";
+  const entry = redo ? undoHistory.next : undoHistory.latest;
+  if (!entry) return false;
+  const { tool, state } = entry;
+  const current = currentTool === tool ? undoEditor?.capture() : toolStates.get(tool);
+  if (!current) return false;
+  if (currentTool !== tool) openTool(tool, activeCategory, state);
+  else undoEditor.restore(state);
+  undoHistory.step(direction, current);
   syncUndoButton();
-  toast(`已撤销${tools.find(({ id }) => id === tool).name}的上一步。`);
+  toast(`已${redo ? "重做" : "撤销"}${tools.find(({ id }) => id === tool).name}的编辑。`);
   return true;
 }
 
@@ -498,7 +462,7 @@ function closeWorkspace() {
     } catch {}
   });
   cleanups = [];
-  currentTool = null;
+  currentTool = currentEditor = null;
   $("#workspace").hidden = true;
   $("#home").hidden = false;
   const breadcrumbTitle = $("#breadcrumb-current");
@@ -534,7 +498,7 @@ function upload(id, title, hint, accept, multiple = false, compact = false, shap
   const kind = multiple ? "batch" : accept.startsWith("audio/") ? "audio"
     : accept.startsWith("image/") ? "image" : accept.startsWith("video/") ? "video" : "file";
   const visual = kind === "image" || kind === "video";
-  return `<label data-frame-shape="${visual ? shape : "square"}" data-media-kind="${kind}" class="upload-box ${compact ? "compact" : ""}" tabindex="0" role="button" aria-label="${title}">${mediaWindow(kind)}<strong>${title}</strong><small>${hint}</small><input id="${id}" type="file" accept="${accept}" ${multiple ? "multiple" : ""}></label>`;
+  return `<label data-frame-shape="${visual ? shape : "square"}" data-media-kind="${kind}" class="upload-box ${compact ? "compact" : ""}" tabindex="0" role="button">${mediaWindow(kind)}<strong>${title}</strong> <small>${hint}</small><input id="${id}" type="file" accept="${accept}" ${multiple ? "multiple" : ""}></label>`;
 }
 function exportButton(label = "导出 PNG") {
   return `<button id="export" class="button primary export-button">${icon("download")}${label}</button>`;
@@ -690,7 +654,7 @@ function mountTool(id, settings, preview, sidebar = "") {
     id === "smart" ? "可选 AI 分析" : "浏览器处理";
   const tool = tools.find((t) => t.id === id);
   $("#workspace").innerHTML =
-    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${["choices","playable","endcard","preflight"].includes(id) ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置<small>01 / SETTINGS</small></div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : id === "preflight" ? "检查结果" : "作品预览"}<small>02 / PREVIEW</small></div>${preview}</section>${sidebar}</div>`;
+    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${["choices","playable","endcard","preflight"].includes(id) ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置</div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : id === "preflight" ? "检查结果" : "作品预览"}</div>${preview}</section>${sidebar}</div>`;
   $("#breadcrumb-current").textContent = tool.name;
   $$(".upload-box").forEach((box) => {
     const fileInput = $("input", box);
@@ -1382,9 +1346,9 @@ function setupSubtitles() {
       '<button id="generate-subtitles" class="button secondary" style="width:100%">生成时间轴</button><hr class="setting-divider">' +
       upload(
         "srt-file",
-        "导入已有 SRT",
-        "可选，支持 UTF-8 字幕文件",
-        ".srt",
+        "导入 SRT 或 WebVTT",
+        "UTF-8 · 保留时间码与纯文本",
+        ".srt,.vtt,text/vtt",
         false,
         true,
       ) +
@@ -1408,20 +1372,41 @@ function setupSubtitles() {
         </details>
         <p class="setting-hint">时间可填秒数或 HH:MM:SS.mmm。范围留空时，整条时间轴一起移动。</p>
       </div>` +
+      field("导出格式",select("sub-format",[["srt","SRT"],["vtt","WebVTT"]],"srt")) +
       exportButton("导出 SRT 字幕"),
-    '<button type="button" id="sub-issues" hidden></button><div id="subtitle-list" class="subtitle-list"></div><button id="add-subtitle" class="button secondary add-subtitle">添加一条字幕</button><div class="preview-caption"><span id="subtitle-info"></span><span>精确至毫秒</span></div>',
+    '<button type="button" id="sub-issues" hidden></button><button type="button" id="sub-reading" hidden></button><p id="sub-import-note" class="setting-hint" role="status" hidden></p><div id="subtitle-list" class="subtitle-list"></div><button id="add-subtitle" class="button secondary add-subtitle">添加一条字幕</button><div class="preview-caption"><span id="subtitle-info"></span><span>精确至毫秒</span></div>',
   );
-  let rows = [], importRevision = 0;
+  let rows = [], importRevision = 0, extraNotice = "", hintIndex = -1;
+  const hints = new WeakMap();
+  function formatControls() {
+    const format = $("#sub-format").value.toUpperCase();
+    $("#sub-zip").textContent = "打包多语言 " + format;
+    $("#export").innerHTML = icon("download") + "导出 " + format + " 字幕";
+  }
+  on($("#sub-format"), "change", formatControls);
   function validate() {
     const issues = subtitleIssues(rows);
     const first = issues.findIndex(Boolean);
     const button = $("#sub-issues");
     button.hidden = first === -1;
     button.textContent = first === -1 ? "" : `${issues.filter(Boolean).length} 条待修正 · 第 ${first + 1} 条${issues[first]}，点击定位`;
+    const warnings = [];
     $$(".subtitle-row").forEach((node, index) => {
+      const row = rows[index];
+      const cache = hints.get(row);
+      if (!cache || row.start !== cache.start || row.end !== cache.end || row.text !== cache.text)
+        hints.set(row,{...row, warning:readingHint(row)});
+      const hint = issues[index] ? "" : hints.get(row).warning;
+      if (hint) warnings.push(index);
       node.classList.toggle("sub-invalid", Boolean(issues[index]));
-      node.title = issues[index];
+      node.classList.toggle("sub-fast", Boolean(hint));
+      node.title = issues[index] || hint;
+      $(".sub-readout",node).textContent = hint;
     });
+    const jump = $("#sub-reading");
+    jump.hidden = !warnings.length;
+    jump.textContent = warnings.length ? `${warnings.length} 条显示较短或阅读较快，点按逐条查看` : "";
+    jump.title = "参考阈值为 0.5 秒和每秒 20 个非空白字符，提示不影响导出。";
     return first;
   }
   function locateIssue() {
@@ -1432,6 +1417,16 @@ function setupSubtitles() {
     $("input", node).focus({ preventScroll: true });
   }
   on($("#sub-issues"), "click", locateIssue);
+  on($("#sub-reading"), "click", () => {
+    const nodes = $$(".subtitle-row");
+    const candidates = nodes.filter(node => node.classList.contains("sub-fast"));
+    const next = candidates.find(node => nodes.indexOf(node) > hintIndex) || candidates[0];
+    if (!next) return;
+    hintIndex = nodes.indexOf(next);
+    next.scrollIntoView({block:"center"});
+    $("textarea",next).focus({preventScroll:true});
+    toast(`第 ${hintIndex + 1} 条${next.title}，仅供参考。`);
+  });
   on($("#sub-shift"), "click", () => {
     try {
       const from = $("#sub-first"), to = $("#sub-last");
@@ -1452,7 +1447,7 @@ function setupSubtitles() {
   on($("#sub-zip"), "click", async () => {
     if (validate() !== -1) return locateIssue();
     try {
-      const files = languageFiles(rows, $("#sub-translation").value);
+      const files = languageFiles(rows, $("#sub-translation").value, $("#sub-format").value);
       const archive = await zipFiles(files, { signal });
       if (signal.aborted) return;
       download(archive, "Frame_多语言字幕.zip");
@@ -1460,7 +1455,7 @@ function setupSubtitles() {
     } catch (error) { if (!signal.aborted) errorToast(error); }
   });
   on($("#sub-replace"), "click", () => {
-    if ($("#sub-translation").value.includes("\t")) return toast("检测到多列译文，请使用打包多语言 SRT。");
+    if ($("#sub-translation").value.includes("\t")) return toast("检测到多列译文，请使用多语言打包。");
     try {
       rows = replaceSubtitleText(rows, $("#sub-translation").value);
       render();
@@ -1468,18 +1463,24 @@ function setupSubtitles() {
     } catch (error) { errorToast(error); }
   });
   function render() {
+    importRevision++;
     $("#subtitle-list").innerHTML = rows
       .map(
         (row, i) =>
-          `<div class="subtitle-row"><span>${String(i + 1).padStart(2, "0")}</span><input data-row="${i}" data-key="start" value="${escapeHTML(row.start)}" aria-label="字幕 ${i + 1} 开始时间"><input data-row="${i}" data-key="end" value="${escapeHTML(row.end)}" aria-label="字幕 ${i + 1} 结束时间"><textarea class="subtitle-text" data-row="${i}" data-key="text" rows="2" aria-label="字幕 ${i + 1} 文字">${escapeHTML(row.text)}</textarea><button data-delete-row="${i}" aria-label="删除字幕 ${i + 1}">${icon("trash")}</button></div>`,
+          `<div class="subtitle-row"><span>${String(i + 1).padStart(2, "0")}</span><input data-row="${i}" data-key="start" value="${escapeHTML(row.start)}" aria-label="字幕 ${i + 1} 开始时间"><input data-row="${i}" data-key="end" value="${escapeHTML(row.end)}" aria-label="字幕 ${i + 1} 结束时间"><textarea class="subtitle-text" data-row="${i}" data-key="text" rows="2" aria-label="字幕 ${i + 1} 文字">${escapeHTML(row.text)}</textarea><button data-delete-row="${i}" aria-label="删除字幕 ${i + 1}">${icon("trash")}</button><small class="sub-readout"></small></div>`,
       )
       .join("");
+    hintIndex = -1;
+    formatControls();
+    $("#sub-import-note").hidden = !extraNotice;
+    $("#sub-import-note").textContent = extraNotice;
     $("#subtitle-info").textContent = `${rows.length} 条字幕`;
     $("#export").disabled = !rows.length;
     $("#sub-zip").disabled = $("#sub-shift").disabled = $("#sub-replace").disabled = $("#sub-extract").disabled = !rows.length;
     validate();
   }
   function generate() {
+    extraNotice = "";
     const lines = $("#subtitle-source")
       .value.split("\n")
       .map((x) => x.trim())
@@ -1494,8 +1495,10 @@ function setupSubtitles() {
   }
   on($("#generate-subtitles"), "click", generate);
   on($("#subtitle-list"), "input", (e) => {
-    if (e.target.dataset.row !== undefined)
+    if (e.target.dataset.row !== undefined) {
+      importRevision++;
       rows[Number(e.target.dataset.row)][e.target.dataset.key] = e.target.value;
+    }
     validate();
   });
   on($("#subtitle-list"), "click", (e) => {
@@ -1522,67 +1525,47 @@ function setupSubtitles() {
     e.target.value = "";
     const revision = ++importRevision;
     try {
-      const text = (await file.text())
-        .replace(/^\uFEFF/, "")
-        .replace(/\r/g, "");
+      if (file.size > 4 * 1024 * 1024) throw new Error("请分段导入 4 MB 以内的字幕。");
+      const text = new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());
       if (signal.aborted || revision !== importRevision) return;
-      const parsed = text
-        .split(/\n\s*\n/)
-        .filter((s) => s.trim())
-        .map((block) => {
-          const lines = block.split("\n");
-          const timing = lines.findIndex((line) => line.includes("-->"));
-          if (timing < 0)
-            throw new Error("无法读取 SRT 时间轴，请检查文件格式。");
-          const [start, end] = lines[timing].split("-->").map((x) => x.trim());
-          if (
-            !Number.isFinite(parseTime(start)) ||
-            !Number.isFinite(parseTime(end))
-          )
-            throw new Error("SRT 中有无效的时间格式。");
-          return {
-            start: start.replace(",", "."),
-            end: end.replace(",", "."),
-            text: lines
-              .slice(timing + 1)
-              .join("\n")
-              .replace(/\n+$/, ""),
-          };
-        });
-      if (!parsed.length) throw new Error("字幕文件为空。");
+      const parsed = readSubtitleDocument(text, file.name);
+      if (parsed.rows.length > 5000) throw new Error("请将字幕分成 5000 条以内的片段导入。");
       recordEdit(() => {
-        rows = parsed;
+        extraNotice = parsed.extras ? "已保留时间码与纯文本。样式、定位、标识和注释未导入，原文件未修改。" : "";
+        rows = parsed.rows;
+        $("#sub-format").value = parsed.format;
         render();
       });
-      toast(`已导入 ${rows.length} 条字幕。`);
+      toast(`已导入 ${rows.length} 条字幕，可撤销。`);
     } catch (error) {
-      errorToast(error);
+      if (!signal.aborted && revision === importRevision) {
+        if (error instanceof TypeError) toast("文件无法按 UTF-8 读取，原字幕未修改。");
+        else errorToast(error);
+      }
     }
-    e.target.value = "";
   });
   on($("#export"), "click", () => {
     if (validate() !== -1) return locateIssue();
-    download(
-      subtitleFile(rows),
-      $("#sub-language").value.trim() ? `Frame_字幕_${cleanFilename($("#sub-language").value)}.srt` : "Frame_字幕.srt",
-    );
-    toast("SRT 字幕已导出。");
+    const format = $("#sub-format").value;
+    const label = $("#sub-language").value.trim();
+    const suffix = label ? "_" + cleanFilename(label) : "";
+    download(subtitleFile(rows, format),`Frame_字幕${suffix}.${format}`);
+    toast(format.toUpperCase()+" 字幕已导出。");
   });
   generate();
   registerUndo({
     controls: settingsControls,
-    capture: () => rows,
+    capture: () => ({ rows, extraNotice }),
     preset: {
       capture: () => ({ rows }),
       apply(state) {
-        importRevision++;
+        extraNotice = "";
         rows = state.rows;
         render();
       },
     },
     restore(state) {
-      importRevision++;
-      rows = state;
+      ({rows, extraNotice} = state);
       render();
     },
   });
@@ -1779,7 +1762,10 @@ function setupChatAnimation() {
 }
 
 function setupMix() {
-  return setupMixEditor(editorApi());
+  return setupMixEditor({...editorApi(), checkOutputs(results) {
+    if (!results.length || operationController) return;
+    openTool("preflight").checkOutputs(results);
+  }});
 }
 
 function setupSmart() {
@@ -2165,7 +2151,8 @@ function setupChatSimulator() {
   $("#breadcrumb-current").textContent = "应用模拟对话";
   $("#processing-label").textContent = "浏览器处理";
   const signal = toolController.signal;
-  let frame, layoutObserver, deadline, slowNotice;
+  let frame, layoutObserver, deadline, slowNotice, resolveReady;
+  const handle = {};
   const clearClocks = () => {
     clearTimeout(deadline);
     clearTimeout(slowNotice);
@@ -2173,6 +2160,8 @@ function setupChatSimulator() {
   function start() {
     clearClocks();
     layoutObserver?.disconnect();
+    resolveReady?.(false);
+    handle.ready = new Promise(resolve => { resolveReady = resolve; });
     frame?.remove();
     frame = document.createElement("iframe");
     frame.className = "reference-chat-frame";
@@ -2191,22 +2180,32 @@ function setupChatSimulator() {
     deadline = setTimeout(() => {
       status.textContent = "没能打开 应用模拟对话，请重试。";
       retry.hidden = false;
+      resolveReady(false);
     }, 12000);
   }
   window.addEventListener("message", (event) => {
-    if (event.origin===location.origin && event.source===frame?.contentWindow && event.data?.type==="frame:add-endcard-shot"){
+    if (event.origin !== location.origin || event.source !== frame?.contentWindow) return;
+    if (event.data?.type === "frame:chat-export") {
+      const {blob,name} = event.data;
+      if (blob instanceof Blob && typeof name === "string" && /\.(mp4|mov|webm|png|zip|srt|wav)$/i.test(name))
+        library.record(blob,name,"应用模拟对话");
+      return;
+    }
+    if (event.data?.type === "frame:add-endcard-shot"){
       const shot=event.data.shot;
       if(shot?.project && ["chat","home"].includes(shot.project.module) && Number.isFinite(shot.start) && Number.isFinite(shot.end) && shot.end>shot.start){
         const list=endcardScenes();
         if(list.length>=20)return toast("尾版最多 20 段，请先删除不用的片段。");
-        list.push({...shot,id:crypto.randomUUID()});toast("已加入尾版制作。");
+        appendSimulatorShot(shot);toast("已加入尾版制作。");
       }
       return;
     }
-    if (event.origin !== location.origin || event.source !== frame?.contentWindow ||
-        event.data?.type !== "frame:chat-editor-ready" || loading.hidden) return;
+    if (event.data?.type !== "frame:chat-editor-ready" || loading.hidden) return;
     clearClocks();
     const doc = frame.contentDocument;
+    doc.addEventListener("keydown", event => {
+      if (!doc.querySelector("dialog[open]")) bench.shortcut(event);
+    }, { signal });
     // On phones, let Frame own the scroll instead of trapping it in a nested page.
     const fit = () => {
       const height = frame.clientWidth <= 680 ? doc.body.scrollHeight + 2 + "px" : "";
@@ -2219,6 +2218,7 @@ function setupChatSimulator() {
     frame.inert = false;
     frame.removeAttribute("aria-busy");
     loading.hidden = true;
+    resolveReady(true);
     fit();
   }, { signal });
   retry.addEventListener("click", start, { signal });
@@ -2226,14 +2226,73 @@ function setupChatSimulator() {
   cleanups.push(() => {
     clearClocks();
     layoutObserver?.disconnect();
+    resolveReady(false);
     shell.remove();
     workspace.classList.remove("reference-chat-workspace");
   });
+  return handle;
 }
 
-function openTool(id, sourceCategory = activeCategory, undoState) {
+// Keep file and search data out of browser history. Only the tool is deep-linked.
+const homeOrigins = new Map();
+let homeOrigin = null;
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+function navigate(id) {
+  const next = id ? "#" + id : "";
+  if (location.hash !== next) {
+    const state = id && homeOrigin ? {frameFrom:homeOrigin.key} : null;
+    history.pushState(state, "", location.pathname + location.search + next);
+  }
+}
+function rememberHome(id, trigger) {
+  if (location.hash) {
+    homeOrigin = homeOrigins.get(history.state?.frameFrom) || null;
+    return;
+  }
+  const element = trigger || document.activeElement;
+  const source = element?.dataset;
+  const focus = ["launch","open","recentTool","navTool"].find(key => source?.[key]);
+  const key = crypto.randomUUID();
+  homeOrigin = {
+    key, category:activeCategory, expanded:expandedCategory, scroll:scrollY,
+    focus: focus || "open", id:focus ? source[focus] : id, query:$("#search").value,
+    offset: focus && $("#home").contains(element) ? element.getBoundingClientRect().top : null,
+  };
+  homeOrigins.set(key,homeOrigin);
+  if (homeOrigins.size > 50) homeOrigins.delete(homeOrigins.keys().next().value);
+  history.replaceState({frameHome:key},"");
+}
+function showHome(resume = true) {
+  const saved = resume && (homeOrigins.get(history.state?.frameHome) || homeOrigin);
+  activeCategory = saved?.category || "all";
+  expandedCategory = saved?.expanded ?? null;
+  $("#search").value = saved?.query || "";
+  closeWorkspace();
+  document.title = "Frame — 素材工具台";
+  navigate("");
+  const dest = saved && $$("#home button, .sidebar button").find(el =>
+    el.dataset[saved.focus] === saved.id && el.offsetWidth);
+  if (saved) (dest || $("#search")).focus({preventScroll:true});
+  // A newly added Recent row can shift the target, especially on a phone.
+  const top = dest && saved.scroll > 0 && saved.offset !== null
+    ? scrollY + dest.getBoundingClientRect().top - saved.offset : saved?.scroll || 0;
+  window.scrollTo({top,behavior:"instant"});
+}
+function openRoute(id, trigger) {
+  return openTool(id === "mix-sheet" ? "mix" : id, activeCategory, null, id, trigger);
+}
+
+function openTool(id, sourceCategory = activeCategory, undoState, route = id, trigger) {
   const tool = tools.find((item) => item.id === id);
   if (!tool) return;
+  if (id === currentTool && !undoState) {
+    if (id === "mix") route === "mix-sheet" ? currentEditor.showSheet() : currentEditor.showClassic();
+    return currentEditor;
+  }
+  if (!currentTool) rememberHome(id, trigger);
+  else if (history.state?.frameFrom && homeOrigins.has(history.state.frameFrom))
+    homeOrigin = homeOrigins.get(history.state.frameFrom);
+  navigate(route);
   activeCategory =
     sourceCategory === "favorites" && favorites.has(id)
       ? "favorites"
@@ -2265,7 +2324,7 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
   toolStates.delete(id);
   if (state && undoEditor) undoEditor.restore(state);
   const presetEditor = undoEditor;
-  if (presetEditor && !["playable", "preflight"].includes(id)) setupAccountPresetUI({
+  if (presetEditor && !["playable", "preflight", "endcard"].includes(id)) setupAccountPresetUI({
     button: $("[data-account-preset-open]", $("#workspace")),
     tool: id,
     title: tool.name,
@@ -2304,12 +2363,13 @@ function openTool(id, sourceCategory = activeCategory, undoState) {
   document.title = `${tool.name} — Frame`;
   recent = rememberTool(recent, id);
   saveTools(recentKey, recent);
-  history.replaceState(null, "", `#${id}`);
+  if (id === "mix" && !undoState) route === "mix-sheet" ? editor.showSheet() : editor.showClassic();
+  currentEditor = editor;
   return editor;
 }
 document.addEventListener("click", (e) => {
   const target = e.target.closest("button,a");
-  if (!target) return;
+  if (!target || operationController) return;
   if (target.dataset.removeRecent) {
     const index = recent.indexOf(target.dataset.removeRecent);
     if (index < 0) return;
@@ -2322,11 +2382,11 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (target.dataset.navTool) {
-    openTool(target.dataset.navTool, target.dataset.navCategory);
+    openTool(target.dataset.navTool, target.dataset.navCategory, null, undefined, target);
     return;
   }
   if (target.dataset.open || target.dataset.recentTool) {
-    openTool(target.dataset.open || target.dataset.recentTool, activeCategory);
+    openRoute(target.dataset.open || target.dataset.recentTool, target);
     return;
   }
   if (target.dataset.category) {
@@ -2347,11 +2407,12 @@ document.addEventListener("click", (e) => {
       fromSidebar &&
       Boolean(expandedCategory);
     renderTools();
-    if (fromSidebar)
+    if (fromSidebar || !$("#filters").offsetWidth)
       $(`#nav-category-${category}`)?.focus({ preventScroll: true });
     else $(`#filters [data-category="${category}"]`)?.focus({ preventScroll: true });
     document.title = "Frame — 素材工具台";
-    history.replaceState(null, "", location.pathname);
+    navigate("");
+    if (fromSidebar) window.scrollTo({top:0,behavior:"instant"});
     return;
   }
   if (target.dataset.favorite) {
@@ -2366,8 +2427,14 @@ document.addEventListener("click", (e) => {
     return;
   }
   const action = target.dataset.action;
-  if (action === "batch-sheet") { openTool("mix").showSheet(); return; }
+  if (action === "batch-sheet") { openRoute("mix-sheet"); return; }
   if (action === "browse-tools") {
+    if (activeCategory !== "all" || $("#search").value) {
+      activeCategory = "all";
+      expandedCategory = null;
+      $("#search").value = "";
+      renderTools();
+    }
     $("#toolbox").scrollIntoView({
       block: "start",
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -2383,33 +2450,13 @@ document.addEventListener("click", (e) => {
     closeNavigationMenu(true);
     return;
   }
-  if (
-    action === "back" ||
-    action === "home" ||
-    target.classList.contains("brand")
-  ) {
+  if (action === "back" || action === "home" || target.matches(".brand,.mobile-brand")) {
     e.preventDefault();
-    if (action === "home" || target.classList.contains("brand")) {
-      activeCategory = "all";
-      $("#search").value = "";
-    }
-    closeWorkspace();
-    document.title = "Frame — 素材工具台";
-    history.replaceState(null, "", location.pathname);
-    if (target.classList.contains("brand"))
-      requestAnimationFrame(() =>
-        window.scrollTo({
-          top: 0,
-          behavior: window.matchMedia("(prefers-reduced-motion: reduce)")
-            .matches
-            ? "instant"
-            : "smooth",
-        }),
-      );
+    showHome(!target.matches(".brand,.mobile-brand"));
+    return;
   }
-  if (action === "undo") undoLastEdit();
+  if (action === "undo" || action === "redo") stepHistory(action);
   if (action === "help") $("#help-dialog").showModal();
-  if (action === "close-help") $("#help-dialog").close();
   if (action === "clear-recent") {
     recent = [];
     saveTools(recentKey, recent);
@@ -2491,10 +2538,12 @@ window.addEventListener("resize", positionNavigationMenu);
 $("#navigation").addEventListener("scroll", positionNavigationMenu);
 document.addEventListener("focusout", () => undoHistory.breakGroup(), true);
 document.addEventListener("keydown", (e) => {
-  if (!e.defaultPrevented && !e.isComposing && !e.shiftKey && !e.altKey &&
-      (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" &&
-      !e.target.closest('[contenteditable="true"], input[type="password"], #search, #chat-paste-content, #smart-option-form') &&
-      !$("dialog[open]") && undoLastEdit()) {
+  const key = e.key.toLowerCase();
+  const redo = (key === "z" && e.shiftKey) || (key === "y" && e.ctrlKey && !e.shiftKey);
+  if (!e.defaultPrevented && !e.isComposing && !e.altKey &&
+      (e.metaKey || e.ctrlKey) && (key === "z" || redo) &&
+      currentTool && !e.target.closest('[contenteditable="true"], input[type="password"], #search, #chat-paste-content, #smart-option-form') &&
+      !$("dialog[open]") && stepHistory(redo ? "redo" : "undo")) {
     e.preventDefault();
     return;
   }
@@ -2517,21 +2566,13 @@ document.addEventListener("keydown", (e) => {
 });
 function followToolLink() {
   if (operationController) {
-    history.replaceState(
-      null,
-      "",
-      currentTool ? `#${currentTool}` : location.pathname,
-    );
+    const sheet = currentTool === "mix" && $(".ms-view",$("#workspace"));
+    history.replaceState(null, "", location.pathname + location.search + (sheet ? "#mix-sheet" : currentTool ? "#" + currentTool : ""));
     return;
   }
   const id = location.hash.slice(1);
-  if (id === "mix-sheet") { openTool("mix").showSheet(); return; }
-  if (id === currentTool) return;
-  if (tools.some((tool) => tool.id === id)) openTool(id);
-  else if (currentTool) {
-    closeWorkspace();
-    document.title = "Frame — 素材工具台";
-  }
+  if (id === "mix-sheet" || tools.some(tool => tool.id === id)) openRoute(id);
+  else if (currentTool) showHome();
 }
 window.addEventListener("hashchange", followToolLink);
 
@@ -2584,7 +2625,7 @@ window.addEventListener("hashchange", followToolLink);
   const chatGPTBtn = $("#auth-chatgpt-btn");
   let siteAuth = location.hostname.endsWith(".chatgpt.site");
   function siteAuthPath(action) {
-    const returnTo = currentTool ? "/#" + currentTool : "/";
+    const returnTo = currentTool ? "/" + location.hash : "/";
     return "/" + action + "-with-chatgpt?return_to=" + encodeURIComponent(returnTo);
   }
   function configureProvider() {
@@ -2697,6 +2738,14 @@ window.addEventListener("hashchange", followToolLink);
     console.warn("Auth config check error:", err);
   }
 })();
+const bench = setupWorkbench({
+  open: openRoute, renderRecent,
+  recent: () => recent, favorites: () => favorites, current: () => currentTool,
+  blocked: () => Boolean(operationController), icon, toast,
+});
+const library = setupFileLibrary({
+  open: openRoute, current: () => currentTool, blocked: () => Boolean(operationController), icon, toast,
+});
 hydrateIcons();
 renderTools();
 followToolLink();
