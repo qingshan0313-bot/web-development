@@ -7,7 +7,11 @@
     "node": ">=22"
   },
   "description": "Browser-based creative tools, developed locally for Google AI Studio and Cloud Run.",
+  "bin": { "frame": "./cli/frame.mjs" },
   "scripts": {
+    "frame": "node cli/frame.mjs",
+    "test": "node --test tests/*.mjs",
+    "prepreview": "node build.mjs",
     "dev": "node server.mjs --dev",
     "dev:open": "node server.mjs --dev --open",
     "build": "node build.mjs",

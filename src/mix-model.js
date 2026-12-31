@@ -410,6 +410,20 @@ export function mixTransitionSpan(clips, settings) {
 export function mixTransitionAmount(time, seam, span) {
   return span > 0 ? Math.max(0, 1 - Math.abs(time - seam) / span) : 0;
 }
+export function mixClipOffset(clips, index) {
+  let offset = 0;
+  for (let i = 0; i < index; i++) offset += clips[i].end - clips[i].start;
+  return Math.round(offset * 1000000) / 1000000;
+}
+
+export function mixSeamAmount(time, clips, span) {
+  if (!span) return 0;
+  let amount = 0;
+  for (let i = 1; i < clips.length; i++)
+    amount = Math.max(amount, mixTransitionAmount(time, mixClipOffset(clips, i), span));
+  return amount;
+}
+
 export function paintMixTransition(ctx, type, amount, width, height) {
   if (amount <= 0 || !["black", "white"].includes(type)) return;
   ctx.save();

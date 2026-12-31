@@ -7,8 +7,7 @@ const StoryEditor = (() => {
   const inspector = $('#storyInspector');
   const dialogueList = $('#chatDialogueList');
   const bar = $('#storyToolbar');
-  const undo = [];
-  const redo = [];
+
   let focus = null;
   let interactionTab='content';
   let interactionOwner=null;
@@ -38,30 +37,9 @@ const StoryEditor = (() => {
   const seconds = n => n.toFixed(2) + ' 秒';
   const editable = () => !exporting && !BackgroundMedia.busy;
   const snapshot = () => structuredClone({ ...RecognitionAppearance.snapshot(state), screenLocales:state.screenLocales, story: state.story, intro:state.intro, introLocales:state.introLocales, history:state.history, endHold:state.endHold, hold:state.hold, messages: state.messages, sequence:state.sequence, mainTrackMagnet:state.mainTrackMagnet });
-  function record(before = snapshot()) {
-    undo.push(before);
-    if (undo.length > 40) undo.shift();
-    redo.length = 0;
-  }
-  function castSnapshot(){
-    return structuredClone({chatRoles:state.chatRoles,character:state.character,avatar:state.avatar,imageCrops:state.imageCrops});
-  }
-  function recordCast(){
-    record({...snapshot(),...castSnapshot()});
-  }
-  function history(from, to) {
-    if (!editable() || !from.length) return;
-    stop();
-    const previous=from.pop();
-    to.push(Object.hasOwn(previous,'chatRoles')?{...snapshot(),...castSnapshot()}:snapshot());
-    Object.assign(state,previous);
-    if(focus?.kind==='message')focus=null;
-    refresh();
-    editor();
-    update();
-    StoryMedia.restore();
-  }
-
+  // State is committed by persist(), including edits outside the timeline.
+  function record(){ flushDraftSave(); }
+  function recordCast(){ record(); }
   function refresh() {
     if (focus?.kind==='pause'&&!getPause(focus.id)||focus?.kind==='clip'&&!ProjectMedia.clip(focus.id)||
       focus?.kind==='message'&&messageList(focus.owner)?.[focus.index]!==focus.message) focus = null;
@@ -79,7 +57,6 @@ const StoryEditor = (() => {
 
   function reset() {
     fitDesktopTimeline();
-    undo.length = redo.length = 0;
     focus = preview = null;
     holdDrag=null;
     axisEnd = 0;
@@ -453,7 +430,9 @@ const StoryEditor = (() => {
       groups.set(owner, rows);
     }
     dialogueRows = [];
-    const markup = `<header class="dialogue-list-heading"><h2>${owner?'片段台词':'全部台词'}</h2>${owner?'<button type="button" data-all-dialogue>全部台词</button>':allTyping().length?'<button type="button" data-all-direct>全部改为直接弹出</button>':''}<button type="button" data-srt>导入 SRT / 对白</button><button type="button" data-add-dialogue>＋ 添加气泡</button><button type="button" data-writer="rewrite">AI 编剧</button></header>` +
+    const lang=ScreenLocale.locale(state,'chat');
+    const missingCount=entries.filter(r=>!mediaMessage(r.message)&&r.message.text?.trim()&&!ScreenLocale.hasCopy(r.message,'text',lang)).length;
+    const markup = `<header class="dialogue-list-heading"><h2>${owner?'片段台词':'全部台词'}</h2>${owner?'<button type="button" data-all-dialogue>全部台词</button>':allTyping().length?'<button type="button" data-all-direct>全部改为直接弹出</button>':''}<button type="button" data-search-dialogue title="查找替换 (⌘/Ctrl + Shift + F)">查找替换</button>${missingCount?`<button type="button" data-find-missing>定位缺译 · ${missingCount}</button>`:''}<button type="button" data-srt>导入 SRT / 对白</button><button type="button" data-add-dialogue>＋ 添加气泡</button><button type="button" data-writer="rewrite">AI 编剧</button></header>` +
       [...groups].map(([kind, rows]) => {
         const label = kind === 'a' ? '视频 A' : kind === 'b' ? '视频 B' :
           ProjectMedia.find(ProjectMedia.clip(kind)?.assetId)?.name || '视频片段';
@@ -621,6 +600,119 @@ const StoryEditor = (() => {
     if(editable()&&event.target.closest('[data-add-dialogue]'))addDialogue();
   });
 
+  function searchDialogue(onlyMissing=false){
+    if(!editable()||state.module!=='chat')return;
+    stop();
+    const owner=state,lang=ScreenLocale.locale(state,'chat');
+    const rows=messages(StoryPlayback.plan()).filter(r=>!mediaMessage(r.message)).sort((a,b)=>a.t-b.t);
+    const dialog=document.createElement('dialog');
+    dialog.id='dialogueSearch';
+    dialog.setAttribute('aria-label','查找与替换台词');
+    dialog.innerHTML=`<form method="dialog"><strong>查找与替换台词</strong><button>关闭</button></form>
+      <p class="subtle"></p>
+      <div class="ds-fields"><input type="search" placeholder="查找台词" aria-label="查找台词" autofocus>
+      <select aria-label="筛选角色"><option value="">所有角色</option></select>
+      <label><input type="checkbox" data-case> 区分大小写</label></div>
+      <div class="ds-fields"><input type="text" aria-label="替换为" placeholder="替换为（留空删除匹配文字）">
+      <label><input type="checkbox" data-missing> 仅看缺译</label></div>
+      <div class="ds-summary"><label><input type="checkbox" data-all> 全选可替换项</label><span role="status"></span></div>
+      <div class="ds-results"></div>
+      <footer><span>点击时间定位气泡 · 批量修改可一步撤销</span><button class="primary" data-apply></button></footer>`;
+    const get=s=>dialog.querySelector(s);
+    const query=get('[type=search]'),target=get('[type=text]'),speaker=get('select'),missing=get('[data-missing]');
+    const list=get('.ds-results'),all=get('[data-all]'),apply=get('[data-apply]');
+    missing.checked=onlyMissing;
+    const absent=r=>Boolean(r.message.text?.trim())&&!ScreenLocale.hasCopy(r.message,'text',lang);
+    const role=r=>chatSpeakerName(r.message);
+    for(const name of new Set(rows.map(role)))speaker.add(new Option(name,name));
+    missing.parentElement.hidden=lang==='en';
+    get('p').textContent=ScreenLocale.languages.find(([id])=>id===lang)[1]+' · 当前时间轴 · '+rows.length+' 条台词'+
+      (lang==='en'?'':' · '+rows.filter(absent).length+' 条缺译，原文仅供定位');
+    const excluded=new Set();
+    let changes=[];
+    function summary(){
+      const n=changes.filter(c=>c.box.checked).length;
+      all.disabled=!changes.length;
+      all.checked=n>0&&n===changes.length;
+      all.indeterminate=n>0&&n<changes.length;
+      apply.disabled=!n;
+      apply.textContent='替换选中 '+n+' 条';
+    }
+    function renderResults(){
+      changes=[];
+      list.replaceChildren();
+      const needle=query.value;
+      const pattern=new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),get('[data-case]').checked?'gu':'giu');
+      let hits=0;
+      for(const row of rows){
+        if(speaker.value&&speaker.value!==role(row)||missing.checked&&!absent(row))continue;
+        const text=chatCopy(row.message);
+        const matches=needle?[...text.matchAll(pattern)]:[];
+        if(needle&&!matches.length)continue;
+        hits+=matches.length;
+        const next=needle&&ScreenLocale.hasCopy(row.message,'text',lang)?text.replace(pattern,()=>target.value):text;
+        const item=document.createElement('div');
+        item.innerHTML='<input type="checkbox"><button type="button"></button><div><small></small><div></div></div>';
+        const box=item.firstChild,locate=item.children[1],copy=item.lastChild;
+        locate.textContent=row.event.history?'开场':ftime(row.t);
+        locate.onclick=()=>{dialog.close();openDialogue(row);};
+        copy.firstChild.textContent=role(row)+(absent(row)?' · 缺译':'');
+        box.setAttribute('aria-label','选择 '+locate.textContent+' '+role(row));
+        let pos=0;
+        for(const match of matches){
+          const mark=document.createElement('mark');
+          mark.textContent=match[0];
+          copy.lastChild.append(text.slice(pos,match.index),mark);
+          pos=match.index+match[0].length;
+        }
+        copy.lastChild.append(text.slice(pos));
+        box.disabled=next===text;
+        if(!box.disabled){
+          const preview=document.createElement('div');
+          preview.textContent='→ '+(next||'（空白台词）');
+          preview.className='ds-preview';
+          copy.append(preview);
+          box.checked=!excluded.has(row);
+          box.onchange=()=>{if(box.checked)excluded.delete(row);else excluded.add(row);summary();};
+          changes.push({row,text,next,box});
+        }
+        list.append(item);
+      }
+      get('[role=status]').textContent=list.childElementCount+' 条'+(needle?' · '+hits+' 处匹配':'');
+      if(!list.childElementCount)list.textContent='没有符合条件的台词';
+      summary();
+    }
+    for(const input of [query,target,speaker,missing,get('[data-case]')])input.oninput=renderResults;
+    all.onchange=()=>{
+      for(const {row,box} of changes){
+        box.checked=all.checked;
+        if(all.checked)excluded.delete(row);else excluded.add(row);
+      }
+      summary();
+    };
+    apply.onclick=()=>{
+      const selected=changes.filter(c=>c.box.checked);
+      if(!selected.length||!editable())return;
+      if(state!==owner||ScreenLocale.locale(state,'chat')!==lang||selected.some(({row,text})=>
+        messageList(row.kind)?.[row.index]!==row.message||chatCopy(row.message)!==text)){
+        dialog.close();toast('台词已变化，请重新查找');return;
+      }
+      record();
+      if(selected.some(c=>c.row.message.mode==='type'))pinSendTimes();
+      for(const {row,next} of selected){
+        ScreenLocale.setCopy(row.message,'text',lang,next);
+        if(lang==='en')row.message.alignment='manual';
+      }
+      dialog.close();
+      refresh();editor();update();
+      toast('已替换 '+selected.length+' 条台词，可一步撤销');
+    };
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);
+    renderResults();
+    dialog.showModal();
+  }
+
   function openDialogue(row) {
     selectMessage(row);
     Workspace.returnPreview();
@@ -636,6 +728,8 @@ const StoryEditor = (() => {
   dialogueList.onclick = event => {
     const button = event.target.closest('button');
     if (!button || !editable()) return;
+    if(button.hasAttribute('data-find-missing')){searchDialogue(true);return;}
+    if(button.hasAttribute('data-search-dialogue')){searchDialogue();return;}
     if (button.hasAttribute('data-all-dialogue')) {
       focus = null;
       refresh();
@@ -800,8 +894,7 @@ const StoryEditor = (() => {
     playheadLine=track.lastElementChild;
     $('#mainTrackMagnet').checked=ProjectMedia.magnetic();
     bar.querySelector('[data-story-command="delete-message"]').disabled=focus?.kind!=='message';
-    bar.querySelector('[data-story-command="undo"]').disabled = !undo.length;
-    bar.querySelector('[data-story-command="redo"]').disabled = !redo.length;
+    window.frameHistory?.syncButtons();
     $('#storyCueLabel').hidden = !lane;
     playhead();
   }
@@ -1245,8 +1338,8 @@ const StoryEditor = (() => {
       const segment=pauseSegment(focus?.id);
       if(segment)seekTo(segment.start+Math.min(segment.pause.duration-.25,StoryModel.cues(segment.pause).result+.28));
     }
-    if (name === 'undo') history(undo,redo);
-    if (name === 'redo') history(redo,undo);
+    if (name === 'undo') ProjectHistory.step(-1);
+    if (name === 'redo') ProjectHistory.step(1);
     if (name === 'close') { focus = null; refresh(); render(); }
     if (name === 'expand' && focus) { focus.expand = !focus.expand; refresh(); render(); }
     if (name === 'delete' && focus?.id) {
@@ -1522,7 +1615,7 @@ const StoryEditor = (() => {
       ProjectMedia.adopt(StoryPlayback.plan());
       const item=ProjectMedia.placed().find(entry=>Math.abs(entry.start-current.start)<.001&&
         !entry.item.pause&&(!current.id||entry.item.id===current.id))?.item;
-      if(!item){undo.pop();note.textContent='找不到要替换的片段。';return;}
+      if(!item){note.textContent='找不到要替换的片段。';return;}
       const from=item.from;
       if(item.continuity)item.continuityOffset=(item.continuityOffset??0)+from;
       item.to-=from;
@@ -2666,12 +2759,14 @@ const StoryEditor = (() => {
   }
   document.addEventListener('keydown',event=>{
     if(event.isComposing||event.defaultPrevented||exporting||event.target.closest?.('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]'))return;
+    if(state.module==='chat'&&(event.metaKey||event.ctrlKey)&&event.shiftKey&&event.key.toLowerCase()==='f'){
+      event.preventDefault();searchDialogue();return;
+    }
     const timelineShortcut=state.module!=='call'&&event.target.closest?.('main > .timeline');
     if(event.code==='Space'&&(!event.target.closest?.('button')||timelineShortcut)){
       event.preventDefault();
       if(!event.repeat)$('#play').click();
     }
-    if(state.module!=='chat')return;
     if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='z'){
       event.preventDefault();
       command(event.shiftKey?'redo':'undo');
@@ -2679,6 +2774,7 @@ const StoryEditor = (() => {
       event.preventDefault();
       command('redo');
     }
+    if(state.module!=='chat')return;
     if(['Delete','Backspace'].includes(event.key)&&focus&&editable()){
       event.preventDefault();
       if (focus.kind === 'pause') command('delete');

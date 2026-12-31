@@ -98,7 +98,7 @@ const { chromium } = require("playwright");
 
     const budget = page.locator(".ad-preview-budget");
     await budget.waitFor();
-    assert.match(await budget.textContent(), /\/ 5 MB/);
+    assert.match(await budget.textContent(), /距 5 MB 预算还有 [\d.]+ (?:KB|MB)/);
     await page.locator("#export").click();
     assert.equal(await page.locator("#ad-status").getAttribute("data-tone"), "warning");
     assert.match(await page.locator("#ad-status").textContent(), /链接/);
@@ -106,7 +106,7 @@ const { chromium } = require("playwright");
     await page.locator("#ad-first-reply-android").fill("https://example.test/install");
     const dl = page.waitForEvent("download");
     await page.locator("#export").click();
-    assert.equal((await dl).suggestedFilename(), "first-reply.html");
+    assert.equal((await dl).suggestedFilename(), "测试焦点保护.html");
     assert.equal(await page.locator("#ad-status").getAttribute("data-tone"), "success");
     assert.equal(await page.locator("#export").getAttribute("aria-busy"), "false");
 

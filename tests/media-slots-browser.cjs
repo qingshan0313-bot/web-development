@@ -11,7 +11,7 @@ const photo = require("node:path").resolve(__dirname,"../src/polybuzz-chat/asset
   page.on("pageerror",e=>{errors.push(e.message);console.error(e.message)});
   await page.goto(base);
   if(await page.isVisible("#auth-guest-btn"))await page.click("#auth-guest-btn");
-  for(const tool of ["compose","polaroid","palette","chat","playable","endcard","mix","smart","subtitles","rename"]){
+  for(const tool of ["compose","polaroid","palette","chat","playable","endcard","mix","smart","preflight","subtitles","rename"]){
    await page.evaluate(id=>location.hash=id,tool);
    await page.waitForTimeout(180);
    const slots=page.locator("#settings .frame-window");

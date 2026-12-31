@@ -7,7 +7,7 @@ const { chromium } = require("playwright");
     const page = await browser.newPage({ permissions: ["clipboard-read", "clipboard-write"] });
     page.setDefaultTimeout(6000);
     await page.goto(process.env.FRAME_URL || "http://127.0.0.1:4173/");
-    await page.click("#auth-guest-btn");
+    if (await page.isVisible("#auth-guest-btn")) await page.click("#auth-guest-btn");
     await page.click("[data-open=palette]");
     const upload = async (width, height, stripes) => {
       const url = await page.evaluate(([w,h,paint]) => {

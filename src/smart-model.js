@@ -677,6 +677,23 @@ export function fileSequence(name) {
   return number === undefined ? null : Number(number);
 }
 
+export function smartSelection(expression, sequences, exclude = false) {
+  const requested = new Set();
+  for (const part of expression.normalize("NFKC").trim().split(/[,、;]+/)) {
+    const range = part.trim().match(/^(\d{1,6})(?:\s*[-–至]\s*(\d{1,6}))?$/);
+    if (!range) throw new Error("请输入序号或范围，例如 1-10,13,15。");
+    const start = Number(range[1]), end = Number(range[2] ?? range[1]);
+    if (start > end || end - start >= 100)
+      throw new Error("范围请从小到大填写，每批最多 100 个序号。");
+    for (let n = start; n <= end; n++) requested.add(n);
+  }
+  const available = new Set(sequences);
+  for (const n of requested) {
+    if (!available.has(n)) throw new Error(`找不到序号 ${n}，已保留原选择。`);
+  }
+  return sequences.map(n => requested.has(n) !== exclude);
+}
+
 export function buildSmartNames(assets, value = {}) {
   if (!Array.isArray(assets)) throw new Error("素材列表格式无效。");
   const settings = normalizeSmartSettings(value);
@@ -751,7 +768,7 @@ export function buildSmartNames(assets, value = {}) {
   });
 }
 
-function csvCell(value) {
+export function csvCell(value) {
   let string = String(value ?? "");
   // Excel may evaluate formulas after whitespace or control characters.
   if (
