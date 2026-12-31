@@ -94,7 +94,7 @@ export function setupMixEditor(api) {
 
   mountTool(
     "mix",
-    `<div class="mix-settings"><div class="ms-only">${groupMarkup("pool", "01", "清单素材", "片头、正片和尾版一起添加，按文件名匹配")}<p class="setting-hint">更换素材后，只有用到它的行需要重新生成。未勾选的文件不参与出片。</p></div><div class="ms-classic">${groupMarkup("hooks", "01", "片头素材", "导入多个本地视频，可分别裁剪和调音量")}${groupMarkup("bodies", "02", "成片素材", "每条输出按「片头 → 成片」组合，可添加衔接转场")}
+    `<div class="mix-settings"><div class="ms-only">${groupMarkup("pool", "01", "清单素材", "片头、正片和尾版一起添加，按文件名匹配")}<p id="mix-pool-hint" class="setting-hint" hidden>仅使用已选素材。更换文件后，只需重新生成受影响的行。</p></div><div class="ms-classic">${groupMarkup("hooks", "01", "片头素材", "导入多个本地视频，可分别裁剪和调音量")}${groupMarkup("bodies", "02", "成片素材", "每条输出按「片头 → 成片」组合，可添加衔接转场")}
     </div><section class="mix-output-section"><div class="mix-section-heading"><h3><span class="ms-classic">03</span><span class="ms-only">02</span>组合与输出</h3></div>
     <div class="ms-classic">${field(
       "组合方式",
@@ -129,7 +129,7 @@ export function setupMixEditor(api) {
       ),
     )}</div>
     <div class="mix-field-row">${field("衔接转场", control("transition", select("mix-transition", [["none", "无 · 直接拼接"], ["black", "淡黑"], ["white", "淡白"], ["blur", "柔焦"]], settings().transition)))}${field("转场时长 / 秒", control("transitionDuration", input("mix-transition-duration", settings().transitionDuration, "number", 'min="0.1" max="2" step="0.1"')))}</div>
-    <p class="setting-hint">转场围绕衔接点渐入渐出，保留视频总时长与原声；短素材会自动缩短效果。设置应用于新加入的组合。</p>
+    <p id="mix-transition-hint" class="setting-hint">保留总时长与原声。素材较短时，转场会自动缩短。</p>
     <label id="mix-alpha-control" class="alpha-option" hidden><input id="mix-alpha" data-mix-setting="transparentBackground" type="checkbox" ${settings().transparentBackground ? "checked" : ""}>透明留边（MOV · Alpha）<small>原视频画面保持原样；仅保留原有透明区域并将留边设为透明。</small></label>
     ${field(
       "输出画幅",
@@ -312,7 +312,9 @@ export function setupMixEditor(api) {
       all: "所有选中的片头与成片分别配对。",
       ordered: "按素材列表从上到下配对，两组选择数量需相同。",
     }[settings().mode];
-    $("#mix-transition-duration").disabled = locked() || settings().transition === "none";
+    const transitionOff = settings().transition === "none";
+    $("#mix-transition-duration").disabled = locked() || transitionOff;
+    $("#mix-transition-hint").hidden = transitionOff;
     $("#mix-check").hidden = $("#mix-download-all").hidden = !session.results.size;
     $("#mix-download-all").textContent =
       `下载已生成的 ${session.results.size} 个文件`;
@@ -326,16 +328,19 @@ export function setupMixEditor(api) {
 
   function renderAssets(group) {
     const assets = session[group];
-    $("#mix-" + group + "-count").textContent =
+    const count = $("#mix-" + group + "-count");
+    const list = $("#mix-" + group + "-list");
+    const section = list.closest(".mix-material-section");
+    count.hidden = list.hidden = section.querySelector(".mix-list-toolbar").hidden = !assets.length;
+    if (group === "pool") $("#mix-pool-hint").hidden = !assets.length;
+    count.textContent =
       `${assets.filter((asset) => asset.selected).length} / ${assets.length} 已选`;
-    $("#mix-" + group + "-list").innerHTML = assets.length
-      ? assets
-          .map(
-            (asset) =>
-              `<article class="mix-asset" data-mix-asset="${escape(asset.id)}" data-mix-group="${group}"><div class="mix-asset-heading"><input type="checkbox" data-mix-asset-field="selected" aria-label="选择 ${escape(asset.name)}" ${asset.selected ? "checked" : ""}><div class="mix-asset-title"><strong title="${escape(asset.name)}">${escape(asset.name)}</strong><small>${asset.width} × ${asset.height} · ${seconds(asset.duration)}</small></div><button type="button" class="mix-icon-button" data-mix-action="remove-asset" aria-label="移除 ${escape(asset.name)}">${icon("trash")}</button></div><button type="button" class="mix-trim-open" data-mix-action="trim-asset">快速裁切 · 预览与标记</button>${group === "pool" ? '<button type="button" class="mix-trim-open ms-replace" data-mix-action="replace">更换文件</button>' : ""}<div class="mix-asset-controls">${numberControl("start", "开始 / 秒", asset.start, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("end", "结束 / 秒", asset.end, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("volume", "音量 / 倍", asset.volume, 'min="0" max="2" step="0.1"')}</div></article>`,
-          )
-          .join("")
-      : `<div class="mix-empty">还没有${group === "hooks" ? "片头" : group === "pool" ? "清单" : "成片"}素材</div>`;
+    list.innerHTML = assets
+      .map(
+        (asset) =>
+          `<article class="mix-asset" data-mix-asset="${escape(asset.id)}" data-mix-group="${group}"><div class="mix-asset-heading"><input type="checkbox" data-mix-asset-field="selected" aria-label="选择 ${escape(asset.name)}" ${asset.selected ? "checked" : ""}><div class="mix-asset-title"><strong title="${escape(asset.name)}">${escape(asset.name)}</strong><small>${asset.width} × ${asset.height} · ${seconds(asset.duration)}</small></div><button type="button" class="mix-icon-button" data-mix-action="remove-asset" aria-label="移除 ${escape(asset.name)}">${icon("trash")}</button></div><button type="button" class="mix-trim-open" data-mix-action="trim-asset">快速裁切 · 预览与标记</button>${group === "pool" ? '<button type="button" class="mix-trim-open ms-replace" data-mix-action="replace">更换文件</button>' : ""}<div class="mix-asset-controls">${numberControl("start", "开始 / 秒", asset.start, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("end", "结束 / 秒", asset.end, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("volume", "音量 / 倍", asset.volume, 'min="0" max="2" step="0.1"')}</div></article>`,
+      )
+      .join("");
     const feedback = $("#mix-" + group + "-feedback");
     feedback.hidden = !imports[group].length;
     feedback.innerHTML = imports[group]

@@ -32,4 +32,4 @@ node .agents/skills/frame-dev-handoff/scripts/verify-release.mjs --build dist/cl
 ## 参考上线地址
 
 - Cloud Run：<https://framestudiobyqs.cloud.run/> 和 <https://qsstudio-269306316441.us-central1.run.app/>
-- ChatGPT Sites：<https://qs-studio.spicyadage32.chatgpt.site/>
+- ChatGPT Sites：<https://qs-studio.qingshan0313.chatgpt.site/>

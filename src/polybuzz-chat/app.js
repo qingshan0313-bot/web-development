@@ -918,6 +918,42 @@ function frame(now){
  }
  if(playing&&!exporting){last=now;playFrame=requestAnimationFrame(frame);}
 }
+// Keep native file dialogs and project history on their existing controls.
+// On compact screens only, present the less frequent actions in a disclosure.
+function setupProjectMenu() {
+  const compact = matchMedia("(max-width:1019px)");
+  const toggle = $("#projectMenu"), files = $("#projectFiles"), history = $("#historyList");
+  function setMenu(show, restore = false) {
+    files.hidden = compact.matches && !show;
+    toggle.setAttribute("aria-expanded", String(show));
+    if (restore) toggle.focus({preventScroll:true});
+  }
+  function arrange() {
+    toggle.hidden = !compact.matches;
+    if (compact.matches) files.prepend(history);
+    else $(".project-label").append(history);
+    setMenu(false);
+  }
+  arrange();
+  compact.addEventListener("change", arrange);
+  toggle.onclick = () => setMenu(files.hidden);
+  document.addEventListener("click", event => {
+    if (!compact.matches || files.hidden || toggle.contains(event.target)) return;
+    if (files.contains(event.target) && !event.target.closest("button")) return;
+    setMenu(false, files.contains(document.activeElement));
+  });
+  document.addEventListener("focusin", event => {
+    if (compact.matches && !files.hidden && !files.contains(event.target) && !toggle.contains(event.target))
+      setMenu(false);
+  });
+  document.addEventListener("keydown", event => {
+    if (!compact.matches || files.hidden || event.key !== "Escape") return;
+    event.preventDefault();
+    setMenu(false, true);
+  });
+}
+setupProjectMenu();
+
 const moduleButtons=$$('.studio-modules button[data-module]');
 for(const button of moduleButtons)button.onclick=()=>{
  if(exporting||button.dataset.module===state.module)return;
@@ -1264,7 +1300,9 @@ window.addEventListener('DOMContentLoaded', () => {
  // Signal only after the editor and its first canvas frame exist. A document
  // load alone can succeed even when a dependency failed to initialize.
  if(window.parent!==window&&new URLSearchParams(location.search).has('frame')){
-  requestAnimationFrame(()=>window.parent.postMessage({type:'frame:chat-editor-ready'},location.origin));
+  // WebKit can attribute an animation-frame callback to the parent window.
+  // Send from the editor's own DOM event so the host can verify event.source.
+  window.parent.postMessage({type:'frame:chat-editor-ready'},location.origin);
  }
  if(!presetPreviewPage){
   BackgroundMedia.restore();

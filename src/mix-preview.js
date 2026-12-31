@@ -9,7 +9,7 @@ const timeText = (seconds) => {
 
 export function mixPreviewMarkup(icon) {
   return `<div id="mix-preview" class="mix-preview">
-    <div class="preview-surface mix-preview-surface"><canvas id="mix-canvas" width="720" height="1280" aria-label="拼接视频预览" hidden></canvas><div id="mix-preview-empty" class="preview-empty">${icon("video")}<h3>片头 + 成片，接住下一秒</h3><p>添加两组素材并选择组合，即可预览衔接。</p></div></div>
+    <div class="preview-surface mix-preview-surface"><canvas id="mix-canvas" width="720" height="1280" aria-label="拼接视频预览" hidden></canvas><div id="mix-preview-empty" class="preview-empty">${icon("video")}<h3>预览拼接效果</h3><p>添加片头和正片，在队列中选择组合。</p></div></div>
     <div class="preview-caption"><span id="mix-preview-info">选择一个组合开始预览</span><span id="mix-preview-stage"></span></div>
     <section class="preview-timeline" aria-label="拼接预览时间线"><div class="timeline-heading"><strong>衔接预览</strong><span>支持原声与拖动定位</span></div>
     <div class="timeline-transport"><button type="button" id="mix-play" class="timeline-play" aria-label="播放拼接预览" disabled>${icon("play")}<span>播放</span></button><button type="button" id="mix-restart" class="timeline-restart" aria-label="回到片头" disabled>${icon("rewind")}</button><div class="timeline-clock"><output id="mix-clock">00:00.0 / 00:00.0</output></div></div>

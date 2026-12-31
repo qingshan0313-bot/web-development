@@ -1,10 +1,36 @@
 <!doctype html><html lang="zh-CN"><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: data:; font-src 'self'; worker-src 'self' blob:; frame-src 'self'; connect-src 'self' blob: https://translation.googleapis.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; object-src 'none'; form-action 'none'; base-uri 'none'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>应用模拟对话 · Frame</title><link rel="stylesheet" href="style.css?v=0.4.60"><link rel="stylesheet" href="interaction-design.css?v=0.4.40.1"><link rel="stylesheet" href="media-slot.css"><link rel="stylesheet" href="frame-host.css"><script defer src="endcard-bridge.js"></script></head><body>
-<header><div class="project-label"><span>当前项目</span><input id="projectName" aria-label="项目名称" placeholder="模拟对话01">
-<button id="historyBack" data-history="undo" title="撤销 (⌘Z / Ctrl+Z)" disabled>↶ 撤销</button>
-<button id="historyForward" data-history="redo" title="重做 (⇧⌘Z / Ctrl+Shift+Z)" disabled>↷ 重做</button>
-<button id="historyList" aria-haspopup="dialog">历史</button></div>
-<nav class="studio-modules" aria-label="制作模块"><button data-module="chat" class="active" aria-pressed="true">◉ 聊天模拟</button><button data-module="home">▦ 主页双列流</button><button data-module="inbox">☷ 会话列表</button><button data-module="create">⊕ 角色创建</button><button data-module="call">☎ 通话模拟</button></nav>
-<div class="topactions"><span id="saveStatus">本机自动保存</span><button id="loadProject">打开项目</button><button id="saveProject">保存项目</button><button id="addEndcardMaterial" type="button" hidden>共用素材</button><button id="topEndcardShot" type="button" hidden>加入尾版</button><button class="primary" id="topExport">导出素材</button></div></header>
+<header>
+  <div class="project-label">
+    <input id="projectName" aria-label="项目名称" placeholder="模拟对话01">
+    <button id="historyBack" data-history="undo" aria-label="撤销" title="撤销 (⌘Z / Ctrl+Z)" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 4-5 5 5 5M3 9h11a6 6 0 0 1 6 6v4"/></svg>
+    </button>
+    <button id="historyForward" data-history="redo" aria-label="重做" title="重做 (⇧⌘Z / Ctrl+Shift+Z)" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 4 5 5-5 5m5-5H10a6 6 0 0 0-6 6v4"/></svg>
+    </button>
+    <button id="historyList" aria-haspopup="dialog">历史记录</button>
+  </div>
+  <nav class="studio-modules" aria-label="制作模块">
+    <button data-module="chat" class="active" aria-pressed="true" aria-label="聊天模拟"><span>聊天模拟</span><b>聊天</b></button>
+    <button data-module="home" aria-pressed="false" aria-label="主页双列流"><span>主页双列流</span><b>主页</b></button>
+    <button data-module="inbox" aria-pressed="false" aria-label="会话列表"><span>会话列表</span><b>会话</b></button>
+    <button data-module="create" aria-pressed="false" aria-label="角色创建"><span>角色创建</span><b>角色</b></button>
+    <button data-module="call" aria-pressed="false" aria-label="通话模拟"><span>通话模拟</span><b>通话</b></button>
+  </nav>
+  <div class="topactions">
+    <span id="saveStatus">本机自动保存</span>
+    <button id="projectMenu" aria-label="更多项目操作" aria-controls="projectFiles" aria-expanded="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h.1m3.9 0h.1m3.9 0h.1" stroke-width="2.5"/></svg>
+    </button>
+    <div id="projectFiles" role="group" aria-label="项目操作">
+      <button id="loadProject">打开项目</button>
+      <button id="saveProject">保存项目</button>
+      <button id="addEndcardMaterial" type="button" hidden>共用素材</button>
+      <button id="topEndcardShot" type="button" hidden>加入尾版</button>
+    </div>
+    <button class="primary" id="topExport" aria-label="导出素材">导出<span>素材</span></button>
+  </div>
+</header>
 <main><aside id="resourcesPane" class="editor">
  <div class="pane-label">项目资源</div><div class="work-tabs"><button data-tab="assets">素材</button><button data-tab="presets">预设</button></div>
  <div class="work-scroll">

@@ -30,6 +30,22 @@ async function test(browser,width) {
   await click("[data-action=help]:visible");
   await el("#help-dialog").waitFor();
   await page.keyboard.press("Escape");
+  const controlsInView = async () => {
+    const top = await el(".topbar").boundingBox();
+    for (const selector of ["#search","#filters"]) {
+      const box = await el(selector).boundingBox();
+      assert.ok(box.y >= top.height && box.y + box.height < 720,selector + " lost at " + width + ": " + box.y);
+    }
+  };
+  await click(".start-button");
+  await el("#search").fill("视");
+  await controlsInView();
+  await el("#search").press("Escape");
+  await controlsInView();
+  for (const category of ["video","all"]) {
+    await click("#filters [data-category=" + category + "]");
+    await controlsInView();
+  }
   await el("#search").fill("计时");
   await el("#search").press("Enter");
   await el("#timer-title").fill("草稿 · Draft");
@@ -69,8 +85,14 @@ async function test(browser,width) {
   assert.ok(Math.abs(after-top)<3, "tool moved from "+top+" to "+after+" after returning");
   await click("[data-launch=mix-sheet]");
   await el("#ms-empty").waitFor();
+  assert.equal(await page.title(), "按表出片 — Frame");
+  assert.equal(await el("#breadcrumb-current").innerText(), "按表出片");
+  assert.ok(await el("#mix-preview").isHidden());
+  if (width<=768) assert.ok(await el(".editor-jumps").getByText("出片清单").isVisible());
   await click("[data-ms=classic]");
   assert.equal(new URL(page.url()).hash,"#mix");
+  assert.equal(await page.title(),"批量混剪 — Frame");
+  assert.ok(await el("#mix-preview").isVisible());
   await click("[data-ms=sheet]");
   await click("#ms-empty [data-ms=add]");
   await el("#ms-rows [data-field=language]").fill("FR");

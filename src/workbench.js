@@ -1,5 +1,5 @@
 import { tools, searchTools, categories } from "./tool-catalog.js";
-import { toolGlyph, launchArt } from "./workbench-art.js";
+import { toolGlyph, frameLandscape } from "./workbench-art.js";
 
 const defaults = ["chat-simulator", "endcard", "mix-sheet", "preflight"];
 const launchKey = "frame.launchers.v1", viewKey = "frame.catalog.view";
@@ -43,15 +43,18 @@ export function setupWorkbench({ open, recent, favorites, current, blocked, icon
   const shell = $(".app-shell");
   const navigation = $("#home-navigation");
   const recentList = $("#recent-tools");
+  const shortcuts = $("#shortcut-shelf");
+  $(".intro-art").innerHTML = frameLandscape();
   const compact = matchMedia("(max-width:950px)");
-  const short = matchMedia("(max-height:760px)");
   function arrangeSidebar() {
     const collapsed = shell.classList.contains("fold-rail");
     navigation.setAttribute("aria-expanded", String(!collapsed));
     navigation.title = collapsed ? "显示侧边栏" : "隐藏侧边栏";
-    if (compact.matches || short.matches || collapsed)
-      $("#home").insertBefore(recentList, $("#toolbox"));
-    else $(".sidebar").insertBefore(recentList, $(".sidebar-bottom"));
+    if (compact.matches || collapsed) {
+      $(".launchpad").after(shortcuts, recentList);
+    } else {
+      $(".sidebar-bottom").before(shortcuts, recentList);
+    }
     renderRecent();
   }
   shell.classList.toggle("fold-rail", get("frame.home.sidebar") === "closed");
@@ -61,7 +64,6 @@ export function setupWorkbench({ open, recent, favorites, current, blocked, icon
     arrangeSidebar();
   };
   compact.addEventListener("change", arrangeSidebar);
-  short.addEventListener("change", arrangeSidebar);
   arrangeSidebar();
 
   let launchers = readLaunchers(get(launchKey));
@@ -80,12 +82,14 @@ export function setupWorkbench({ open, recent, favorites, current, blocked, icon
   $("#keyboard-map").innerHTML = keys.map(([label, key]) =>
     `<div><dt>${label}</dt><dd><kbd>${key}</kbd></dd></div>`).join("");
 
+  const compactNames = { "chat-simulator":"模拟对话", chat:"打字动画", rename:"批量改名", timer:"计时器" };
   function showLaunchers() {
     $("#launchers").innerHTML = launchers.map(id => {
       const tool = routes.get(id);
-      return `<button type="button" data-launch="${id}" class="launcher">
-        ${launchArt(id)}
-        <span class="launcher-copy"><strong>${tool.name}</strong></span>
+      const short = compactNames[id];
+      const label = short ? `<span class="launcher-full">${tool.name}</span><span class="launcher-short">${short}</span>` : `<span>${tool.name}</span>`;
+      return `<button type="button" data-launch="${id}" class="launcher" title="${tool.name}">
+        ${toolGlyph(id)}${label}
       </button>`;
     }).join("");
   }

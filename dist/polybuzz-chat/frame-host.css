@@ -4,23 +4,32 @@
   --bg: #f7f8fa;
   --panel: #fff;
   --border: #ececee;
-  --ink: #101113;
-  --muted: #696e78;
-  --purple: #1265ff;
-  --bright: #104fae;
+  --ink: #1d1d1f;
+  --muted: #606068;
+  --purple: #06c;
+  --bright: #0756a7;
   --tint: #edf4ff;
   --stroke: #dce0e6;
 }
-body { color: var(--ink); font: 13px Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+body { color: var(--ink); font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
 [hidden] { display:none !important; }
 body > header {
   position:relative; display:grid; min-height:56px; height:auto; align-items:center;
-  grid-template-columns:minmax(150px, min(24%, 380px)) minmax(0,1fr) auto;
-  grid-template-areas:"project modules actions"; gap:6px 12px;
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-areas:"project actions" "modules modules"; gap:6px 12px;
   padding:8px 14px; border:0; border-bottom:1px solid var(--border); background:var(--panel);
 }
 .project-label { grid-area:project; display:flex; align-items:center; gap:8px; margin:0; min-width:0; }
-.project-label span { white-space:nowrap; font-size:11px; color:var(--muted); }
+.project-label [data-history], #projectMenu {
+  display:inline-grid;place-items:center;min-width:34px;min-height:34px;border:0;
+  color:var(--ink);background:transparent;
+}
+body > header svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#projectFiles {display:contents}
+#projectMenu:is(:hover,[aria-expanded=true]),.project-label [data-history]:hover:not(:disabled) {color:var(--purple);background:var(--tint)}
+#projectName {text-overflow:ellipsis}
+#historyList {border:none;background:transparent;color:var(--purple)}
+#topExport {border-radius:20px}
 #projectName { min-width:0; flex:1; max-width:380px; width:100%; font-weight:600; }
 .topactions { grid-area:actions; justify-self:end; margin-left:0; gap:6px; flex-wrap:wrap; }
 #saveStatus { font-size:11px; color:var(--muted); }
@@ -174,9 +183,9 @@ dialog .paneltitle {border-bottom-color:var(--border);}
 @media (max-width:680px) {
   body > header {padding:8px 10px;}
   #saveStatus {display:none;}
-  body > main {height:auto; min-height:0; grid-template-columns: minmax(0,1fr); grid-template-rows:360px auto 244px 320px; }
+  body > main {height:auto; min-height:0; grid-template-columns: minmax(0,1fr); grid-template-rows:var(--frame-stage-height,450px) auto 340px var(--frame-inspector-height,465px); }
   main > .stage {grid-column:1;grid-row:1;border:0;}
-  main > .timeline {grid-column:1;grid-row:2;max-height:310px;}
+  main > .timeline {grid-column:1;grid-row:2;max-height:490px;}
   main > .editor {grid-column:1;grid-row:3;border:0;border-top:1px solid var(--border);}
   main > .workspace-inspector {grid-column:1;grid-row:4;border:0;border-top:1px solid var(--border);}
   #workspaceSplit {display:none;}
@@ -193,7 +202,7 @@ dialog .paneltitle {border-bottom-color:var(--border);}
 .screen-content-translation {color:var(--muted);}
 /* Override legacy .active rules that use !important. This affects editor
    controls only, not the phone preview or exported art. */
-body button.active {
+body button.active:not([data-module]) {
   background:var(--tint) !important;
   border-color:#bed4fa !important;
   color:var(--bright) !important;
@@ -298,26 +307,84 @@ button.story-hold-handle {background:#4779bc; border-color:#91b5ed;}
 
 /* One shared project, with a compact visible module switcher. */
 body > header > .studio-modules {
-  grid-area:modules; display:flex; flex-wrap:wrap; justify-content:flex-start; align-items:center;
-  height:auto; min-width:0; padding:0; gap:3px; border:0; background:transparent;
+  grid-area:modules;display:flex;align-items:center;justify-content:center;
+  height:auto;min-width:0;padding:3px;gap:2px;border:0;border-radius:11px;
+  background:#efeff1;justify-self:center;
 }
+.studio-modules button[data-module] {
+  flex:1 0 auto;min-height:31px;padding:4px 12px;border:0;color:#45454a;
+  font-size:13px;white-space:nowrap;background:transparent;border-radius:8px;
+}
+.studio-modules button[data-module][aria-pressed=true] {
+  color:var(--ink) !important;font-weight:580;background:white !important;
+  box-shadow:0 1px 3px #0002,0 0 0 1px #00000005;
+}
+body:has(#historyBack) #storyToolbar :is([data-story-command=undo],[data-story-command=redo]) {display:none}
+.studio-modules button b {font-weight:inherit;display:none}
+.studio-modules [data-module]:focus-visible {outline-offset:-2px}
 @media (min-width:681px) {
-  body:not(.preset-preview-page) { display:flex; flex-direction:column; height:100dvh; }
-  body:not(.preset-preview-page) > main { flex:1 0 0px; height:auto; }
-  body > header { flex:none; }
+  body:not(.preset-preview-page) {display:flex;flex-direction:column;height:100dvh}
+  body:not(.preset-preview-page) > main {flex:1 0 0px;height:auto}
+  body > header {flex:none}
 }
 @media (max-width:1019px) {
-  body > header { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"project actions" "modules modules"; }
+  body > header {z-index:8;gap:5px 0;padding:5px 12px 9px}
+  body > header .project-label {flex-wrap:nowrap;gap:0}
+  .topactions {gap:4px}
+  .project-label #projectName {padding:8px 10px;margin-right:3px;font-size:15px;height:38px;font-weight:560;border:none}
+  body > header .project-label [data-history],#projectMenu {min-height:44px;min-width:44px;padding:0}
+  #projectMenu svg {width:21px;height:21px}
+  #projectFiles {
+    display:grid;position:absolute;right:12px;top:50px;min-width:188px;z-index:9;
+    padding:6px;gap:2px;border-radius:15px;background:white;
+    box-shadow:0 8px 35px #16203024,0 0 0 1px #0000000d;
+  }
+  #projectFiles button {font-size:15px;min-height:44px;border:none;background:none;color:var(--ink);text-align:left;padding:0 13px}
+  #projectFiles button:hover {background:var(--tint)}
+  #topExport {height:38px;padding:0 14px;font-size:14px}
+  #saveStatus {font-size:12px}
 }
-@media (max-width:480px) {
-  body > header { grid-template-columns:minmax(0,1fr); grid-template-areas:"project" "modules" "actions"; }
-  .topactions { justify-self:start; }
+@media(max-width:680px) {
+  body > header {padding-inline:10px}
+  body > header > .studio-modules {width:100%}
+  .studio-modules button[data-module] {flex:1 1 0;min-width:0;min-height:40px;padding:0;font-size:14px}
+  .studio-modules button b {display:inline}
+  .studio-modules button span,#topExport span {display:none}
+  body > header .project-label #projectName {font-size:16px}
+  body > header .topactions {gap:2px}
+  #topExport {min-width:58px;padding:0 12px}
+  .stage .stagehead:not(:has(#returnPreview:not([hidden]))) {display:none}
+  .stage .screen-language-controls {margin:0;gap:7px;justify-content:center;border:0;background:transparent;padding:0}
+  .stage .screen-language-controls label[for="recordingLanguage"] {display:none}
+  .stage .screen-language-controls :is(button,select) {font-size:13px;min-height:38px}
+  .stage .screen-language-controls select {max-width:47%}
+  .stage .playbar {padding:1px 5px;gap:8px}
+  .stage .playbar #play {width:40px;height:40px}
+  .stage .playbar #seek {height:42px}
+  .stage .playbar #speed {height:36px;font-size:14px}
+  body.frame-compact dialog[open]:modal {
+    inset-block:var(--frame-dialog-top) auto !important;margin-block:0;
+    max-height:var(--frame-dialog-height) !important;overflow:auto;overscroll-behavior:contain;
+  }
+  body.frame-compact #exportClose {min-height:38px;min-width:50px}
+  body.frame-compact dialog .paneltitle {
+    z-index:5;position:sticky;top:-16px;background:white;padding-block:10px;
+  }
+  body.frame-compact dialog button {min-height:36px}
+  body.frame-compact dialog :is(select,textarea,input[type=text]) {font-size:16px}
+  main .canvaswrap {margin:11px 0}
+  main > .stage {padding:8px 12px 12px}
+  .timeline .story-toolbar :is(button,label) {min-height:34px;font-size:12px}
+  .editor .work-scroll,.workspace-inspector .inspector-content {overscroll-behavior:auto}
+  .workspace-inspector .chat-property-tabs button,.editor .work-tabs button {font-size:14px;min-height:42px}
+  .workspace-inspector .inspector-content :is(input:not([type=checkbox],[type=radio],[type=range]),textarea),
+  .editor .work-scroll input[type=search] {font-size:16px}
+  main .workspace-inspector,main .editor {padding:12px}
+  .workspace-inspector #chatDialogueList .dialogue-list-heading button {min-height:36px;font-size:13px}
 }
-.studio-modules [data-module] {
-  flex-shrink:0; min-height:27px; padding:3px 9px; white-space:nowrap; font-size:12px;
-  border-color:transparent;
+@media(prefers-reduced-motion:reduce) {
+  body button,body input,body select {transition:none}
 }
-.studio-modules [data-module]:focus-visible { outline-offset:-2px; }
 body[data-studio-module]:not([data-studio-module=chat]) .inspector-content {
   min-width:0; overflow-wrap:anywhere;
 }
@@ -341,17 +408,11 @@ body[data-studio-module]:not([data-studio-module=chat]) .inspector-content {
 #callPlayhead { left:0; background:var(--purple); }
 #callPlayhead::before { background:var(--purple); border-color:#104fae; }
 
-@media (max-width:680px) {
-  .studio-modules [data-module] { padding-inline:7px; }
-}
 
 /* Localized picker with native keyboard access and drop behavior. */
 .file-drop { position:relative; }
 .file-drop:focus-within { outline:2px solid var(--purple); outline-offset:1px; }
 .file-drop input[type=file] { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
-@media (max-width:480px) {
-  .studio-modules [data-module] { min-height:30px; padding-inline:6px; }
-}
 
 /* Comparison chrome follows Frame; only the phone canvases carry the skin. */
 .chat-appearance-comparison { background:#f4f6fa; border-color:var(--stroke); }
@@ -386,9 +447,18 @@ dialog.recognition-dialog {width:min(487px,calc(100vw - 20px));max-height:min(86
 .recognition-review time {font-size:10px;color:var(--muted);}
 .recognition-dialog footer {display:flex;justify-content:flex-end;gap:7px;margin-top:12px;}
 @media(max-width:420px){dialog.recognition-dialog {padding:12px;inset-block:12px auto;margin-block:0;} .recognition-fields {grid-template-columns:1fr;}}
-body > header .project-label {gap:4px;flex-wrap:wrap}
+@media(min-width:1020px) {body > header .project-label {gap:4px;flex-wrap:wrap}}
 .project-label button {white-space:nowrap;padding:5px 7px}
-.project-label button:not(:disabled) {color:var(--bright);background:var(--tint)}
+/* Reset the global header height inside the dialogue inspector. */
+#chatDialogueList .dialogue-list-heading {
+  height:auto;min-height:0;align-items:center;justify-content:flex-start;flex-wrap:wrap;
+  padding:0 0 8px;margin:0 0 6px;gap:5px;background:transparent;border-bottom:1px solid var(--border);
+}
+#chatDialogueList .dialogue-list-heading h2 {font-size:13px;margin:0 auto 0 0}
+#chatDialogueList .dialogue-list-heading button {
+  color:var(--purple);background:#f4f5f7;border:none;padding:5px 8px;border-radius:7px;
+}
+#chatDialogueList .dialogue-list-heading button:hover {background:var(--tint)}
 .project-label #projectName {min-width:76px}
 #projectHistory {width:min(380px,92vw);padding:18px;border:1px solid var(--border);border-radius:14px;background:var(--panel);color:var(--ink)}
 #projectHistory form {display:flex;align-items:center;justify-content:space-between}
@@ -485,14 +555,15 @@ body > header .project-label {gap:4px;flex-wrap:wrap}
   body:not(.preset-preview-page) > header {
     min-height:62px;padding:10px var(--pane-gap);gap:8px 14px;
     grid-template-columns:minmax(265px,1fr) auto minmax(340px,1fr);
+    grid-template-areas:"project modules actions";
   }
   body > header .studio-modules {background:#f0f2f5;border-radius:11px;padding:4px;justify-self:center}
   body > header .studio-modules button[data-module] {border:none;padding:7px 12px;color:#4e5869;font-size:var(--ui-size);border-radius:8px}
-  body > header .studio-modules button[data-module].active {color:#125bc8;background:white;box-shadow:0 1px 4px #23385826;font-weight:600}
-  body > header .project-label {gap:6px}
-  body > header .project-label > span {display:none}
+  body > header .studio-modules button[data-module].active {color:var(--ink);background:white;font-weight:600}
+  body > header .project-label {gap:2px}
   body > header .project-label #projectName {font-size:var(--ui-size);min-width:90px;max-width:270px;padding:8px 10px}
   body > header :is(.project-label,.topactions) button {font-size:var(--ui-size);min-height:34px;padding:6px 10px}
+  body > header .project-label [data-history] {padding:0;min-width:34px}
   body > header .topactions {gap:8px}
   #saveStatus {font-size:12px;margin-right:6px}
   #topExport {padding-inline:16px}
@@ -553,7 +624,6 @@ body > header .project-label {gap:4px;flex-wrap:wrap}
   .timeline .timelinehead {align-items:center;margin-bottom:8px;font-size:12px}
   .timeline .story-toolbar {gap:8px;margin-bottom:10px}
   .timeline .story-toolbar :is(button,label) {min-height:32px;font-size:clamp(12px,.59vw,14px);padding:5px 9px}
-  body:has(#historyBack) #storyToolbar :is([data-story-command=undo],[data-story-command=redo]) {display:none}
   #storyToolbar label:last-child {margin-left:auto}
   #storyZoom {width:clamp(80px,7vw,165px)}
   .timeline .story-bubble {height:28px}

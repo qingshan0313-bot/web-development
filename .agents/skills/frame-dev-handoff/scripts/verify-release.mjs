@@ -2,11 +2,11 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 const pages = [
-  { path: "/", file: "index.html", assets: ["styles.css", "smart.css", "app.bundle.js"] },
+  { path: "/", file: "index.html", assets: ["styles.css", "workbench.css", "mix.css", "smart.css", "app.bundle.js"] },
   { path: "/polybuzz-chat/", file: "polybuzz-chat/index.html", assets: ["frame-host.css", "studio.bundle.js"] },
 ];
 const cloud = ["https://framestudiobyqs.cloud.run", "https://qsstudio-269306316441.us-central1.run.app"];
-const sites = "https://qs-studio.spicyadage32.chatgpt.site";
+const sites = "https://qs-studio.qingshan0313.chatgpt.site";
 
 function fingerprints(html, assets) {
   const found = new Map();

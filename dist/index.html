@@ -14,36 +14,45 @@
     <link rel="stylesheet" href="styles.css?v=76f2a9916458bb9b" />
     <link rel="stylesheet" href="chat.css?v=7988e82e359d96bc" />
     <link rel="stylesheet" href="choice.css?v=93ba8d2b44674d9d" />
-    <link rel="stylesheet" href="mix.css?v=af8341548744a171" />
+    <link rel="stylesheet" href="mix.css?v=a0fc5f2650a270cb" />
     <link rel="stylesheet" href="smart.css?v=8288d8b72ef9de9b" />
     <link rel="stylesheet" href="preflight.css?v=567f0c8a7a1fbbf2" />
     <link rel="stylesheet" href="editor-workspace.css?v=8bf66cb6a67db300" />
-    <link rel="stylesheet" href="workbench.css?v=7eaa1165f9d6c715" />
+    <link rel="stylesheet" href="workbench.css?v=d6dd3ac1a06abd58" />
     <script type="module" src="spark.js?v=f98e2685d1147f15"></script>
-    <script src="app.bundle.js?v=e1e2fb39daf76c54" defer></script>
+    <script src="app.bundle.js?v=cbc161c7bd1f13d0" defer></script>
   </head>
   <body>
     <div class="app-shell">
       <aside id="tool-navigation" class="sidebar" aria-label="主导航">
-        <a class="brand" href="#" aria-label="Frame 素材工作台首页">
-          <img src="icon.svg" width="34" height="34" alt=""><span>Frame</span>
+        <a class="brand" href="#" aria-label="Frame 素材工具台首页">
+          <img src="icon.svg" width="40" height="40" alt=""><span>Frame<small>素材工具台</small></span>
         </a>
-        <nav id="navigation" aria-label="工作空间"></nav>
-        <div id="recent-tools" class="recent-tools" hidden>
-          <div class="recent-title"><span>最近使用</span>
-            <button type="button" data-action="clear-recent" aria-label="清空最近使用的工具记录" title="清空最近使用">清空</button>
+        <div class="sidebar-scroll">
+          <nav id="navigation" aria-label="工作空间"></nav>
+          <section id="shortcut-shelf" aria-label="快捷入口">
+            <div class="launch-heading">
+              <span>快捷入口</span>
+              <button class="customize-launch" type="button" aria-label="编辑快捷入口" data-action="customize" aria-haspopup="dialog" title="编辑快捷入口"><span data-icon="tune"></span></button>
+            </div>
+            <div id="launchers" role="group" aria-label="快捷入口"></div>
+          </section>
+          <div id="recent-tools" class="recent-tools" hidden>
+            <div class="recent-title"><span>最近使用</span>
+              <button type="button" data-action="clear-recent" aria-label="清空最近使用的工具记录" title="清空最近使用">清空</button>
+            </div>
+            <div id="recent-list"></div>
           </div>
-          <div id="recent-list"></div>
-        </div>
-        <div class="sidebar-bottom">
-          <button type="button" class="nav-item" data-action="shortcuts"><span data-icon="keyboard"></span>键盘快捷键<kbd>?</kbd></button>
-          <div class="privacy-note"><span data-icon="shield"></span><div><strong>本机处理</strong><span>在线 AI 需单独授权</span></div></div>
+          <div class="sidebar-bottom">
+            <button type="button" class="nav-item" data-action="shortcuts"><span data-icon="keyboard"></span>键盘快捷键<kbd>?</kbd></button>
+            <div class="privacy-note"><span data-icon="shield"></span><div><strong>在本地，安心创作</strong><span>在线 AI 需单独授权</span></div></div>
+          </div>
         </div>
       </aside>
       <div class="main-shell">
         <header class="topbar">
           <button type="button" id="home-navigation" class="bar-icon" aria-label="显示或隐藏侧边栏" aria-controls="tool-navigation" data-icon="sidebar" aria-expanded="true"></button>
-          <strong class="home-title">工作台</strong>
+          <div class="home-path"><span>QS STUDIO</span><i>/</i><strong class="home-title">工作台</strong></div>
           <button class="editor-chrome" id="editor-navigation" aria-label="工具导航" aria-controls="tool-navigation" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16M5.5 9h.5m-.5 3h.5"/></svg></button>
           <div class="breadcrumb">
             <a href="#" data-action="home" aria-label="返回工作台"><span data-icon="back"></span>工作台</a>
@@ -99,19 +108,21 @@
         </dialog>
         <main id="home" class="home">
           <section class="launchpad" aria-labelledby="launch-title">
-            <div class="launch-heading">
-              <h1 id="launch-title">快速开始</h1>
-              <button class="customize-launch" type="button" aria-label="编辑快捷入口" data-action="customize" aria-haspopup="dialog" title="自定义快捷入口"><span data-icon="tune"></span><span>编辑快捷入口</span></button>
+            <div class="intro-copy">
+              <div class="intro-tag" aria-hidden="true">LESS WORK. MORE CREATION.</div>
+              <h1 id="launch-title"><span>好创意<svg viewBox="0 0 145 14" aria-hidden="true" preserveAspectRatio="none"><path fill="currentColor" d="M2 10C31 4 94 .4 140 1c6 0 5 2 0 3C111 6 49 11 6 13c-5 0-7-2-4-3Z"/></svg></span>，<br>不必被琐事打断。</h1>
+              <p>从一段视频，到一张图片。<br>把素材处理，变得简单一点。</p>
+              <button type="button" class="start-button" data-action="browse-tools" aria-controls="toolbox">开始创作<span data-icon="arrow"></span></button>
             </div>
-            <div id="launchers" role="group" aria-label="快捷入口"></div>
+            <div class="intro-art" aria-hidden="true"></div>
           </section>
           <section id="toolbox" class="tool-section" aria-labelledby="section-title">
             <div class="section-heading">
-              <h2 id="section-title">全部工具</h2>
+              <div class="catalog-label"><span aria-hidden="true">THE TOOLBOX</span><h2 id="section-title">工作台</h2></div>
               <div id="filters" class="filters" role="group" aria-label="工具分类"></div>
               <label class="search">
                 <span data-icon="search"></span>
-                <input id="search" type="search" placeholder="搜索工具或格式" aria-keyshortcuts="/" aria-controls="tool-grid" aria-describedby="search-help" autocomplete="off" enterkeyhint="go" aria-label="搜索工具"/>
+                <input id="search" type="search" placeholder="搜索工具、用途或格式" aria-keyshortcuts="/" aria-controls="tool-grid" aria-describedby="search-help" autocomplete="off" enterkeyhint="go" aria-label="搜索工具"/>
                 <kbd id="search-shortcut" aria-hidden="true">/</kbd>
               </label>
               <div class="view-picker" role="group" aria-label="工具显示方式">
@@ -132,7 +143,7 @@
             </div>
           </section>
           <footer class="footer">
-            <button type="button" class="foot-link" data-action="browse-tools" aria-controls="toolbox">回到全部工具</button>
+            <button type="button" class="foot-link" data-action="to-top"><span data-icon="up"></span>返回顶部</button>
             <span class="drop-tip">支持拖入本地素材<span class="toolbox-sr"> · 共 <span id="tool-total">15</span> 个工具</span></span><button type="button" class="foot-link mobile-guide" data-action="help">使用说明</button>
           </footer>
         </main>
@@ -198,7 +209,7 @@
       </div>
       <div class="guide-list">
         <section><h3>找到常用工具</h3>
-          <p>点按「编辑快捷入口」可更换首页的四个工具。按 <kbd data-command-key>⌘ K</kbd> 快速打开工具和操作，按 <kbd>?</kbd> 查看全部快捷键。</p>
+          <p>点按快捷入口旁的调节按钮，可更换四个常用工具。按 <kbd data-command-key>⌘ K</kbd> 快速打开工具和操作，按 <kbd>?</kbd> 查看全部快捷键。</p>
         </section>
         <section><h3>在工具之间传递文件</h3>
           <p>将文件拖到工作台，或点按「导入素材」。在素材库中勾选文件，选择目标工具并打开。导出记录可重新下载。两处内容刷新后都会清空，请先保存成品。</p>

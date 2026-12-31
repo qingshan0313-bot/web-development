@@ -43,9 +43,7 @@ function mountEditorWorkspace(workspace, tool, signal) {
   jumps.setAttribute("aria-label","编辑区域");
   jumps.hidden = true;
   const sections = [...layout.children].map(section => {
-    const heading = section.querySelector(".panel-heading");
-    const label = section === settings ? "设置" : section === panel ?
-      (heading?.firstChild?.textContent.trim() || "预览") : "工具";
+    const label = section === settings ? "设置" : "工具";
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = label;
@@ -84,10 +82,18 @@ function mountEditorWorkspace(workspace, tool, signal) {
   }
   listen(window,"scroll",markSection);
   signal.addEventListener("abort",() => jumps.remove(),{once:true});
+  function syncPanelLabels() {
+    const preview = sections.find(item => item.section === panel);
+    const heading = panel.querySelector(".panel-heading");
+    if (preview) preview.button.textContent = heading?.firstChild?.textContent.trim() || "预览";
+    const focusLabel = layout.classList.contains("ms-view") ? "专注清单" : "专注预览";
+    focus.querySelector("span").textContent = layout.classList.contains("preview-only") ? "返回编辑" : focusLabel;
+  }
+  listen(layout, "frame:panel-label", syncPanelLabels);
   const setFocus = enabled => {
     layout.classList.toggle("preview-only", enabled);
     focus.setAttribute("aria-pressed", String(enabled));
-    focus.querySelector("span").textContent = enabled ? "返回编辑" : "专注预览";
+    syncPanelLabels();
     if (enabled) panel.scrollIntoView({block:"start"});
   };
   setFocus(false);
@@ -160,7 +166,94 @@ function mountEditorWorkspace(workspace, tool, signal) {
   measure();
 }
 
-return { mountEditorWorkspace };
+// The parent owns phone scrolling. Keep dialogs inside the visible part of the
+// frame, even when opened from a control far down the inspector.
+function connectSimulatorLayout(frame, doc) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const sections = [
+    [".stage", "预览"], ["#timelinePane", "时间轴"],
+    ["#resourcesPane", "素材"], ["#propertiesPanel", "属性"],
+  ];
+  const jumps = document.createElement("nav");
+  jumps.className = "simulator-jumps";
+  jumps.setAttribute("aria-label","模拟器编辑区域");
+  jumps.hidden = true;
+  frame.after(jumps);
+  const entries = sections.map(([selector,label], index) => {
+    const section = doc.querySelector(selector);
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.type = "button";
+    button.onclick = () => {
+      const offset = index ? section.getBoundingClientRect().top : 0;
+      window.scrollBy({top:frame.getBoundingClientRect().top+offset-54,behavior:"instant"});
+      section.tabIndex = -1;
+      section.focus({preventScroll:true});
+      align();
+    };
+    jumps.append(button);
+    return {section,button};
+  });
+  let compact, modal;
+  function align() {
+    if (!compact) return;
+    const origin = frame.getBoundingClientRect().top;
+    const top = Math.max(54,origin);
+    if (modal) {
+      doc.body.style.setProperty("--frame-dialog-top", Math.round(top-origin+10)+"px");
+      doc.body.style.setProperty("--frame-dialog-height", Math.max(200,innerHeight-top-20)+"px");
+      return;
+    }
+    const bottom = innerHeight-jumps.offsetHeight;
+    let current = null, score = -1;
+    for (const item of entries) {
+      const rect = item.section.getBoundingClientRect();
+      item.button.hidden = !rect.height;
+      if (!rect.height) continue;
+      const visible = Math.min(bottom,rect.bottom+origin)-Math.max(top,rect.top+origin);
+      // A short section can share the viewport with a larger one. Prefer the
+      // heading at the top after jumping, and the last panel at the very end.
+      const pinned = Math.abs(rect.top+origin-top) <= 3;
+      const last = item === entries.at(-1) && rect.bottom+origin <= bottom+3;
+      const weight = visible + (pinned || last ? innerHeight : 0);
+      if (weight>score) { current=item; score=weight; }
+    }
+    for (const item of entries) {
+      if (item === current) item.button.setAttribute("aria-current","location");
+      else item.button.removeAttribute("aria-current");
+    }
+  }
+  function fit() {
+    compact = frame.clientWidth <= 680;
+    const body = doc.body;
+    body.classList.toggle("frame-compact",compact);
+    modal = compact && !!doc.querySelector("dialog[open]");
+    jumps.hidden = !compact || modal;
+    if (compact) {
+      body.style.setProperty("--frame-stage-height", Math.max(360,Math.min(530,Math.round(innerHeight*.55)))+"px");
+      body.style.setProperty("--frame-inspector-height", Math.max(465,innerHeight-108)+"px");
+    }
+    const height = compact ? body.scrollHeight + 2 + "px" : "";
+    if (height !== frame.style.height) frame.style.height = height;
+    align();
+  }
+  const layout = new ResizeObserver(fit);
+  for (const panel of doc.querySelectorAll("body > header,body > main")) layout.observe(panel);
+  const dialogs = new MutationObserver(fit);
+  dialogs.observe(doc.body, {attributes:true,subtree:true,attributeFilter:["open"]});
+  window.addEventListener("resize",fit,{signal});
+  window.addEventListener("scroll",align,{passive:true,signal});
+  fit();
+  return () => {
+    controller.abort();
+    layout.disconnect();
+    dialogs.disconnect();
+    jumps.remove();
+  };
+}
+
+return { mountEditorWorkspace, connectSimulatorLayout };
 })();
 const media_slotModule = (() => {
 // The tool owns the source. Render only accepted media, including undo/restore.
@@ -447,24 +540,105 @@ function toolGlyph(id) {
   return `<span class="tool-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${symbols[id]}"/></svg></span>`;
 }
 
-// A sheet is loaded only when its tools are pinned. All photographs are decorative.
-const plates = {
-  production: ["chat-simulator", "endcard", "mix-sheet", "preflight"],
-  studio: ["compose", "mix", "rename", "smart"],
-  motion: ["subtitles", "chat", "timer", "choices"],
-  design: ["playable", "polaroid", "bubbles", "palette"],
-};
-function launchArt(id) {
-  const sheet = Object.keys(plates).find(key => plates[key].includes(id));
-  const position = plates[sheet].indexOf(id);
-  return `<span class="cover" aria-hidden="true"><img src="covers/${sheet}.webp" alt="" width="1536" height="1024" class="frame-${position}" draggable="false"></span>`;
+// A single viewfinder, drawn in the coordinate space of the original Frame mark.
+// The 99×176 crop is exactly 9:16. It is decoration, never part of a user's media.
+function frameLandscape() {
+  return `<svg class="frame-landscape" viewBox="0 0 552 292" fill="none" aria-hidden="true">
+    <defs>
+      <clipPath id="landscape-bounds"><rect x="44" y="44" width="464" height="204" rx="9"/></clipPath>
+      <linearGradient id="frame-sky" x2="0" y2="1"><stop stop-color="#e2e4e8"/><stop offset="1" stop-color="#fafafa"/></linearGradient>
+      <linearGradient id="frame-hills" x2=".25" y2="1"><stop stop-color="#525861"/><stop offset="1" stop-color="#202329"/></linearGradient>
+    </defs>
+    <g stroke="#c7cbd2" stroke-width="1"><path d="M12 46h9m-4.5-4.5v9M532 231h9m-4.5-4.5v9"/></g>
+    <g class="landscape-angle" transform="rotate(-5 276 146)">
+      <rect class="frame-paper" x="37" y="37" width="478" height="218" rx="15" fill="white" stroke="#101214" stroke-opacity=".05"/>
+      <g clip-path="url(#landscape-bounds)">
+        <path fill="url(#frame-sky)" d="M44 44h464v204H44z"/>
+        <circle cx="399" cy="97" r="28" fill="white"/>
+        <path fill="#c4c8ce" d="M44 204 149 110l56 47L322 74l113 109 73-58v123H44Z"/>
+        <path fill="#969da7" d="M44 167 110 126 224 217 335 134 399 177 479 136 508 161V248H44Z"/>
+        <path fill="url(#frame-hills)" d="M44 222 108 183 184 223 292 104 395 201 451 164 508 204V248H44Z"/>
+        <path fill="#15171b" d="M44 194 143 234 196 203 282 246 384 203 434 221 508 160V248H44Z"/>
+        <g class="pan-crop">
+          <rect x="239" y="57" width="99" height="176" fill="#2266ff" fill-opacity=".055" stroke="#1160ff" stroke-width="1.35"/>
+          <path d="M272 57v176M305 57v176M239 116h99M239 174h99" stroke="white" stroke-opacity=".46" stroke-width=".85" stroke-dasharray="3 4"/>
+          <path d="M239 67V57h10m79 0h10v10m0 156v10h-10m-79 0h-10v-10" stroke="#075aff" stroke-width="3" stroke-linecap="square"/>
+          <rect x="272" y="204" width="33" height="17" rx="4" fill="#075aff"/>
+          <text x="288.5" y="216" font-size="10" font-weight="600" text-anchor="middle" fill="white">9:16</text>
+        </g>
+      </g>
+    </g>
+  </svg>`;
 }
 
-return { toolGlyph, launchArt };
+const blue = "#1664fa", dark = "#202329", pale = "#dbe7ff";
+const paper = (x,y,w,h,r=7,fill="#fff",stroke="#dadee5") =>
+  `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`;
+const line = (d,stroke=dark,width=1.6) => `<path d="${d}" stroke="${stroke}" stroke-width="${width}"/>`;
+const ink = (d,fill=dark) => `<path d="${d}" fill="${fill}"/>`;
+const dot = (x,y,r,fill) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`;
+const card = contents => `<g class="art-paper">${contents}</g>`;
+const text = (x,y,value,size=10,color=dark) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="${size}" fill="${color}">${value}</text>`;
+const art = {
+  compose: () => card(`${paper(48,17,144,86,6)}${paper(53,22,134,76,3,"#e3e5e9","none")}
+    ${dot(157,40,9,"#fff")}${ink("M53 81 85 43 109 70 147 39 187 79v19H53Z","#aeb4be")}
+    ${ink("M53 95 76 78 93 91 125 51 168 98H53Z","#454a52")}${ink("M142 98 187 68v30Z","#22252b")}`)
+    + `<g class="art-detail"><rect x="99" y="22" width="42" height="76" fill="#2565ff" fill-opacity=".1" stroke="${blue}" stroke-width="1.4"/>
+      ${line("M99 28v-6h6m30 0h6v6m0 64v6h-6m-30 0h-6v-6",blue,2)}
+      <path d="M53 60H187" stroke="#fff" stroke-width="1" stroke-dasharray="3 4" opacity=".8"/></g>`,
+  mix: () => card(paper(25,22,79,76,7,"#fff","#c1d3ff")+text(64.5,45,"01  /  HOOK",8,blue)+
+    line("M59 59v17l14-8.5Z",blue,1.6))+line("M115 60h10m-5-5v10","#818a98",1.4)+
+    `<g class="art-detail">${card(paper(136,22,79,76)+text(175.5,45,"02  /  VIDEO",8)+
+      line("M166 61h13v13h-13zM179 65l6-4v13l-6-4z",dark,1.6))}</g>`,
+  preflight: () => `<g transform="rotate(-7 106 55)">${card(paper(43,19,96,73)+
+    paper(50,26,82,52,4,"#e2e5ea","none")+ink("M82 41v22l17-11Z","#5b626e")+line("M53 85h42","#bbc1c9",2.5))}</g>
+    <g class="art-detail">${card(paper(113,39,81,63)+[0,1,2].map(i=>line(`M126 ${55+i*16}l3.3 3.3 6.4-7.5`,blue,2.1)+line(`M145 ${55+i*16}h${i===1?22:34}`,"#c5cbd3",3.2)).join(""))}</g>`,
+  rename: () => `<g transform="rotate(-4 120 60)">${[0,1,2].map((i)=>{
+    const y=18+30*i;
+    return `<g transform="translate(${i*6} ${y})">${card(paper(47,0,133,24,5)+line("M58 6h6l4 4v8H58zM64 6v4h4","#898f99",1.1)+text(84,15,"0"+(i+1),10)+line("M100 12h41","#c8cdd5",3)+line("M158 12l3 3 6-7",blue,1.7))}</g>`;
+  }).join("")}</g>`,
+  smart: () => card(`${paper(50,41,140,42,8)}${text(71,67,"EN",12)}${line("M87 53v18","#d3d7df",1)}
+    ${line("M100 62h48","#959ba5",4)}${text(169,67,"01",13)}`) +
+    `<g class="art-detail">${ink("M174 13Q176 28 190 30Q176 32 174 47Q172 32 158 30Q172 28 174 13Z",blue)}
+    ${line("M195 12v9m-4.5-4.5h9",blue,1.7)+line("M44 77v9m-4.5-4.5h9","#868d99",1.5)}</g>`,
+  subtitles: () => `${[6,14,24,12,18,32,17,29,9,18,24,12,7,11,25,20,12,34,23,9,13,16,6,20,31,22,14,8].map((h,i)=>line(`M${39+i*6} ${44-h/2}v${h}`,i>9&&i<18?blue:"#afb5bd",3)).join("")}
+    ${card(paper(45,73,51,15,4)+paper(101,73,70,15,4,pale,"#bfd3ff")+paper(176,73,22,15,4))}
+    <g class="art-detail">${line("M133 25v72",blue,1.5)+ink("M129 24h8v7l-4 4-4-4Z",blue)}</g>`,
+  chat: () => card(paper(54,23,92,29,13)+line("M69 37h56","#a3aab4",3)+
+    paper(98,58,87,29,13,blue,blue)+line("M115 72h49","#fff",3)+
+    paper(54,76,39,22,11)+[65,73,81].map(x=>dot(x,87,2,"#767f8c")).join("")),
+  "chat-simulator": () => `<g transform="rotate(-7 98 60)">${card(paper(69,10,57,100,11,dark,dark)+paper(72,13,51,94,9,"#fff","#fff")+
+     line("M91 18h13",dark,3)+dot(97,38,8,"#c4cbd4")+line("M84 55h26M84 62h16M87 96h21","#cfd4dd",2.5))}</g>
+     <g class="art-detail">${card(paper(109,34,61,23,11)+line("M123 45h32","#a7aebb",2.5)+paper(124,64,57,23,11,blue,blue)+line("M137 75h31","#fff",2.5))}</g>`,
+  timer: () => `${[0,1,2,3].map((i)=>{
+    const x=37+i*40+(i>1?12:0);
+    return card(paper(x,33,34,54,5)+text(x+17,71,"0010"[i],31,i===2?blue:dark)+line(`M${x} 60h34`,"#e0e3e9",.8));
+  }).join("")}${dot(120,55,2.2,dark)+dot(120,65,2.2,dark)}`,
+  choices: () => [0,1,2].map(i=>`<g transform="translate(0 ${18+i*30})">${card(paper(60,0,120,23,6,i===1?pale:"#fff",i===1?"#a7c3fe":"#dadee5")+
+    text(75,15,"ABC"[i],10,i===1?blue:dark)+line(`M89 11.5h${[39,57,30][i]}`,i===1?"#95b6ff":"#d1d6dc",3)+(i===1?line("M158 11l3 3 6-7",blue,1.7):""))}</g>`).join(""),
+  endcard: () => `<g transform="rotate(-6 100 60)">${card(paper(44,29,114,65,6,dark,dark)+ink("M88 50v24l19-12Z","white")+line("M54 85h78","#8d929b",1.4))}</g>
+    <g class="art-detail"><g transform="rotate(6 157 62)">${card(paper(130,19,58,86,9)+paper(145,32,28,28,7,blue,blue)+ink("M159 54Q145 42 154 40Q157 39 159 43Q161 39 165 40Q173 43 159 54Z","#fff")+line("M150 69h18","#767f89",2.4)+paper(142,80,34,10,5,pale,pale))}</g></g>`,
+  playable: () => line("M101 60h11q7 0 7-8v-9q0-8 9-8h14","#afb7c1")+
+    line("M101 60h11q7 0 7 8v9q0 8 9 8h14",blue)+dot(119,60,3.5,blue)+
+    card(paper(45,21,56,77,7)+paper(51,28,44,64,4,dark,dark)+ink("M66 50v20l16-10Z","white")+paper(140,21,50,28)+paper(140,71,50,28,6,blue,blue)+
+      text(165,39,"A",12)+text(165,89,"B",12,"#fff"))+`<path d="M180 84v23l6-6 5 9 5-3-6-9 9-1Z" fill="${dark}" stroke="white" stroke-width="1.4" class="art-detail"/>`,
+  polaroid: () => [-1,1].map((v,i)=>`<g transform="translate(${i*51+60} ${23-i*7}) rotate(${v*10} 35 41)">${card(paper(0,0,69,82,3)+
+    paper(6,6,57,55,1,i?"#dde5f1":"#cdd2d9","none")+ink("M6 46 23 28 40 43 53 35 63 42V61H6Z","#939ba6")+
+    ink("M6 55 43 33 63 60v1H6Z",i?"#454c58":"#686e78")+dot(46,20,6,"white"))}</g>`).join(""),
+  bubbles: () => `<g transform="rotate(-5 118 58)">${card(ink("M71 35h89q19 0 19 19v7q0 19-19 19H88l-21 10 3-10Q52 78 52 61v-7q0-19 19-19Z","#fff")+text(114,65,"Aa",24))}
+    <g class="art-detail">${dot(175,39,17,blue)+[168,175,182].map(x=>dot(x,39,1.85,"#fff")).join("")}</g></g>`,
+  palette: () => `<g transform="rotate(-7 120 60)">${card(paper(47,25,146,70,5)+[dark,"#707783","#b3bbc7","#dce4f4",blue].map((value,i)=>paper(52+i*27.2,30,27.4,60,0,value,"none")).join(""))}</g>`,
+};
+
+function toolArtwork(id) {
+  return `<svg viewBox="0 0 240 120" aria-hidden="true">${art[id]()}</svg>`;
+}
+
+return { toolGlyph, frameLandscape, toolArtwork };
 })();
 const workbenchModule = (() => {
 const { tools, searchTools, categories } = tool_catalogModule;
-const { toolGlyph, launchArt } = workbench_artModule;
+const { toolGlyph, frameLandscape } = workbench_artModule;
 
 const defaults = ["chat-simulator", "endcard", "mix-sheet", "preflight"];
 const launchKey = "frame.launchers.v1", viewKey = "frame.catalog.view";
@@ -508,15 +682,18 @@ function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast
   const shell = $(".app-shell");
   const navigation = $("#home-navigation");
   const recentList = $("#recent-tools");
+  const shortcuts = $("#shortcut-shelf");
+  $(".intro-art").innerHTML = frameLandscape();
   const compact = matchMedia("(max-width:950px)");
-  const short = matchMedia("(max-height:760px)");
   function arrangeSidebar() {
     const collapsed = shell.classList.contains("fold-rail");
     navigation.setAttribute("aria-expanded", String(!collapsed));
     navigation.title = collapsed ? "显示侧边栏" : "隐藏侧边栏";
-    if (compact.matches || short.matches || collapsed)
-      $("#home").insertBefore(recentList, $("#toolbox"));
-    else $(".sidebar").insertBefore(recentList, $(".sidebar-bottom"));
+    if (compact.matches || collapsed) {
+      $(".launchpad").after(shortcuts, recentList);
+    } else {
+      $(".sidebar-bottom").before(shortcuts, recentList);
+    }
     renderRecent();
   }
   shell.classList.toggle("fold-rail", get("frame.home.sidebar") === "closed");
@@ -526,7 +703,6 @@ function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast
     arrangeSidebar();
   };
   compact.addEventListener("change", arrangeSidebar);
-  short.addEventListener("change", arrangeSidebar);
   arrangeSidebar();
 
   let launchers = readLaunchers(get(launchKey));
@@ -545,12 +721,14 @@ function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast
   $("#keyboard-map").innerHTML = keys.map(([label, key]) =>
     `<div><dt>${label}</dt><dd><kbd>${key}</kbd></dd></div>`).join("");
 
+  const compactNames = { "chat-simulator":"模拟对话", chat:"打字动画", rename:"批量改名", timer:"计时器" };
   function showLaunchers() {
     $("#launchers").innerHTML = launchers.map(id => {
       const tool = routes.get(id);
-      return `<button type="button" data-launch="${id}" class="launcher">
-        ${launchArt(id)}
-        <span class="launcher-copy"><strong>${tool.name}</strong></span>
+      const short = compactNames[id];
+      const label = short ? `<span class="launcher-full">${tool.name}</span><span class="launcher-short">${short}</span>` : `<span>${tool.name}</span>`;
+      return `<button type="button" data-launch="${id}" class="launcher" title="${tool.name}">
+        ${toolGlyph(id)}${label}
       </button>`;
     }).join("");
   }
@@ -12633,7 +12811,7 @@ const timeText = (seconds) => {
 
 function mixPreviewMarkup(icon) {
   return `<div id="mix-preview" class="mix-preview">
-    <div class="preview-surface mix-preview-surface"><canvas id="mix-canvas" width="720" height="1280" aria-label="拼接视频预览" hidden></canvas><div id="mix-preview-empty" class="preview-empty">${icon("video")}<h3>片头 + 成片，接住下一秒</h3><p>添加两组素材并选择组合，即可预览衔接。</p></div></div>
+    <div class="preview-surface mix-preview-surface"><canvas id="mix-canvas" width="720" height="1280" aria-label="拼接视频预览" hidden></canvas><div id="mix-preview-empty" class="preview-empty">${icon("video")}<h3>预览拼接效果</h3><p>添加片头和正片，在队列中选择组合。</p></div></div>
     <div class="preview-caption"><span id="mix-preview-info">选择一个组合开始预览</span><span id="mix-preview-stage"></span></div>
     <section class="preview-timeline" aria-label="拼接预览时间线"><div class="timeline-heading"><strong>衔接预览</strong><span>支持原声与拖动定位</span></div>
     <div class="timeline-transport"><button type="button" id="mix-play" class="timeline-play" aria-label="播放拼接预览" disabled>${icon("play")}<span>播放</span></button><button type="button" id="mix-restart" class="timeline-restart" aria-label="回到片头" disabled>${icon("rewind")}</button><div class="timeline-clock"><output id="mix-clock">00:00.0 / 00:00.0</output></div></div>
@@ -13269,7 +13447,7 @@ function mixSheetMarkup() {
     <button data-ms="sheet" aria-pressed="false">按表出片</button>
   </div>
   <section class="ms-panel ms-only">
-    <div class="ms-head"><strong>出片清单</strong><div>
+    <div class="ms-head"><div>
       <button data-ms="template">下载模板</button>
       <button data-ms="upload">导入 CSV</button>
       <button data-ms="paste">粘贴表格</button>
@@ -13282,8 +13460,8 @@ function mixSheetMarkup() {
     </div>
     <p id="ms-alert" role="alert" hidden></p>
     <div id="ms-empty">
-      <strong>每行生成一条视频</strong>
-      <p>添加片头、正片和可选的尾版，再按文件名匹配。语言用于命名，文案和配音沿用原素材。</p>
+      <strong>一行，一条成片</strong>
+      <p>按文件名匹配片头、正片和可选的尾版。<br>语言用于命名，文案和配音沿用原素材。</p>
       <div class="ms-example" aria-label="表格填写示例"><span>01</span><b>DE</b><span>intro.mp4</span><span>story.mp4</span><span>end-DE.mp4</span></div>
       <button data-ms="add" class="button secondary">手动添加一行</button>
     </div>
@@ -13295,7 +13473,7 @@ function mixSheetMarkup() {
       <p class="ms-status" id="ms-status" role="status"></p>
       <div class="ms-actions"><button data-ms="check" class="button secondary" hidden>转到质检</button><button data-ms="download" class="button secondary">下载已生成</button><button data-ms="render" class="button primary">生成所选</button></div>
     </div>
-    <p class="ms-note">最多 50 条 · 改动素材后只重做受影响的版本。清单和视频暂存在本页，刷新前请下载。</p>
+    <p class="ms-note">每批最多 50 条。清单和视频暂存在本页，刷新前请下载。</p>
   </section>`;
 }
 
@@ -13316,6 +13494,12 @@ function setupMixSheet(api, host) {
     session.sheetMode = active;
     history.replaceState(history.state, "", active ? "#mix-sheet" : "#mix");
     layout.classList.toggle("ms-view", active);
+    const name = active ? "按表出片" : "批量混剪";
+    $("#breadcrumb-current").textContent = name;
+    document.title = `${name} — Frame`;
+    layout.querySelector(".preview-panel > .panel-heading").textContent = active ? "出片清单" : "作品预览";
+    layout.dispatchEvent(new Event("frame:panel-label"));
+    $("#mix-preview").hidden = active;
     $("[data-ms=sheet]").setAttribute("aria-pressed", String(active));
     $("[data-ms=classic]").setAttribute("aria-pressed", String(!active));
     if (active) {
@@ -13354,6 +13538,7 @@ function setupMixSheet(api, host) {
     if (selectedPreview && !items.some(item => item.key === selectedPreview && item.status !== "invalid")) {
       selectedPreview = "";
       preview.clear();
+      $("#mix-preview").hidden = true;
     }
     $("#ms-status").textContent = `已选 ${pending.length} 条 · 合计 ${pending.reduce((s, j) => s + j.duration, 0).toFixed(1)} 秒 · ${session.settings.width} × ${session.settings.height} · ${session.settings.format.toUpperCase()}`;
     const selectedOnly = filter !== "all";
@@ -13374,6 +13559,7 @@ function setupMixSheet(api, host) {
     if (!item || item.status === "invalid") return;
     const [hook, body, tail] = item.clips;
     selectedPreview = item.key;
+    $("#mix-preview").hidden = false;
     try {
       await preview.setPair(hook, body, item.settings, tail);
       if (signal.aborted || selectedPreview !== item.key) return;
@@ -13608,7 +13794,7 @@ function setupMixEditor(api) {
 
   mountTool(
     "mix",
-    `<div class="mix-settings"><div class="ms-only">${groupMarkup("pool", "01", "清单素材", "片头、正片和尾版一起添加，按文件名匹配")}<p class="setting-hint">更换素材后，只有用到它的行需要重新生成。未勾选的文件不参与出片。</p></div><div class="ms-classic">${groupMarkup("hooks", "01", "片头素材", "导入多个本地视频，可分别裁剪和调音量")}${groupMarkup("bodies", "02", "成片素材", "每条输出按「片头 → 成片」组合，可添加衔接转场")}
+    `<div class="mix-settings"><div class="ms-only">${groupMarkup("pool", "01", "清单素材", "片头、正片和尾版一起添加，按文件名匹配")}<p id="mix-pool-hint" class="setting-hint" hidden>仅使用已选素材。更换文件后，只需重新生成受影响的行。</p></div><div class="ms-classic">${groupMarkup("hooks", "01", "片头素材", "导入多个本地视频，可分别裁剪和调音量")}${groupMarkup("bodies", "02", "成片素材", "每条输出按「片头 → 成片」组合，可添加衔接转场")}
     </div><section class="mix-output-section"><div class="mix-section-heading"><h3><span class="ms-classic">03</span><span class="ms-only">02</span>组合与输出</h3></div>
     <div class="ms-classic">${field(
       "组合方式",
@@ -13643,7 +13829,7 @@ function setupMixEditor(api) {
       ),
     )}</div>
     <div class="mix-field-row">${field("衔接转场", control("transition", select("mix-transition", [["none", "无 · 直接拼接"], ["black", "淡黑"], ["white", "淡白"], ["blur", "柔焦"]], settings().transition)))}${field("转场时长 / 秒", control("transitionDuration", input("mix-transition-duration", settings().transitionDuration, "number", 'min="0.1" max="2" step="0.1"')))}</div>
-    <p class="setting-hint">转场围绕衔接点渐入渐出，保留视频总时长与原声；短素材会自动缩短效果。设置应用于新加入的组合。</p>
+    <p id="mix-transition-hint" class="setting-hint">保留总时长与原声。素材较短时，转场会自动缩短。</p>
     <label id="mix-alpha-control" class="alpha-option" hidden><input id="mix-alpha" data-mix-setting="transparentBackground" type="checkbox" ${settings().transparentBackground ? "checked" : ""}>透明留边（MOV · Alpha）<small>原视频画面保持原样；仅保留原有透明区域并将留边设为透明。</small></label>
     ${field(
       "输出画幅",
@@ -13826,7 +14012,9 @@ function setupMixEditor(api) {
       all: "所有选中的片头与成片分别配对。",
       ordered: "按素材列表从上到下配对，两组选择数量需相同。",
     }[settings().mode];
-    $("#mix-transition-duration").disabled = locked() || settings().transition === "none";
+    const transitionOff = settings().transition === "none";
+    $("#mix-transition-duration").disabled = locked() || transitionOff;
+    $("#mix-transition-hint").hidden = transitionOff;
     $("#mix-check").hidden = $("#mix-download-all").hidden = !session.results.size;
     $("#mix-download-all").textContent =
       `下载已生成的 ${session.results.size} 个文件`;
@@ -13840,16 +14028,19 @@ function setupMixEditor(api) {
 
   function renderAssets(group) {
     const assets = session[group];
-    $("#mix-" + group + "-count").textContent =
+    const count = $("#mix-" + group + "-count");
+    const list = $("#mix-" + group + "-list");
+    const section = list.closest(".mix-material-section");
+    count.hidden = list.hidden = section.querySelector(".mix-list-toolbar").hidden = !assets.length;
+    if (group === "pool") $("#mix-pool-hint").hidden = !assets.length;
+    count.textContent =
       `${assets.filter((asset) => asset.selected).length} / ${assets.length} 已选`;
-    $("#mix-" + group + "-list").innerHTML = assets.length
-      ? assets
-          .map(
-            (asset) =>
-              `<article class="mix-asset" data-mix-asset="${escape(asset.id)}" data-mix-group="${group}"><div class="mix-asset-heading"><input type="checkbox" data-mix-asset-field="selected" aria-label="选择 ${escape(asset.name)}" ${asset.selected ? "checked" : ""}><div class="mix-asset-title"><strong title="${escape(asset.name)}">${escape(asset.name)}</strong><small>${asset.width} × ${asset.height} · ${seconds(asset.duration)}</small></div><button type="button" class="mix-icon-button" data-mix-action="remove-asset" aria-label="移除 ${escape(asset.name)}">${icon("trash")}</button></div><button type="button" class="mix-trim-open" data-mix-action="trim-asset">快速裁切 · 预览与标记</button>${group === "pool" ? '<button type="button" class="mix-trim-open ms-replace" data-mix-action="replace">更换文件</button>' : ""}<div class="mix-asset-controls">${numberControl("start", "开始 / 秒", asset.start, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("end", "结束 / 秒", asset.end, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("volume", "音量 / 倍", asset.volume, 'min="0" max="2" step="0.1"')}</div></article>`,
-          )
-          .join("")
-      : `<div class="mix-empty">还没有${group === "hooks" ? "片头" : group === "pool" ? "清单" : "成片"}素材</div>`;
+    list.innerHTML = assets
+      .map(
+        (asset) =>
+          `<article class="mix-asset" data-mix-asset="${escape(asset.id)}" data-mix-group="${group}"><div class="mix-asset-heading"><input type="checkbox" data-mix-asset-field="selected" aria-label="选择 ${escape(asset.name)}" ${asset.selected ? "checked" : ""}><div class="mix-asset-title"><strong title="${escape(asset.name)}">${escape(asset.name)}</strong><small>${asset.width} × ${asset.height} · ${seconds(asset.duration)}</small></div><button type="button" class="mix-icon-button" data-mix-action="remove-asset" aria-label="移除 ${escape(asset.name)}">${icon("trash")}</button></div><button type="button" class="mix-trim-open" data-mix-action="trim-asset">快速裁切 · 预览与标记</button>${group === "pool" ? '<button type="button" class="mix-trim-open ms-replace" data-mix-action="replace">更换文件</button>' : ""}<div class="mix-asset-controls">${numberControl("start", "开始 / 秒", asset.start, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("end", "结束 / 秒", asset.end, `min="0" max="${asset.duration}" step="0.01"`)}${numberControl("volume", "音量 / 倍", asset.volume, 'min="0" max="2" step="0.1"')}</div></article>`,
+      )
+      .join("");
     const feedback = $("#mix-" + group + "-feedback");
     feedback.hidden = !imports[group].length;
     feedback.innerHTML = imports[group]
@@ -19143,8 +19334,8 @@ return { setupAccountPresetUI };
 (() => {
 const { setupFileLibrary } = workbench_filesModule;
 const { setupWorkbench } = workbenchModule;
-const { toolGlyph } = workbench_artModule;
-const { mountEditorWorkspace } = editor_workspaceModule;
+const { toolGlyph, toolArtwork } = workbench_artModule;
+const { mountEditorWorkspace, connectSimulatorLayout } = editor_workspaceModule;
 const { mediaWindow, paintMedia } = media_slotModule;
 const { categories, tools, searchTools, readToolIds, rememberTool } = tool_catalogModule;
 const { endcardScenes, appendSimulatorShot, addFrameMaterial, sharedFrameMaterials } = endcard_scenesModule;
@@ -19282,13 +19473,12 @@ function renderNavigation() {
   for (const animation of navigationAnimations) animation.cancel();
   navigationAnimations.clear();
   const groups = [
-    categories[0],
+    ...categories,
+    { id: "favorites", name: "我的收藏", icon: "star" },
     { id: "inputs", name: "素材库", icon: "folder", library: true },
     { id: "outputs", name: "导出记录", icon: "download", library: true },
-    { id: "favorites", name: "我的收藏", icon: "star" },
-    ...categories.slice(1),
   ];
-  navigation.innerHTML = groups
+  navigation.innerHTML = '<div class="nav-label">工作空间</div>' + groups
     .map((category) => {
       if (category.library) return `<div class="nav-group"><button type="button" class="nav-item" data-library="${category.id}" aria-label="${category.name}" title="${category.name}" aria-haspopup="dialog">
         <span data-icon="${category.icon}"></span><span class="nav-text">${category.name}</span>
@@ -19307,7 +19497,7 @@ function renderNavigation() {
         (!compactNavigation.matches || mobileNavigationOpen);
       const selected = activeCategory === category.id;
       const panelId = `nav-tools-${category.id}`;
-      return `${category.id === "video" ? '<div class="nav-divider"></div><div class="nav-label">工具分类</div>' : ""}<div class="nav-group">
+      return `${category.id === "favorites" ? '<div class="nav-divider"></div>' : ""}<div class="nav-group">
       <button id="nav-category-${category.id}" class="nav-item ${selected ? "active" : ""}" data-category="${category.id}" aria-label="${category.name}${category.id === "all" ? "" : " "+items.length}" title="${category.name}" ${selected && !currentTool ? 'aria-current="page"' : ""} ${expandable ? `aria-expanded="${expanded}" aria-controls="${panelId}"` : ""}><span data-icon="${category.icon}"></span><span class="nav-text">${category.name}</span>${category.id === "all" ? "" : `<span class="nav-count">${items.length}</span>`}${expandable ? '<svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>' : ""}</button>
       ${expandable ? `<div id="${panelId}" class="nav-submenu" aria-labelledby="nav-category-${category.id}" ${expanded ? "" : "hidden"}><div class="nav-submenu-heading"><strong>${category.name}</strong><button type="button" data-action="close-navigation" aria-label="关闭工具菜单">${icon("close")}</button></div>${items.length ? items.map((tool) => `<button type="button" class="nav-tool ${selected && currentTool === tool.id ? "active" : ""}" data-nav-tool="${tool.id}" data-nav-category="${category.id}" ${selected && currentTool === tool.id ? 'aria-current="page"' : ""}><span class="nav-tool-dot" aria-hidden="true"></span><span>${tool.name}</span></button>`).join("") : '<p class="nav-empty">还没有收藏。<br>点按工具右侧的星标添加。</p>'}</div>` : ""}
     </div>`;
@@ -19430,9 +19620,19 @@ window.addEventListener("storage", (event) => {
     $("#search").focus({preventScroll:true});
   }
 });
+// Search and filters change the height above the catalog. Keep the controls
+// below the sticky bar even if the browser anchors scrolling to a result card.
+function updateSearch() {
+  const hero = $(".launchpad");
+  const wasHidden = hero.hidden;
+  renderTools(false);
+  if (hero.hidden !== wasHidden) revealCatalog();
+}
+function revealCatalog() {
+  $("#toolbox .section-heading").scrollIntoView({block:"start",behavior:"instant"});
+}
 function renderTools(updateNavigation = true) {
   $("#tool-total").textContent = String(tools.length);
-  $('[data-action="browse-tools"]').textContent = activeCategory === "all" && !$("#search").value ? "回到工具列表" : "回到全部工具";
   const query = $("#search").value.trim();
   const matches = searchTools(query);
   const resultsFor = (category) => matches.filter((tool) =>
@@ -19444,7 +19644,7 @@ function renderTools(updateNavigation = true) {
   const shortName = {all:"全部", video:"视频", batch:"批量", image:"图片", files:"效率", favorites:"收藏"};
   const categoryName = filters.find((c) => c.id === activeCategory).name;
   $("#section-title").innerHTML =
-    `${query ? "搜索结果" : activeCategory === "all" ? "全部工具" : categoryName} <span id="tool-count">${visible.length}</span>`;
+    `${query ? "搜索结果" : categoryName} <span id="tool-count">${visible.length}</span>`;
   $(".launchpad").hidden = activeCategory !== "all" || Boolean(query);
   $(".home-title").textContent = categoryName;
   if (!currentTool) $("#breadcrumb-current").textContent = categoryName;
@@ -19463,8 +19663,9 @@ function renderTools(updateNavigation = true) {
         `<article class="tool-card">
           <button type="button" class="card-open" data-open="${t.id}">
             ${toolGlyph(t.id)}
+            <span class="card-art" aria-hidden="true">${toolArtwork(t.id)}</span>
             <div class="card-content"><h3>${t.name}</h3><p>${t.description}</p></div>
-            <span class="card-meta">${t.meta}</span>
+            <span class="card-meta">${t.meta}${icon("arrow")}</span>
           </button>
           <button type="button" class="favorite" data-favorite="${t.id}" aria-label="${favorites.has(t.id) ? "取消收藏" : "收藏"}${t.name}" aria-pressed="${favorites.has(t.id)}" title="${favorites.has(t.id) ? "取消收藏" : "收藏"}">${icon("star")}</button>
         </article>`,
@@ -21294,7 +21495,7 @@ function setupChatSimulator() {
   $("#breadcrumb-current").textContent = "应用模拟对话";
   $("#processing-label").textContent = "浏览器处理";
   const signal = toolController.signal;
-  let frame, layoutObserver, deadline, slowNotice, resolveReady;
+  let frame, releaseLayout, deadline, slowNotice, resolveReady;
   const handle = {};
   const clearClocks = () => {
     clearTimeout(deadline);
@@ -21302,7 +21503,7 @@ function setupChatSimulator() {
   };
   function start() {
     clearClocks();
-    layoutObserver?.disconnect();
+    releaseLayout?.();
     resolveReady?.(false);
     handle.ready = new Promise(resolve => { resolveReady = resolve; });
     frame?.remove();
@@ -21349,26 +21550,17 @@ function setupChatSimulator() {
     doc.addEventListener("keydown", event => {
       if (!doc.querySelector("dialog[open]")) bench.shortcut(event);
     }, { signal });
-    // On phones, let Frame own the scroll instead of trapping it in a nested page.
-    const fit = () => {
-      const height = frame.clientWidth <= 680 ? doc.body.scrollHeight + 2 + "px" : "";
-      if (height !== frame.style.height) frame.style.height = height;
-    };
-    layoutObserver = new ResizeObserver(fit);
-    for (const panel of doc.querySelectorAll("body > header, body > main")) {
-      layoutObserver.observe(panel);
-    }
+    releaseLayout = connectSimulatorLayout(frame, doc);
     frame.inert = false;
     frame.removeAttribute("aria-busy");
     loading.hidden = true;
     resolveReady(true);
-    fit();
   }, { signal });
   retry.addEventListener("click", start, { signal });
   start();
   cleanups.push(() => {
     clearClocks();
-    layoutObserver?.disconnect();
+    releaseLayout?.();
     resolveReady(false);
     shell.remove();
     workspace.classList.remove("reference-chat-workspace");
@@ -21503,7 +21695,7 @@ function openTool(id, sourceCategory = activeCategory, undoState, route = id, tr
   heading.setAttribute("aria-level", "1");
   heading.tabIndex = -1;
   heading.focus({ preventScroll: true });
-  document.title = `${tool.name} — Frame`;
+  document.title = `${heading.textContent} — Frame`;
   recent = rememberTool(recent, id);
   saveTools(recentKey, recent);
   if (id === "mix" && !undoState) route === "mix-sheet" ? editor.showSheet() : editor.showClassic();
@@ -21556,6 +21748,7 @@ document.addEventListener("click", (e) => {
     document.title = "Frame — 素材工具台";
     navigate("");
     if (fromSidebar) window.scrollTo({top:0,behavior:"instant"});
+    else revealCatalog();
     return;
   }
   if (target.dataset.favorite) {
@@ -21571,6 +21764,11 @@ document.addEventListener("click", (e) => {
   }
   const action = target.dataset.action;
   if (action === "batch-sheet") { openRoute("mix-sheet"); return; }
+  if (action === "to-top") {
+    window.scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+    ($("#launch-title").offsetWidth ? $(".start-button") : $("#search")).focus({preventScroll:true});
+    return;
+  }
   if (action === "browse-tools") {
     if (activeCategory !== "all" || $("#search").value) {
       activeCategory = "all";
@@ -21609,8 +21807,8 @@ document.addEventListener("click", (e) => {
   }
   if (action === "clear-query") {
     $("#search").value = "";
-    renderTools(false);
-    $("#search").focus();
+    updateSearch();
+    $("#search").focus({preventScroll:true});
   }
   if (action === "reset-search" || action === "all-matches") {
     activeCategory = "all";
@@ -21618,10 +21816,11 @@ document.addEventListener("click", (e) => {
     mobileNavigationOpen = false;
     if (action === "reset-search") $("#search").value = "";
     renderTools();
-    $("#search").focus();
+    revealCatalog();
+    $("#search").focus({preventScroll:true});
   }
 });
-$("#search").addEventListener("input", () => renderTools(false));
+$("#search").addEventListener("input", updateSearch);
 $("#search").addEventListener("keydown", (event) => {
   if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
   const first = $("#tool-grid .card-open");
@@ -21629,7 +21828,7 @@ $("#search").addEventListener("keydown", (event) => {
     event.preventDefault();
     if (event.target.value) {
       event.target.value = "";
-      renderTools(false);
+      updateSearch();
     } else event.target.blur();
   } else if (event.key === "ArrowDown" && first) {
     event.preventDefault();
@@ -21678,7 +21877,7 @@ compactNavigation.addEventListener("change", () => {
   renderNavigation();
 });
 window.addEventListener("resize", positionNavigationMenu);
-$("#navigation").addEventListener("scroll", positionNavigationMenu);
+$(".sidebar-scroll").addEventListener("scroll", positionNavigationMenu, {passive:true});
 document.addEventListener("focusout", () => undoHistory.breakGroup(), true);
 document.addEventListener("keydown", (e) => {
   const key = e.key.toLowerCase();

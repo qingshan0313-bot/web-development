@@ -1,7 +1,7 @@
 import { setupFileLibrary } from "./workbench-files.js";
 import { setupWorkbench } from "./workbench.js";
-import { toolGlyph } from "./workbench-art.js";
-import { mountEditorWorkspace } from "./editor-workspace.js";
+import { toolGlyph, toolArtwork } from "./workbench-art.js";
+import { mountEditorWorkspace, connectSimulatorLayout } from "./editor-workspace.js";
 import { mediaWindow, paintMedia } from "./media-slot.js";
 import { categories, tools, searchTools, readToolIds, rememberTool } from "./tool-catalog.js";
 import { endcardScenes, appendSimulatorShot, addFrameMaterial, sharedFrameMaterials } from "./endcard-scenes.js";
@@ -139,13 +139,12 @@ function renderNavigation() {
   for (const animation of navigationAnimations) animation.cancel();
   navigationAnimations.clear();
   const groups = [
-    categories[0],
+    ...categories,
+    { id: "favorites", name: "我的收藏", icon: "star" },
     { id: "inputs", name: "素材库", icon: "folder", library: true },
     { id: "outputs", name: "导出记录", icon: "download", library: true },
-    { id: "favorites", name: "我的收藏", icon: "star" },
-    ...categories.slice(1),
   ];
-  navigation.innerHTML = groups
+  navigation.innerHTML = '<div class="nav-label">工作空间</div>' + groups
     .map((category) => {
       if (category.library) return `<div class="nav-group"><button type="button" class="nav-item" data-library="${category.id}" aria-label="${category.name}" title="${category.name}" aria-haspopup="dialog">
         <span data-icon="${category.icon}"></span><span class="nav-text">${category.name}</span>
@@ -164,7 +163,7 @@ function renderNavigation() {
         (!compactNavigation.matches || mobileNavigationOpen);
       const selected = activeCategory === category.id;
       const panelId = `nav-tools-${category.id}`;
-      return `${category.id === "video" ? '<div class="nav-divider"></div><div class="nav-label">工具分类</div>' : ""}<div class="nav-group">
+      return `${category.id === "favorites" ? '<div class="nav-divider"></div>' : ""}<div class="nav-group">
       <button id="nav-category-${category.id}" class="nav-item ${selected ? "active" : ""}" data-category="${category.id}" aria-label="${category.name}${category.id === "all" ? "" : " "+items.length}" title="${category.name}" ${selected && !currentTool ? 'aria-current="page"' : ""} ${expandable ? `aria-expanded="${expanded}" aria-controls="${panelId}"` : ""}><span data-icon="${category.icon}"></span><span class="nav-text">${category.name}</span>${category.id === "all" ? "" : `<span class="nav-count">${items.length}</span>`}${expandable ? '<svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>' : ""}</button>
       ${expandable ? `<div id="${panelId}" class="nav-submenu" aria-labelledby="nav-category-${category.id}" ${expanded ? "" : "hidden"}><div class="nav-submenu-heading"><strong>${category.name}</strong><button type="button" data-action="close-navigation" aria-label="关闭工具菜单">${icon("close")}</button></div>${items.length ? items.map((tool) => `<button type="button" class="nav-tool ${selected && currentTool === tool.id ? "active" : ""}" data-nav-tool="${tool.id}" data-nav-category="${category.id}" ${selected && currentTool === tool.id ? 'aria-current="page"' : ""}><span class="nav-tool-dot" aria-hidden="true"></span><span>${tool.name}</span></button>`).join("") : '<p class="nav-empty">还没有收藏。<br>点按工具右侧的星标添加。</p>'}</div>` : ""}
     </div>`;
@@ -287,9 +286,19 @@ window.addEventListener("storage", (event) => {
     $("#search").focus({preventScroll:true});
   }
 });
+// Search and filters change the height above the catalog. Keep the controls
+// below the sticky bar even if the browser anchors scrolling to a result card.
+function updateSearch() {
+  const hero = $(".launchpad");
+  const wasHidden = hero.hidden;
+  renderTools(false);
+  if (hero.hidden !== wasHidden) revealCatalog();
+}
+function revealCatalog() {
+  $("#toolbox .section-heading").scrollIntoView({block:"start",behavior:"instant"});
+}
 function renderTools(updateNavigation = true) {
   $("#tool-total").textContent = String(tools.length);
-  $('[data-action="browse-tools"]').textContent = activeCategory === "all" && !$("#search").value ? "回到工具列表" : "回到全部工具";
   const query = $("#search").value.trim();
   const matches = searchTools(query);
   const resultsFor = (category) => matches.filter((tool) =>
@@ -301,7 +310,7 @@ function renderTools(updateNavigation = true) {
   const shortName = {all:"全部", video:"视频", batch:"批量", image:"图片", files:"效率", favorites:"收藏"};
   const categoryName = filters.find((c) => c.id === activeCategory).name;
   $("#section-title").innerHTML =
-    `${query ? "搜索结果" : activeCategory === "all" ? "全部工具" : categoryName} <span id="tool-count">${visible.length}</span>`;
+    `${query ? "搜索结果" : categoryName} <span id="tool-count">${visible.length}</span>`;
   $(".launchpad").hidden = activeCategory !== "all" || Boolean(query);
   $(".home-title").textContent = categoryName;
   if (!currentTool) $("#breadcrumb-current").textContent = categoryName;
@@ -320,8 +329,9 @@ function renderTools(updateNavigation = true) {
         `<article class="tool-card">
           <button type="button" class="card-open" data-open="${t.id}">
             ${toolGlyph(t.id)}
+            <span class="card-art" aria-hidden="true">${toolArtwork(t.id)}</span>
             <div class="card-content"><h3>${t.name}</h3><p>${t.description}</p></div>
-            <span class="card-meta">${t.meta}</span>
+            <span class="card-meta">${t.meta}${icon("arrow")}</span>
           </button>
           <button type="button" class="favorite" data-favorite="${t.id}" aria-label="${favorites.has(t.id) ? "取消收藏" : "收藏"}${t.name}" aria-pressed="${favorites.has(t.id)}" title="${favorites.has(t.id) ? "取消收藏" : "收藏"}">${icon("star")}</button>
         </article>`,
@@ -2151,7 +2161,7 @@ function setupChatSimulator() {
   $("#breadcrumb-current").textContent = "应用模拟对话";
   $("#processing-label").textContent = "浏览器处理";
   const signal = toolController.signal;
-  let frame, layoutObserver, deadline, slowNotice, resolveReady;
+  let frame, releaseLayout, deadline, slowNotice, resolveReady;
   const handle = {};
   const clearClocks = () => {
     clearTimeout(deadline);
@@ -2159,7 +2169,7 @@ function setupChatSimulator() {
   };
   function start() {
     clearClocks();
-    layoutObserver?.disconnect();
+    releaseLayout?.();
     resolveReady?.(false);
     handle.ready = new Promise(resolve => { resolveReady = resolve; });
     frame?.remove();
@@ -2206,26 +2216,17 @@ function setupChatSimulator() {
     doc.addEventListener("keydown", event => {
       if (!doc.querySelector("dialog[open]")) bench.shortcut(event);
     }, { signal });
-    // On phones, let Frame own the scroll instead of trapping it in a nested page.
-    const fit = () => {
-      const height = frame.clientWidth <= 680 ? doc.body.scrollHeight + 2 + "px" : "";
-      if (height !== frame.style.height) frame.style.height = height;
-    };
-    layoutObserver = new ResizeObserver(fit);
-    for (const panel of doc.querySelectorAll("body > header, body > main")) {
-      layoutObserver.observe(panel);
-    }
+    releaseLayout = connectSimulatorLayout(frame, doc);
     frame.inert = false;
     frame.removeAttribute("aria-busy");
     loading.hidden = true;
     resolveReady(true);
-    fit();
   }, { signal });
   retry.addEventListener("click", start, { signal });
   start();
   cleanups.push(() => {
     clearClocks();
-    layoutObserver?.disconnect();
+    releaseLayout?.();
     resolveReady(false);
     shell.remove();
     workspace.classList.remove("reference-chat-workspace");
@@ -2360,7 +2361,7 @@ function openTool(id, sourceCategory = activeCategory, undoState, route = id, tr
   heading.setAttribute("aria-level", "1");
   heading.tabIndex = -1;
   heading.focus({ preventScroll: true });
-  document.title = `${tool.name} — Frame`;
+  document.title = `${heading.textContent} — Frame`;
   recent = rememberTool(recent, id);
   saveTools(recentKey, recent);
   if (id === "mix" && !undoState) route === "mix-sheet" ? editor.showSheet() : editor.showClassic();
@@ -2413,6 +2414,7 @@ document.addEventListener("click", (e) => {
     document.title = "Frame — 素材工具台";
     navigate("");
     if (fromSidebar) window.scrollTo({top:0,behavior:"instant"});
+    else revealCatalog();
     return;
   }
   if (target.dataset.favorite) {
@@ -2428,6 +2430,11 @@ document.addEventListener("click", (e) => {
   }
   const action = target.dataset.action;
   if (action === "batch-sheet") { openRoute("mix-sheet"); return; }
+  if (action === "to-top") {
+    window.scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+    ($("#launch-title").offsetWidth ? $(".start-button") : $("#search")).focus({preventScroll:true});
+    return;
+  }
   if (action === "browse-tools") {
     if (activeCategory !== "all" || $("#search").value) {
       activeCategory = "all";
@@ -2466,8 +2473,8 @@ document.addEventListener("click", (e) => {
   }
   if (action === "clear-query") {
     $("#search").value = "";
-    renderTools(false);
-    $("#search").focus();
+    updateSearch();
+    $("#search").focus({preventScroll:true});
   }
   if (action === "reset-search" || action === "all-matches") {
     activeCategory = "all";
@@ -2475,10 +2482,11 @@ document.addEventListener("click", (e) => {
     mobileNavigationOpen = false;
     if (action === "reset-search") $("#search").value = "";
     renderTools();
-    $("#search").focus();
+    revealCatalog();
+    $("#search").focus({preventScroll:true});
   }
 });
-$("#search").addEventListener("input", () => renderTools(false));
+$("#search").addEventListener("input", updateSearch);
 $("#search").addEventListener("keydown", (event) => {
   if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
   const first = $("#tool-grid .card-open");
@@ -2486,7 +2494,7 @@ $("#search").addEventListener("keydown", (event) => {
     event.preventDefault();
     if (event.target.value) {
       event.target.value = "";
-      renderTools(false);
+      updateSearch();
     } else event.target.blur();
   } else if (event.key === "ArrowDown" && first) {
     event.preventDefault();
@@ -2535,7 +2543,7 @@ compactNavigation.addEventListener("change", () => {
   renderNavigation();
 });
 window.addEventListener("resize", positionNavigationMenu);
-$("#navigation").addEventListener("scroll", positionNavigationMenu);
+$(".sidebar-scroll").addEventListener("scroll", positionNavigationMenu, {passive:true});
 document.addEventListener("focusout", () => undoHistory.breakGroup(), true);
 document.addEventListener("keydown", (e) => {
   const key = e.key.toLowerCase();

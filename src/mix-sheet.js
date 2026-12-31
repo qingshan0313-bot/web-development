@@ -13,7 +13,7 @@ export function mixSheetMarkup() {
     <button data-ms="sheet" aria-pressed="false">按表出片</button>
   </div>
   <section class="ms-panel ms-only">
-    <div class="ms-head"><strong>出片清单</strong><div>
+    <div class="ms-head"><div>
       <button data-ms="template">下载模板</button>
       <button data-ms="upload">导入 CSV</button>
       <button data-ms="paste">粘贴表格</button>
@@ -26,8 +26,8 @@ export function mixSheetMarkup() {
     </div>
     <p id="ms-alert" role="alert" hidden></p>
     <div id="ms-empty">
-      <strong>每行生成一条视频</strong>
-      <p>添加片头、正片和可选的尾版，再按文件名匹配。语言用于命名，文案和配音沿用原素材。</p>
+      <strong>一行，一条成片</strong>
+      <p>按文件名匹配片头、正片和可选的尾版。<br>语言用于命名，文案和配音沿用原素材。</p>
       <div class="ms-example" aria-label="表格填写示例"><span>01</span><b>DE</b><span>intro.mp4</span><span>story.mp4</span><span>end-DE.mp4</span></div>
       <button data-ms="add" class="button secondary">手动添加一行</button>
     </div>
@@ -39,7 +39,7 @@ export function mixSheetMarkup() {
       <p class="ms-status" id="ms-status" role="status"></p>
       <div class="ms-actions"><button data-ms="check" class="button secondary" hidden>转到质检</button><button data-ms="download" class="button secondary">下载已生成</button><button data-ms="render" class="button primary">生成所选</button></div>
     </div>
-    <p class="ms-note">最多 50 条 · 改动素材后只重做受影响的版本。清单和视频暂存在本页，刷新前请下载。</p>
+    <p class="ms-note">每批最多 50 条。清单和视频暂存在本页，刷新前请下载。</p>
   </section>`;
 }
 
@@ -60,6 +60,12 @@ export function setupMixSheet(api, host) {
     session.sheetMode = active;
     history.replaceState(history.state, "", active ? "#mix-sheet" : "#mix");
     layout.classList.toggle("ms-view", active);
+    const name = active ? "按表出片" : "批量混剪";
+    $("#breadcrumb-current").textContent = name;
+    document.title = `${name} — Frame`;
+    layout.querySelector(".preview-panel > .panel-heading").textContent = active ? "出片清单" : "作品预览";
+    layout.dispatchEvent(new Event("frame:panel-label"));
+    $("#mix-preview").hidden = active;
     $("[data-ms=sheet]").setAttribute("aria-pressed", String(active));
     $("[data-ms=classic]").setAttribute("aria-pressed", String(!active));
     if (active) {
@@ -98,6 +104,7 @@ export function setupMixSheet(api, host) {
     if (selectedPreview && !items.some(item => item.key === selectedPreview && item.status !== "invalid")) {
       selectedPreview = "";
       preview.clear();
+      $("#mix-preview").hidden = true;
     }
     $("#ms-status").textContent = `已选 ${pending.length} 条 · 合计 ${pending.reduce((s, j) => s + j.duration, 0).toFixed(1)} 秒 · ${session.settings.width} × ${session.settings.height} · ${session.settings.format.toUpperCase()}`;
     const selectedOnly = filter !== "all";
@@ -118,6 +125,7 @@ export function setupMixSheet(api, host) {
     if (!item || item.status === "invalid") return;
     const [hook, body, tail] = item.clips;
     selectedPreview = item.key;
+    $("#mix-preview").hidden = false;
     try {
       await preview.setPair(hook, body, item.settings, tail);
       if (signal.aborted || selectedPreview !== item.key) return;

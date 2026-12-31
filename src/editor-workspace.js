@@ -41,9 +41,7 @@ export function mountEditorWorkspace(workspace, tool, signal) {
   jumps.setAttribute("aria-label","编辑区域");
   jumps.hidden = true;
   const sections = [...layout.children].map(section => {
-    const heading = section.querySelector(".panel-heading");
-    const label = section === settings ? "设置" : section === panel ?
-      (heading?.firstChild?.textContent.trim() || "预览") : "工具";
+    const label = section === settings ? "设置" : "工具";
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = label;
@@ -82,10 +80,18 @@ export function mountEditorWorkspace(workspace, tool, signal) {
   }
   listen(window,"scroll",markSection);
   signal.addEventListener("abort",() => jumps.remove(),{once:true});
+  function syncPanelLabels() {
+    const preview = sections.find(item => item.section === panel);
+    const heading = panel.querySelector(".panel-heading");
+    if (preview) preview.button.textContent = heading?.firstChild?.textContent.trim() || "预览";
+    const focusLabel = layout.classList.contains("ms-view") ? "专注清单" : "专注预览";
+    focus.querySelector("span").textContent = layout.classList.contains("preview-only") ? "返回编辑" : focusLabel;
+  }
+  listen(layout, "frame:panel-label", syncPanelLabels);
   const setFocus = enabled => {
     layout.classList.toggle("preview-only", enabled);
     focus.setAttribute("aria-pressed", String(enabled));
-    focus.querySelector("span").textContent = enabled ? "返回编辑" : "专注预览";
+    syncPanelLabels();
     if (enabled) panel.scrollIntoView({block:"start"});
   };
   setFocus(false);
@@ -156,4 +162,91 @@ export function mountEditorWorkspace(workspace, tool, signal) {
   observer.observe(panel);
   listen(window, "resize", measure);
   measure();
+}
+
+// The parent owns phone scrolling. Keep dialogs inside the visible part of the
+// frame, even when opened from a control far down the inspector.
+export function connectSimulatorLayout(frame, doc) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const sections = [
+    [".stage", "预览"], ["#timelinePane", "时间轴"],
+    ["#resourcesPane", "素材"], ["#propertiesPanel", "属性"],
+  ];
+  const jumps = document.createElement("nav");
+  jumps.className = "simulator-jumps";
+  jumps.setAttribute("aria-label","模拟器编辑区域");
+  jumps.hidden = true;
+  frame.after(jumps);
+  const entries = sections.map(([selector,label], index) => {
+    const section = doc.querySelector(selector);
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.type = "button";
+    button.onclick = () => {
+      const offset = index ? section.getBoundingClientRect().top : 0;
+      window.scrollBy({top:frame.getBoundingClientRect().top+offset-54,behavior:"instant"});
+      section.tabIndex = -1;
+      section.focus({preventScroll:true});
+      align();
+    };
+    jumps.append(button);
+    return {section,button};
+  });
+  let compact, modal;
+  function align() {
+    if (!compact) return;
+    const origin = frame.getBoundingClientRect().top;
+    const top = Math.max(54,origin);
+    if (modal) {
+      doc.body.style.setProperty("--frame-dialog-top", Math.round(top-origin+10)+"px");
+      doc.body.style.setProperty("--frame-dialog-height", Math.max(200,innerHeight-top-20)+"px");
+      return;
+    }
+    const bottom = innerHeight-jumps.offsetHeight;
+    let current = null, score = -1;
+    for (const item of entries) {
+      const rect = item.section.getBoundingClientRect();
+      item.button.hidden = !rect.height;
+      if (!rect.height) continue;
+      const visible = Math.min(bottom,rect.bottom+origin)-Math.max(top,rect.top+origin);
+      // A short section can share the viewport with a larger one. Prefer the
+      // heading at the top after jumping, and the last panel at the very end.
+      const pinned = Math.abs(rect.top+origin-top) <= 3;
+      const last = item === entries.at(-1) && rect.bottom+origin <= bottom+3;
+      const weight = visible + (pinned || last ? innerHeight : 0);
+      if (weight>score) { current=item; score=weight; }
+    }
+    for (const item of entries) {
+      if (item === current) item.button.setAttribute("aria-current","location");
+      else item.button.removeAttribute("aria-current");
+    }
+  }
+  function fit() {
+    compact = frame.clientWidth <= 680;
+    const body = doc.body;
+    body.classList.toggle("frame-compact",compact);
+    modal = compact && !!doc.querySelector("dialog[open]");
+    jumps.hidden = !compact || modal;
+    if (compact) {
+      body.style.setProperty("--frame-stage-height", Math.max(360,Math.min(530,Math.round(innerHeight*.55)))+"px");
+      body.style.setProperty("--frame-inspector-height", Math.max(465,innerHeight-108)+"px");
+    }
+    const height = compact ? body.scrollHeight + 2 + "px" : "";
+    if (height !== frame.style.height) frame.style.height = height;
+    align();
+  }
+  const layout = new ResizeObserver(fit);
+  for (const panel of doc.querySelectorAll("body > header,body > main")) layout.observe(panel);
+  const dialogs = new MutationObserver(fit);
+  dialogs.observe(doc.body, {attributes:true,subtree:true,attributeFilter:["open"]});
+  window.addEventListener("resize",fit,{signal});
+  window.addEventListener("scroll",align,{passive:true,signal});
+  fit();
+  return () => {
+    controller.abort();
+    layout.disconnect();
+    dialogs.disconnect();
+    jumps.remove();
+  };
 }

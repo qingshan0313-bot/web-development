@@ -87,7 +87,6 @@ function connectImports(code) {
   );
 }
 await mkdir(browserOutput, { recursive: true });
-await cp(new URL("src/covers/", root), new URL("covers/", browserOutput), {recursive:true});
 await cp(new URL("polybuzz-chat/", new URL("src/", root)), new URL("polybuzz-chat/", browserOutput), { recursive: true });
 // The editor still uses ordered classic scripts in development. Both deployment
 // targets receive the identical content-fingerprinted app shell.
