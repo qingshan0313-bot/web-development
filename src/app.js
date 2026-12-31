@@ -1,3 +1,4 @@
+import { setupCoverEditor } from "./cover-editor.js";
 import { setupFileLibrary } from "./workbench-files.js";
 import { setupWorkbench } from "./workbench.js";
 import { toolGlyph, toolArtwork } from "./workbench-art.js";
@@ -41,6 +42,9 @@ const escapeHTML = (value) =>
       ],
   );
 const paths = {
+  crop: "M3 6h18v12H3zM8 3h8v18H8z",
+  down: "M12 4v16m-6-6 6 6 6-6",
+  pan: "M2 12h20M7 7l-5 5 5 5M17 7l5 5-5 5",
   back: "M15 5l-7 7 7 7",
   sidebar: "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm5 0v16M5.5 8h.1m-.1 4h.1",
   up: "M12 20V4m-7 7 7-7 7 7",
@@ -306,12 +310,15 @@ function renderTools(updateNavigation = true) {
     (category === "favorites" && favorites.has(tool.id)),
   );
   const visible = resultsFor(activeCategory);
+  if (!query && $("#home").classList.contains("pinned-first"))
+    visible.sort((a,b) => Number(favorites.has(b.id))-Number(favorites.has(a.id)));
   const filters = [...categories, { id: "favorites", name: "我的收藏" }];
   const shortName = {all:"全部", video:"视频", batch:"批量", image:"图片", files:"效率", favorites:"收藏"};
   const categoryName = filters.find((c) => c.id === activeCategory).name;
   $("#section-title").innerHTML =
     `${query ? "搜索结果" : categoryName} <span id="tool-count">${visible.length}</span>`;
   $(".launchpad").hidden = activeCategory !== "all" || Boolean(query);
+  $("#section-title").setAttribute("aria-level",$(".launchpad").hidden || $("#home").classList.contains("compact-home") ? "1" : "2");
   $(".home-title").textContent = categoryName;
   if (!currentTool) $("#breadcrumb-current").textContent = categoryName;
   $("#filters").classList.toggle("searching", !!query);
@@ -664,7 +671,7 @@ function mountTool(id, settings, preview, sidebar = "") {
     id === "smart" ? "可选 AI 分析" : "浏览器处理";
   const tool = tools.find((t) => t.id === id);
   $("#workspace").innerHTML =
-    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${["choices","playable","endcard","preflight"].includes(id) ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置</div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : id === "preflight" ? "检查结果" : "作品预览"}</div>${preview}</section>${sidebar}</div>`;
+    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${["choices","playable","endcard","preflight","covers"].includes(id) ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置</div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : id === "preflight" ? "检查结果" : id === "covers" ? "构图预览" : "作品预览"}</div>${preview}</section>${sidebar}</div>`;
   $("#breadcrumb-current").textContent = tool.name;
   $$(".upload-box").forEach((box) => {
     const fileInput = $("input", box);
@@ -833,7 +840,7 @@ function errorToast(error) {
   if (error.name !== "AbortError")
     toast(error.message || "处理失败，请换一个文件重试。");
 }
-async function runOperation(title, action) {
+async function runOperation(title, action, messages = {}) {
   if (operationController) return;
   operationController = new AbortController();
   syncUndoButton();
@@ -843,6 +850,7 @@ async function runOperation(title, action) {
   overlay.setAttribute("aria-modal", "true");
   overlay.setAttribute("aria-label", title);
   overlay.innerHTML = `<div class="processing-card"><h3>${title}</h3><p>请保持当前页面在前台，完成后会自动下载。</p><div class="progress"><span id="operation-status">正在准备…</span><div class="progress-track"><div class="progress-fill"></div></div></div><button class="button secondary cancel-button">取消处理</button></div>`;
+  if (messages.note) $("p",overlay).textContent = messages.note;
   document.body.append(overlay);
   const cancel = $("button", overlay);
   cancel.onclick = () => operationController?.abort();
@@ -857,7 +865,7 @@ async function runOperation(title, action) {
   };
   try {
     await action(operationController.signal, update);
-    if (!operationController.signal.aborted) toast("已生成文件，下载已开始。");
+    if (!operationController.signal.aborted) toast(messages.success || "已生成文件，下载已开始。");
   } catch (error) {
     if (error.name === "AbortError") toast("已取消处理。");
     else errorToast(error);
@@ -2252,7 +2260,7 @@ function rememberHome(id, trigger) {
   }
   const element = trigger || document.activeElement;
   const source = element?.dataset;
-  const focus = ["launch","open","recentTool","navTool"].find(key => source?.[key]);
+  const focus = ["feature","launch","open","recentTool","navTool"].find(key => source?.[key]);
   const key = crypto.randomUUID();
   homeOrigin = {
     key, category:activeCategory, expanded:expandedCategory, scroll:scrollY,
@@ -2306,6 +2314,10 @@ function openTool(id, sourceCategory = activeCategory, undoState, route = id, tr
   $("#workspace").hidden = false;
   const editor = ({
     compose: setupCompose,
+    covers: () => setupCoverEditor({
+      ...editorApi(), recordFile:library.record,
+      sendFiles:files => openTool("smart").importFiles(files,{selectOnly:true}),
+    }),
     preflight: () => setupPreflight(editorApi(), rows => openTool("smart").importChecked(rows)),
     mix: setupMix,
     rename: setupRename,
@@ -2325,7 +2337,7 @@ function openTool(id, sourceCategory = activeCategory, undoState, route = id, tr
   toolStates.delete(id);
   if (state && undoEditor) undoEditor.restore(state);
   const presetEditor = undoEditor;
-  if (presetEditor && !["playable", "preflight", "endcard"].includes(id)) setupAccountPresetUI({
+  if (presetEditor && !["playable", "preflight", "endcard", "covers"].includes(id)) setupAccountPresetUI({
     button: $("[data-account-preset-open]", $("#workspace")),
     tool: id,
     title: tool.name,
@@ -2425,7 +2437,11 @@ document.addEventListener("click", (e) => {
     const index = $$("#tool-grid .favorite").indexOf(target);
     renderTools();
     const remaining = $$("#tool-grid .favorite");
-    (remaining[Math.min(index, remaining.length - 1)] || $("#empty-state button")).focus({ preventScroll: true });
+    const sameTool = remaining.find(button => button.dataset.favorite === id);
+    const next = sameTool || remaining[Math.min(index,remaining.length-1)] || $("#empty-state button");
+    next.focus({preventScroll:true});
+    if (e.detail===0 && sameTool && remaining.indexOf(sameTool)!==index)
+      sameTool.scrollIntoView({block:"nearest",behavior:"instant"});
     return;
   }
   const action = target.dataset.action;
@@ -2747,12 +2763,12 @@ window.addEventListener("hashchange", followToolLink);
   }
 })();
 const bench = setupWorkbench({
-  open: openRoute, renderRecent,
+  open: openRoute, renderRecent, renderTools,
   recent: () => recent, favorites: () => favorites, current: () => currentTool,
   blocked: () => Boolean(operationController), icon, toast,
 });
 const library = setupFileLibrary({
-  open: openRoute, current: () => currentTool, blocked: () => Boolean(operationController), icon, toast,
+  open: openRoute, openCover:bench.openCover, current: () => currentTool, blocked: () => Boolean(operationController), icon, toast,
 });
 hydrateIcons();
 renderTools();

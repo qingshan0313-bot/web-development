@@ -132,6 +132,16 @@ export const tools = [
     format: "9:16 · HTML",
   },
   {
+    id: "covers",
+    name: "多尺寸封面",
+    category: "image",
+    description: "视频取帧，一图多版",
+    keywords: "截图 裁切 画幅 比例 多尺寸 裁剪 批量封面 横版 方图 竖版 9:16 1:1 4:5 16:9 多比例 一键改尺寸 取帧 cover",
+    meta: "图片适配 · PNG / JPG / ZIP",
+    subtitle: "从图片或视频中挑选一帧，调整构图并导出不同尺寸的封面。",
+    format: "PNG / JPG · 本地处理",
+  },
+  {
     id: "polaroid",
     keywords: "拍立得 照片 相框",
     name: "相纸图",

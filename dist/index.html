@@ -18,9 +18,10 @@
     <link rel="stylesheet" href="smart.css?v=8288d8b72ef9de9b" />
     <link rel="stylesheet" href="preflight.css?v=567f0c8a7a1fbbf2" />
     <link rel="stylesheet" href="editor-workspace.css?v=8bf66cb6a67db300" />
-    <link rel="stylesheet" href="workbench.css?v=d6dd3ac1a06abd58" />
+    <link rel="stylesheet" href="workbench.css?v=83ccbd27dca687fa" />
+    <link rel="stylesheet" href="covers.css?v=23a0e5c963c504e3" />
     <script type="module" src="spark.js?v=f98e2685d1147f15"></script>
-    <script src="app.bundle.js?v=cbc161c7bd1f13d0" defer></script>
+    <script src="app.bundle.js?v=13442e0829d736ff" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -33,7 +34,7 @@
           <section id="shortcut-shelf" aria-label="快捷入口">
             <div class="launch-heading">
               <span>快捷入口</span>
-              <button class="customize-launch" type="button" aria-label="编辑快捷入口" data-action="customize" aria-haspopup="dialog" title="编辑快捷入口"><span data-icon="tune"></span></button>
+              <button class="customize-launch" type="button" aria-label="自定义工作台" data-action="customize" aria-haspopup="dialog" title="自定义工作台"><span data-icon="tune"></span></button>
             </div>
             <div id="launchers" role="group" aria-label="快捷入口"></div>
           </section>
@@ -109,12 +110,25 @@
         <main id="home" class="home">
           <section class="launchpad" aria-labelledby="launch-title">
             <div class="intro-copy">
-              <div class="intro-tag" aria-hidden="true">LESS WORK. MORE CREATION.</div>
-              <h1 id="launch-title"><span>好创意<svg viewBox="0 0 145 14" aria-hidden="true" preserveAspectRatio="none"><path fill="currentColor" d="M2 10C31 4 94 .4 140 1c6 0 5 2 0 3C111 6 49 11 6 13c-5 0-7-2-4-3Z"/></svg></span>，<br>不必被琐事打断。</h1>
-              <p>从一段视频，到一张图片。<br>把素材处理，变得简单一点。</p>
-              <button type="button" class="start-button" data-action="browse-tools" aria-controls="toolbox">开始创作<span data-icon="arrow"></span></button>
+              <div class="intro-tag"><span data-icon="crop"></span>多尺寸封面</div>
+              <h1 id="launch-title">一帧，<span>多面<svg viewBox="0 0 145 14" aria-hidden="true" preserveAspectRatio="none"><path fill="currentColor" d="M1 11C38 3 89 0 138 2c7 .25 9 3.3 1 4C99 6 51 11 6 13c-5 .25-7-.6-5-2Z"/></svg></span>。</h1>
+              <p>从图片或视频中取一帧，<br>一次制作多种尺寸的封面。</p>
+              <div class="intro-actions">
+                <button type="button" class="make-cover" data-feature="covers">制作封面<span data-icon="arrow"></span></button>
+                <button type="button" class="start-button" data-action="browse-tools" aria-controls="toolbox">浏览工具<span data-icon="down"></span></button>
+              </div>
             </div>
-            <div class="intro-art" aria-hidden="true"></div>
+            <div class="intro-art">
+              <div class="cover-demo" role="slider" tabindex="0" aria-label="左右移动取景框" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-describedby="demo-hint">
+                <img class="demo-gray" alt="" draggable="false">
+                <img class="demo-color" alt="" draggable="false">
+                <span class="demo-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+              </div>
+              <div class="demo-caption">
+                <div class="demo-ratios" role="group" aria-label="示例画幅"></div>
+                <span id="demo-hint"><span data-icon="pan"></span>拖动取景框</span>
+              </div>
+            </div>
           </section>
           <section id="toolbox" class="tool-section" aria-labelledby="section-title">
             <div class="section-heading">
@@ -144,7 +158,7 @@
           </section>
           <footer class="footer">
             <button type="button" class="foot-link" data-action="to-top"><span data-icon="up"></span>返回顶部</button>
-            <span class="drop-tip">支持拖入本地素材<span class="toolbox-sr"> · 共 <span id="tool-total">15</span> 个工具</span></span><button type="button" class="foot-link mobile-guide" data-action="help">使用说明</button>
+            <span class="drop-tip">拖到工具上直接打开，或拖到空白处加入素材库<span class="toolbox-sr"> · 共 <span id="tool-total">16</span> 个工具</span></span><button type="button" class="foot-link mobile-guide" data-action="help">使用说明</button>
           </footer>
         </main>
         <main id="workspace" class="workspace" hidden>
@@ -179,9 +193,14 @@
     </div>
     <dialog id="launch-settings" class="bench-dialog" aria-labelledby="launch-edit-title">
       <form method="dialog">
-        <div class="bench-title"><h2 id="launch-edit-title">自定义快捷入口</h2><button class="bar-icon" value="cancel" aria-label="关闭" data-icon="close"></button></div>
-        <p>选择工作台最上方的四个工具。更改仅保存在当前浏览器。</p>
+        <div class="bench-title"><h2 id="launch-edit-title">自定义工作台</h2><button class="bar-icon" value="cancel" aria-label="关闭" data-icon="close"></button></div>
+        <div class="home-options">
+          <label for="show-intro">显示首页取景区<input type="checkbox" role="switch" id="show-intro" checked></label>
+          <label for="pinned-first">收藏的工具置顶<input type="checkbox" role="switch" id="pinned-first"></label>
+        </div>
+        <h3>快捷入口</h3>
         <div id="launch-fields"></div>
+        <p>这些偏好只保存在当前浏览器。</p>
         <div class="bench-actions">
           <button id="launch-default" type="button">恢复默认</button>
           <button type="submit" class="button secondary" value="cancel">取消</button>
@@ -208,11 +227,12 @@
         <form method="dialog"><button class="bar-icon" aria-label="关闭说明" data-icon="close"></button></form>
       </div>
       <div class="guide-list">
+        <section><h3>多尺寸封面</h3><p>在首页拖动取景框，点击「制作封面」。也可以把图片或视频拖到山景上，或直接粘贴图片。选择视频时可在缩略图上拖动取帧，关闭「同步构图」后可单独调整画幅。</p></section>
         <section><h3>找到常用工具</h3>
-          <p>点按快捷入口旁的调节按钮，可更换四个常用工具。按 <kbd data-command-key>⌘ K</kbd> 快速打开工具和操作，按 <kbd>?</kbd> 查看全部快捷键。</p>
+          <p>点按快捷入口旁的调节按钮，可更换四个常用工具，隐藏取景区或将收藏置顶。按 <kbd data-command-key>⌘ K</kbd> 快速打开工具和操作，按 <kbd>?</kbd> 查看全部快捷键。</p>
         </section>
         <section><h3>在工具之间传递文件</h3>
-          <p>将文件拖到工作台，或点按「导入素材」。在素材库中勾选文件，选择目标工具并打开。导出记录可重新下载。两处内容刷新后都会清空，请先保存成品。</p>
+          <p>将文件拖到工具卡片上直接打开。拖到工作台空白处，或点按「导入素材」，可加入素材库。在素材库中勾选文件，选择目标工具并打开。导出记录可重新下载。两处内容刷新后都会清空，请先保存成品。</p>
         </section>
         <section><h3>批量交付</h3>
           <p>在「按表出片」中导入清单并匹配文件。生成后点按「转到质检」，可以逐条替换后重检，再将通过项交给智能命名。抽帧检查可能漏掉短暂问题，交付前请回看成片。</p>

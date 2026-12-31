@@ -1,5 +1,6 @@
 // All glyphs are local. The editor and export canvases never read dashboard artwork.
 const symbols = {
+  covers: "M3 7h18v12H3zM8 4h8v18H8zM11 4h2M11 22h2",
   compose: "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM9 3v18M15 3v18M4 12h2m12 0h2",
   mix: "M3 8h18v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 8l-.7-2.5a1 1 0 0 1 .8-1.2l16-3a1 1 0 0 1 1.2.8l.6 2.6zM7 4l2 2.8M13 2.8l2 2.8M10 12l5 2.5-5 2.8z",
   "mix-sheet": "M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM3 9h18M3 15h18M10 9v12",
@@ -22,37 +23,6 @@ export function toolGlyph(id) {
   return `<span class="tool-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${symbols[id]}"/></svg></span>`;
 }
 
-// A single viewfinder, drawn in the coordinate space of the original Frame mark.
-// The 99×176 crop is exactly 9:16. It is decoration, never part of a user's media.
-export function frameLandscape() {
-  return `<svg class="frame-landscape" viewBox="0 0 552 292" fill="none" aria-hidden="true">
-    <defs>
-      <clipPath id="landscape-bounds"><rect x="44" y="44" width="464" height="204" rx="9"/></clipPath>
-      <linearGradient id="frame-sky" x2="0" y2="1"><stop stop-color="#e2e4e8"/><stop offset="1" stop-color="#fafafa"/></linearGradient>
-      <linearGradient id="frame-hills" x2=".25" y2="1"><stop stop-color="#525861"/><stop offset="1" stop-color="#202329"/></linearGradient>
-    </defs>
-    <g stroke="#c7cbd2" stroke-width="1"><path d="M12 46h9m-4.5-4.5v9M532 231h9m-4.5-4.5v9"/></g>
-    <g class="landscape-angle" transform="rotate(-5 276 146)">
-      <rect class="frame-paper" x="37" y="37" width="478" height="218" rx="15" fill="white" stroke="#101214" stroke-opacity=".05"/>
-      <g clip-path="url(#landscape-bounds)">
-        <path fill="url(#frame-sky)" d="M44 44h464v204H44z"/>
-        <circle cx="399" cy="97" r="28" fill="white"/>
-        <path fill="#c4c8ce" d="M44 204 149 110l56 47L322 74l113 109 73-58v123H44Z"/>
-        <path fill="#969da7" d="M44 167 110 126 224 217 335 134 399 177 479 136 508 161V248H44Z"/>
-        <path fill="url(#frame-hills)" d="M44 222 108 183 184 223 292 104 395 201 451 164 508 204V248H44Z"/>
-        <path fill="#15171b" d="M44 194 143 234 196 203 282 246 384 203 434 221 508 160V248H44Z"/>
-        <g class="pan-crop">
-          <rect x="239" y="57" width="99" height="176" fill="#2266ff" fill-opacity=".055" stroke="#1160ff" stroke-width="1.35"/>
-          <path d="M272 57v176M305 57v176M239 116h99M239 174h99" stroke="white" stroke-opacity=".46" stroke-width=".85" stroke-dasharray="3 4"/>
-          <path d="M239 67V57h10m79 0h10v10m0 156v10h-10m-79 0h-10v-10" stroke="#075aff" stroke-width="3" stroke-linecap="square"/>
-          <rect x="272" y="204" width="33" height="17" rx="4" fill="#075aff"/>
-          <text x="288.5" y="216" font-size="10" font-weight="600" text-anchor="middle" fill="white">9:16</text>
-        </g>
-      </g>
-    </g>
-  </svg>`;
-}
-
 const blue = "#1664fa", dark = "#202329", pale = "#dbe7ff";
 const paper = (x,y,w,h,r=7,fill="#fff",stroke="#dadee5") =>
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`;
@@ -62,6 +32,13 @@ const dot = (x,y,r,fill) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"
 const card = contents => `<g class="art-paper">${contents}</g>`;
 const text = (x,y,value,size=10,color=dark) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="${size}" fill="${color}">${value}</text>`;
 const art = {
+  covers: () => card(paper(38,25,164,73)+paper(44,31,152,61,3,"#dce1e9","none")+
+    ink("M44 57C103 33 110 105 196 48V92H44Z","#aeb6c4")+
+    ink("M44 89Q85 50 137 72T196 76V92H44Z","#5c6473"))+
+    `<g class="art-detail">${card(paper(93,12,54,96,4,"#dceaff","#fff")+dot(128,37,10,"white")+
+    ink("M93 51C122 45 125 76 147 52V105H93Z","#659efa")+
+    ink("M93 74Q108 82 147 62V105H93Z",blue)+ink("M93 77Q124 66 147 95V105H93Z","#1637bb")+
+    line("M94 21v-8h8m36 0h8v8m0 78v8h-8m-36 0h-8v-8",blue,2))}</g>`,
   compose: () => card(`${paper(48,17,144,86,6)}${paper(53,22,134,76,3,"#e3e5e9","none")}
     ${dot(157,40,9,"#fff")}${ink("M53 81 85 43 109 70 147 39 187 79v19H53Z","#aeb4be")}
     ${ink("M53 95 76 78 93 91 125 51 168 98H53Z","#454a52")}${ink("M142 98 187 68v30Z","#22252b")}`)

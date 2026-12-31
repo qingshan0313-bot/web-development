@@ -1,0 +1,122 @@
+/* Multi-size cover studio. The selection overlay is never used for export. */
+.cv-settings,.cv-work {font-size:.9rem;color:var(--ink);min-width:0}
+.cv-settings .upload-box {margin:0}
+.cv-settings input[type=checkbox],.cv-work input {accent-color:#0766ed}
+.cv-settings input[type=checkbox],.cv-link input {width:17px;height:17px;margin:0;flex:none}
+.cv-file,.cv-size,.cv-format,.cv-controls,.cv-link,.cv-scrub {display:flex;align-items:center;gap:12px}
+.cv-file,.cv-format {justify-content:space-between}
+.cv-file {color:var(--muted);font-size:.8rem;min-height:40px}
+#cv-source {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cv-file button,.cv-work button {background:none;color:var(--accent);min-height:38px;flex:none}
+.cv-settings fieldset {margin:14px 0 0;padding:0 0 12px;border:0;min-width:0}
+.cv-settings legend,.cv-format>span {font-size:.9rem;font-weight:580}
+.cv-settings legend {margin-bottom:9px;padding:0}
+.cv-size {position:relative;min-height:47px;padding:0 3px;border-bottom:1px solid #efeff1;cursor:pointer;display:grid;grid-template-columns:18px 18px 50px minmax(0,1fr)}
+.cv-size:hover {background:#f8f8fa}
+.cv-size strong {margin-left:3px;font-weight:550;font-variant-numeric:tabular-nums}
+.cv-symbol {display:block;justify-self:center;border:1.45px solid #858993;border-radius:2px;margin-inline:1px}
+.cv-size input:checked + .cv-symbol {border-color:#0463de;background:#e9f3ff}
+.cv-size span:last-child {margin-left:auto;font-size:.83rem;color:#61646a;font-variant-numeric:tabular-nums}
+.cv-format {margin:4px 0 18px}
+.cv-format .view-picker button {min-width:64px;font-size:.85rem;background:none}
+.cv-format .view-picker button[aria-pressed=true] {background:white}
+.cv-settings>.button {width:100%;min-height:44px;font-size:.92rem;gap:9px;margin-top:10px}
+.cv-settings #cv-note {margin:13px 0 0}
+.cv-settings #cv-note:empty {display:none}
+.cv-work {container:cv / inline-size}
+.cv-stage {display:grid;place-items:center;position:relative;background:#f5f5f7;min-height:214px;
+  padding:clamp(16px,2.3cqw,32px);isolation:isolate;overflow:hidden}
+.editing-tool .cv-stage canvas {
+  display:block;width:auto;height:auto;max-width:100%;max-height:clamp(260px,42dvh,720px);
+  cursor:grab;touch-action:none;background-color:white;
+  background-image:conic-gradient(#eff0f2 25%,transparent 0 50%,#eff0f2 0 75%,transparent 0);background-size:18px 18px;
+  box-shadow:0 3px 16px #10172b0e
+}
+.editing-tool .preview-only .cv-stage canvas {max-height:62dvh}
+.cv-stage canvas:active {cursor:grabbing}
+#cv-progress {position:absolute;background:#fffe;padding:10px 18px;border-radius:30px;box-shadow:0 2px 14px #001c4b1c}
+#cv-video {margin:8px 22px 0;border-bottom:1px solid var(--line);padding-bottom:6px}
+.cv-scrub {gap:10px}
+.cv-scrub label {margin-right:auto;font-weight:550}
+.cv-scrub button {font-size:.84rem}
+#cv-time,#cv-scale {font-variant-numeric:tabular-nums;font-size:.84rem}
+.cv-work input[type=range] {width:100%;min-width:40px;height:32px;margin:0;cursor:pointer}
+.cv-controls {padding:12px 22px;white-space:nowrap}
+.cv-link {margin-right:auto;gap:8px;cursor:pointer;min-height:40px}
+.cv-controls #cv-zoom {width:25%;flex:0 1 auto}
+.cv-controls #cv-scale {width:4ch;min-width:39px;text-align:right}
+.cv-controls button {font-size:inherit;padding:0 2px}
+.cv-variants {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:0 20px 8px}
+.cv-variants button {
+  padding:6px;border:1.5px solid transparent;border-radius:13px;text-align:center;color:#585b64;
+  min-width:0;display:grid;position:relative;gap:9px
+}
+.cv-variants button:hover {background:#f6f6f7}
+.cv-variants button[aria-pressed=true] {border-color:#0566ed;color:#075bc9;box-shadow:0 0 0 .5px #0566ed}
+.cv-variants button span {display:grid;place-items:center;min-width:0;overflow:hidden;
+  grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);height:clamp(90px,14cqw,192px);padding:9px;background:#f5f5f7;border-radius:8px}
+.cv-variants canvas {display:block;width:auto;height:auto;max-width:100%;max-height:100%;min-height:0;min-width:0}
+.cv-variants strong {font:550 .83rem/1.25 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.cv-excluded span {opacity:.48}
+.cv-excluded strong {text-decoration:line-through}
+#cv-instructions {margin:8px 18px 19px;text-align:center}
+@container cv (max-width:610px) {
+  .cv-variants {gap:5px;padding:0 11px 5px}
+  .cv-variants button {padding:4px;border-radius:9px}
+  .cv-variants button span {padding:6px;border-radius:6px}
+  .cv-controls {padding:10px 14px;gap:9px;font-size:.85rem}
+  #cv-video {margin-inline:14px}
+  #cv-instructions {margin:7px 14px 16px}
+}
+@container cv (max-width:400px) {
+  .cv-controls {display:grid;grid-template-columns:auto minmax(46px,1fr) auto auto;column-gap:6px;row-gap:0}
+  .cv-link {grid-row:1;grid-column:1/4}
+  #cv-reset {grid-row:1;grid-column:4}
+  .cv-controls label[for=cv-zoom] {grid-column:1}
+  .cv-controls #cv-zoom {grid-column:2/4;width:100%}
+  .cv-scrub {column-gap:3px;font-size:.82rem}
+  .cv-scrub button {font-size:.78rem;padding:0 3px}
+  .cv-variants button span {height:78px;padding:4px}
+  .cv-variants button {padding:3px}
+  .cv-variants strong {font-size:.78rem}
+  .cv-stage {min-height:150px}
+}
+@media(pointer:coarse) {
+  .cv-settings .view-picker button,.cv-link,.cv-work button,.cv-work input[type=range],.cv-file button {min-height:44px}
+  .cv-work button {min-width:44px}
+}
+@media(max-width:720px) {
+  .cv-work .cv-stage canvas {max-height:36dvh}
+  .cv-size {min-height:44px}
+  .cv-settings fieldset {margin-top:8px}
+  .cv-format {margin-bottom:8px}
+}
+
+/* A single native slider handles the whole strip by touch, pointer and key. */
+.cv-filmstrip {position:relative;height:46px;margin:2px 0 9px}
+.cv-filmstrip canvas {
+  width:100%;height:100%;display:block;background:#e9ebef;pointer-events:none;
+  border-radius:7px;box-shadow:inset 0 0 0 1px #0001
+}
+.cv-filmstrip #cv-seek {
+  position:absolute;inset:-2px -7px;width:calc(100% + 14px);height:calc(100% + 4px);
+  padding:0;background:transparent;appearance:none;-webkit-appearance:none;
+  border:0;box-shadow:none;outline-offset:1px;touch-action:pan-y;
+}
+#cv-seek::-webkit-slider-runnable-track {height:100%;background:transparent}
+#cv-seek::-webkit-slider-thumb {
+  appearance:none;-webkit-appearance:none;width:14px;height:50px;border-radius:5px;
+  border:3px solid white;box-shadow:0 0 0 1px #005ad5,0 1px 5px #0005;background:#0876ff77
+}
+#cv-seek::-moz-range-track {height:100%;background:transparent}
+#cv-seek::-moz-range-thumb {
+  box-sizing:border-box;width:14px;height:50px;border-radius:5px;
+  border:3px solid white;box-shadow:0 0 0 1px #005ad5,0 1px 5px #0005;background:#0876ff77
+}
+@media(min-width:1100px) {
+  .editing-tool .cv-work:has(#cv-video:not([hidden])) .cv-stage canvas {max-height:clamp(230px,36dvh,600px)}
+  .editing-tool .preview-only .cv-work:has(#cv-video:not([hidden])) .cv-stage canvas {max-height:54dvh}
+}
+@media(forced-colors:active) {
+  .cv-filmstrip #cv-seek {appearance:auto}
+}

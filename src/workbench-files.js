@@ -13,6 +13,7 @@ const limit = 100, recentLimit = 20, maxExportBytes = 512 * 1024 ** 2;
 const names = {image:"图片", video:"视频", audio:"音频", subtitles:"字幕", sheet:"清单", file:"文件"};
 const routes = [
   ["preflight","pf-files","成片质检 · 添加视频","video"],
+  ["covers","cover-file","多尺寸封面 · 图片或视频取帧","image video",true],
   ["chat-simulator","mediaPicker","应用模拟对话 · 导入项目","image video audio"],
   ["mix-sheet","mix-pool-files","按表出片 · 添加清单素材","video"],
   ["mix-sheet","ms-upload","按表出片 · 载入清单","sheet",true],
@@ -40,8 +41,11 @@ export function libraryKind(file) {
   return kind;
 }
 export function libraryTargets(files, tool) {
-  const kinds = new Set(files.map(libraryKind));
-  return routes.filter(([, , , allowed, single]) => files.length && (!single || files.length === 1)
+  return matchingTargets(files.map(libraryKind),tool);
+}
+function matchingTargets(incoming, tool) {
+  const kinds = new Set(incoming);
+  return routes.filter(([, , , allowed, single]) => incoming.length && (!single || incoming.length === 1)
     && Array.from(kinds).every(kind => allowed.split(" ").includes(kind)))
     .map(([id, input, name]) => ({ id, input, name }))
     .sort((a, b) => Number(b.id === tool) - Number(a.id === tool));
@@ -56,7 +60,7 @@ function mediaFile(blob, name) {
     lastModified: blob.lastModified || Date.now(),
   });
 }
-export function setupFileLibrary({icon, current, blocked, open, toast}) {
+export function setupFileLibrary({icon, current, blocked, open, openCover, toast}) {
   const dialog = document.createElement("dialog");
   dialog.id = "file-library";
   dialog.className = "bench-dialog";
@@ -244,6 +248,7 @@ export function setupFileLibrary({icon, current, blocked, open, toast}) {
       show("inputs",ids);
       notice([ids.length ? `已选中 ${ids.length} 项` : "", skipped ? `跳过 ${skipped} 项，文件为空、格式不支持或素材库已满` : ""].filter(Boolean).join("。"));
     }
+    return ids;
   }
   function record(blob,name,source) {
     if (!blob?.size || !name || /\.json$/i.test(name)) return;
@@ -337,15 +342,17 @@ export function setupFileLibrary({icon, current, blocked, open, toast}) {
     download(row.file,row.file.name,false);
     notice("已请求下载，请查看浏览器下载列表。");
   };
-  $("#lib-open").onclick = async () => {
+  $("#lib-open").onclick = () => {
     const choice = targets.find(item => item.input === target.value);
-    const files = selectedRows().map(item => item.file);
+    void deliver(choice,selectedRows().map(item => item.file));
+  };
+  async function deliver(choice, files, trigger) {
     if (!choice || !files.length || blocked()) return;
     try {
       const transfer = new DataTransfer();
       for (const file of files) transfer.items.add(file);
-      dialog.close();
-      const editor = open(choice.id);
+      if (dialog.open) dialog.close();
+      const editor = trigger?.dataset.feature==="covers" ? openCover() : open(choice.id,trigger);
       const chat = choice.id === "chat-simulator";
       if (chat && !(await editor.ready)) {
         if (current() === choice.id) toast("模拟器加载失败，请重新加载。素材仍在本页。");
@@ -365,7 +372,7 @@ export function setupFileLibrary({icon, current, blocked, open, toast}) {
       if (dialog.open) notice(message);
       else toast(message);
     }
-  };
+  }
   for (const tab of dialog.querySelectorAll("[data-shelf]")) tab.onclick = () => show(tab.dataset.shelf);
   dialog.addEventListener("close",() => {
     if (dialog.open) return;
@@ -396,11 +403,60 @@ export function setupFileLibrary({icon, current, blocked, open, toast}) {
     if (detail?.blob instanceof Blob) record(detail.blob,detail.name,document.querySelector("#breadcrumb-current").textContent);
   });
   document.addEventListener("frame:shared-materials-changed", syncCounts);
+  // Route through the same transfer path as the library. Never guess between
+  // multiple valid slots (e.g. a hook and a body video for the same mix).
+  function dropTarget(node) {
+    if (dialog.open) return;
+    if (current()==="covers" && node.closest(".cv-work"))
+      return {id:"covers",highlight:document.querySelector(".cv-stage")};
+    if (current()) return;
+    const trigger=node.closest(".launchpad") ? document.querySelector(".make-cover")
+      : node.closest("[data-open],[data-launch],[data-recent-tool],[data-nav-tool]");
+    if (!trigger) return;
+    const {feature,open,launch,recentTool,navTool}=trigger.dataset;
+    return {trigger,id:feature || open || launch || recentTool || navTool,
+      highlight:feature ? document.querySelector(".cover-demo") : trigger};
+  }
+  function routeFiles(files, destination) {
+    const choices=destination && libraryTargets(files).filter(t=>t.id===destination.id);
+    if (!choices?.length) { add(files,true); return; }
+    const ids=add(files,false);
+    if (ids.length!==files.length) {
+      show("inputs",ids);
+      notice("素材库空间不足，请移除部分文件后重试。");
+      return;
+    }
+    if (choices.length>1) {
+      show("inputs",ids);
+      target.value=choices[0].input;
+      notice("请先选择要放入的位置，再点打开。");
+      target.focus();
+      return;
+    }
+    void deliver(choices[0],files.map(file=>imported.get(file).file),destination.trigger);
+  }
+  document.addEventListener("paste", event => {
+    if (event.defaultPrevented || blocked() || (current() && current()!=="covers") ||
+        document.querySelector("dialog[open]") || event.target.closest("input,textarea,select,[contenteditable]")) return;
+    const files = event.clipboardData?.files;
+    if (files?.length!==1 || libraryKind(files[0])!=="image") return;
+    event.preventDefault();
+    routeFiles([files[0]],{id:"covers",trigger:current() ? null : document.querySelector(".make-cover")});
+  });
   function accepts(event) {
     if (blocked() || document.querySelector("dialog[open]:not(#file-library)")) return false;
-    return (dialog.open || !current()) && event.dataTransfer?.types?.includes("Files");
+    if (event.defaultPrevented || (current()==="covers" && event.target.closest(".upload-box"))) return false;
+    return (dialog.open || !current() || current()==="covers") && event.dataTransfer?.types?.includes("Files");
+  }
+  let hovered;
+  function highlight(node) {
+    if (node===hovered) return;
+    hovered?.classList.remove("file-target");
+    hovered=node;
+    hovered?.classList.add("file-target");
   }
   function stopDrop() {
+    highlight(null);
     drop.hidden = true;
     dialog.classList.remove("drop-over");
     dragDepth = 0;
@@ -409,6 +465,7 @@ export function setupFileLibrary({icon, current, blocked, open, toast}) {
     if (!accepts(event)) return;
     event.preventDefault();
     dragDepth++;
+    if (drop.hidden) drop.lastElementChild.textContent="拖到工具上直接打开，或松开加入素材库";
     drop.hidden = dialog.open;
     dialog.classList.toggle("drop-over",dialog.open);
   });
@@ -416,6 +473,21 @@ export function setupFileLibrary({icon, current, blocked, open, toast}) {
     if (!accepts(event)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
+    const destination=dropTarget(event.target);
+    // While dragging, browsers expose MIME hints but may withhold names. The
+    // actual files are validated together on drop before opening any tool.
+    const kinds=Array.from(event.dataTransfer.items || []).filter(item=>item.kind==="file").map(({type})=>{
+      if (/^(image|video|audio)\//.test(type)) return type.split("/")[0];
+      if (/csv|excel/i.test(type)) return "sheet";
+      if (/vtt|subrip|text\/plain/i.test(type)) return "subtitles";
+      return "file";
+    });
+    const options=destination && matchingTargets(kinds).filter(item=>item.id===destination.id);
+    const valid=options?.length;
+    highlight(valid ? destination.highlight : null);
+    const hint = valid ? valid===1 ? (current()==="covers" ? "松开替换当前素材" : "松开打开"+options[0].name) : "松开选择素材位置" :
+      destination || current() ? "松开加入素材库" : "拖到工具上直接打开，或松开加入素材库";
+    if (drop.lastElementChild.textContent!==hint) drop.lastElementChild.textContent=hint;
   });
   document.addEventListener("dragleave",() => { if (--dragDepth <= 0) stopDrop(); });
   document.addEventListener("dragend",stopDrop);
@@ -424,7 +496,8 @@ export function setupFileLibrary({icon, current, blocked, open, toast}) {
     stopDrop();
     if (!accepts(event)) return;
     event.preventDefault();
-    if (event.dataTransfer.files.length) add(event.dataTransfer.files,true);
+    const files=Array.from(event.dataTransfer.files);
+    if (files.length) routeFiles(files,dropTarget(event.target));
   });
   return {syncCounts,record};
 }

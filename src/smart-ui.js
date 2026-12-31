@@ -1323,7 +1323,7 @@ export function setupSmartEditor(api) {
     renderAssets();
   }
 
-  async function importFiles(files) {
+  async function importFiles(files, {selectOnly = false} = {}) {
     if (loading || signal.aborted) return;
     const candidates = [...files];
     $("#smart-files").value = "";
@@ -1365,7 +1365,10 @@ export function setupSmartEditor(api) {
         const additions = added.filter((item) => !session.assets.some(
           (asset) => isSameFile(asset, item.sourceFile || item.file),
         ));
-        if (additions.length) recordEdit(() => session.assets.push(...additions));
+        if (additions.length) recordEdit(() => {
+          if (selectOnly) for (const existing of session.assets) existing.selected = false;
+          session.assets.push(...additions);
+        });
         $("#smart-files").value = "";
         $("#smart-import-status").textContent =
           `已添加 ${additions.length} 个素材${failures.length ? `，${failures.length} 个未添加。${failures.slice(0, 3).join("；")}` : ""}`;

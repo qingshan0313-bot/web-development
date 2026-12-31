@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 const pages = [
-  { path: "/", file: "index.html", assets: ["styles.css", "workbench.css", "mix.css", "smart.css", "app.bundle.js"] },
+  { path: "/", file: "index.html", assets: ["styles.css", "editor-workspace.css", "workbench.css", "covers.css", "mix.css", "smart.css", "app.bundle.js"] },
   { path: "/polybuzz-chat/", file: "polybuzz-chat/index.html", assets: ["frame-host.css", "studio.bundle.js"] },
 ];
 const cloud = ["https://framestudiobyqs.cloud.run", "https://qsstudio-269306316441.us-central1.run.app"];

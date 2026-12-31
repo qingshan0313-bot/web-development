@@ -439,6 +439,16 @@ const tools = [
     format: "9:16 · HTML",
   },
   {
+    id: "covers",
+    name: "多尺寸封面",
+    category: "image",
+    description: "视频取帧，一图多版",
+    keywords: "截图 裁切 画幅 比例 多尺寸 裁剪 批量封面 横版 方图 竖版 9:16 1:1 4:5 16:9 多比例 一键改尺寸 取帧 cover",
+    meta: "图片适配 · PNG / JPG / ZIP",
+    subtitle: "从图片或视频中挑选一帧，调整构图并导出不同尺寸的封面。",
+    format: "PNG / JPG · 本地处理",
+  },
+  {
     id: "polaroid",
     keywords: "拍立得 照片 相框",
     name: "相纸图",
@@ -515,9 +525,87 @@ function rememberTool(ids, id) {
 
 return { categories, tools, searchTools, readToolIds, rememberTool };
 })();
+const cover_modelModule = (() => {
+// Focal points live in source coordinates. A crop can be moved or zoomed
+// without changing the original media or recalculating other custom crops.
+const coverSizes = [
+  { id:"9x16", ratio:"9:16", width:1080, height:1920 },
+  { id:"4x5", ratio:"4:5", width:1080, height:1350 },
+  { id:"1x1", ratio:"1:1", width:1080, height:1080 },
+  { id:"16x9", ratio:"16:9", width:1920, height:1080 },
+];
+
+function limit(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function cropRect(width, height, target, focus) {
+  if (![width,height,target.width,target.height].every(n=>Number.isFinite(n) && n>0))
+    throw new Error("源文件或画幅尺寸无效。");
+  const zoom = Number.isFinite(focus?.zoom) ? limit(focus.zoom,1,4) : 1;
+  const scale = Math.min(width/target.width,height/target.height)/zoom;
+  const w = Math.min(width,scale*target.width), h = Math.min(height,scale*target.height);
+  const x = Number.isFinite(focus?.x) ? focus.x : .5;
+  const y = Number.isFinite(focus?.y) ? focus.y : .5;
+  return {x:limit(x*width-w/2,0,width-w),y:limit(y*height-h/2,0,height-h),w,h};
+}
+
+function coverFilename(name, time, target, type) {
+  const stem = String(name || "Frame")
+    .replace(/\.[^./\\]+$/,"")
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g,"_")
+    .replace(/^[. ]+|[. ]+$/g,"");
+  const stamp = Number.isFinite(time) ? "_"+Math.round(Math.max(0,time)*1000)+"ms" : "";
+  const suffix = `${stamp}_${target.width}x${target.height}.${type === "image/jpeg" ? "jpg" : "png"}`;
+  // A ZIP entry can be longer than a filesystem component. Leave room for
+  // the identifying suffix and for a browser's duplicate-download number.
+  const encoder=new TextEncoder();
+  let used=encoder.encode(suffix).length, safe="";
+  for (const char of stem.normalize("NFC")) {
+    used+=encoder.encode(char).length;
+    if (used>240) break;
+    safe+=char;
+  }
+  return (safe.trim() || "Frame")+suffix;
+}
+
+function coverTime(value) {
+  const ms = Math.round(Math.max(0,value)*1000);
+  const unit = n => String(n).padStart(2,"0");
+  return `${unit(Math.floor(ms/60000))}:${unit(Math.floor(ms/1000)%60)}.${String(ms%1000).padStart(3,"0")}`;
+}
+
+// A standalone, deterministic drawing doubles as an editable and exportable demo.
+function coverLandscape() {
+  const contour = Array.from({length:17}, (_,i)=>
+    `<path d="M-30 ${245+i*12} C185 ${48+i*14} 361 ${465-i*5} 646 ${297+i*9} S978 ${138+i*14} 1230 ${274+i*9}"/>`
+  ).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="4608" height="1920" viewBox="0 0 1200 500" fill="none">
+    <defs>
+      <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#d5e7ff"/><stop offset="1" stop-color="#fff"/></linearGradient>
+      <linearGradient id="mid" x1="0" y1=".3" x2="1" y2=".1"><stop stop-color="#bedfff"/><stop offset=".53" stop-color="#4a96ff"/><stop offset="1" stop-color="#155aff"/></linearGradient>
+      <linearGradient id="dune" x1=".8" y1="0" x2=".02" y2="1"><stop stop-color="#4896ff"/><stop offset=".51" stop-color="#1450fa"/><stop offset="1" stop-color="#0927ae"/></linearGradient>
+      <linearGradient id="low" x1="0" y1="0" x2="1" y2=".3"><stop stop-color="#1220a5"/><stop offset=".5" stop-color="#0a40ed"/><stop offset="1" stop-color="#1332be"/></linearGradient>
+      <linearGradient id="edge" x1=".18" y1="0" x2=".74" y2="1"><stop stop-color="#1541d8"/><stop offset="1" stop-color="#070f53"/></linearGradient>
+    </defs>
+    <path fill="url(#sky)" d="M0 0h1200v500H0z"/>
+    <circle cx="682" cy="137" r="71" fill="#fff"/>
+    <path fill="#a9ceff" d="M0 217C187 281 245 81 428 124S662 359 930 182Q1067 91 1200 126V500H0Z"/>
+    <path fill="url(#mid)" d="M0 191C219 42 402 383 591 255S860 75 1015 192Q1112 259 1200 229V500H0Z"/>
+    <path fill="url(#dune)" d="M0 164C206 80 335 382 611 279S1002 157 1200 261V500H0Z"/>
+    <g stroke="#fff" stroke-width="1.1" opacity=".38">${contour}</g>
+    <path fill="url(#low)" d="M0 366C199 391 244 190 501 256S756 463 986 343Q1102 277 1200 311V500H0Z"/>
+    <path fill="url(#edge)" d="M0 339Q179 279 360 401C535 513 721 345 890 295S1100 331 1200 266V500H0Z"/>
+    <path fill="#081345" d="M0 454C208 347 363 517 546 473C752 423 934 342 1200 470V500H0Z"/>
+  </svg>`;
+}
+
+return { coverSizes, limit, cropRect, coverFilename, coverTime, coverLandscape };
+})();
 const workbench_artModule = (() => {
 // All glyphs are local. The editor and export canvases never read dashboard artwork.
 const symbols = {
+  covers: "M3 7h18v12H3zM8 4h8v18H8zM11 4h2M11 22h2",
   compose: "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM9 3v18M15 3v18M4 12h2m12 0h2",
   mix: "M3 8h18v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 8l-.7-2.5a1 1 0 0 1 .8-1.2l16-3a1 1 0 0 1 1.2.8l.6 2.6zM7 4l2 2.8M13 2.8l2 2.8M10 12l5 2.5-5 2.8z",
   "mix-sheet": "M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM3 9h18M3 15h18M10 9v12",
@@ -540,37 +628,6 @@ function toolGlyph(id) {
   return `<span class="tool-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${symbols[id]}"/></svg></span>`;
 }
 
-// A single viewfinder, drawn in the coordinate space of the original Frame mark.
-// The 99×176 crop is exactly 9:16. It is decoration, never part of a user's media.
-function frameLandscape() {
-  return `<svg class="frame-landscape" viewBox="0 0 552 292" fill="none" aria-hidden="true">
-    <defs>
-      <clipPath id="landscape-bounds"><rect x="44" y="44" width="464" height="204" rx="9"/></clipPath>
-      <linearGradient id="frame-sky" x2="0" y2="1"><stop stop-color="#e2e4e8"/><stop offset="1" stop-color="#fafafa"/></linearGradient>
-      <linearGradient id="frame-hills" x2=".25" y2="1"><stop stop-color="#525861"/><stop offset="1" stop-color="#202329"/></linearGradient>
-    </defs>
-    <g stroke="#c7cbd2" stroke-width="1"><path d="M12 46h9m-4.5-4.5v9M532 231h9m-4.5-4.5v9"/></g>
-    <g class="landscape-angle" transform="rotate(-5 276 146)">
-      <rect class="frame-paper" x="37" y="37" width="478" height="218" rx="15" fill="white" stroke="#101214" stroke-opacity=".05"/>
-      <g clip-path="url(#landscape-bounds)">
-        <path fill="url(#frame-sky)" d="M44 44h464v204H44z"/>
-        <circle cx="399" cy="97" r="28" fill="white"/>
-        <path fill="#c4c8ce" d="M44 204 149 110l56 47L322 74l113 109 73-58v123H44Z"/>
-        <path fill="#969da7" d="M44 167 110 126 224 217 335 134 399 177 479 136 508 161V248H44Z"/>
-        <path fill="url(#frame-hills)" d="M44 222 108 183 184 223 292 104 395 201 451 164 508 204V248H44Z"/>
-        <path fill="#15171b" d="M44 194 143 234 196 203 282 246 384 203 434 221 508 160V248H44Z"/>
-        <g class="pan-crop">
-          <rect x="239" y="57" width="99" height="176" fill="#2266ff" fill-opacity=".055" stroke="#1160ff" stroke-width="1.35"/>
-          <path d="M272 57v176M305 57v176M239 116h99M239 174h99" stroke="white" stroke-opacity=".46" stroke-width=".85" stroke-dasharray="3 4"/>
-          <path d="M239 67V57h10m79 0h10v10m0 156v10h-10m-79 0h-10v-10" stroke="#075aff" stroke-width="3" stroke-linecap="square"/>
-          <rect x="272" y="204" width="33" height="17" rx="4" fill="#075aff"/>
-          <text x="288.5" y="216" font-size="10" font-weight="600" text-anchor="middle" fill="white">9:16</text>
-        </g>
-      </g>
-    </g>
-  </svg>`;
-}
-
 const blue = "#1664fa", dark = "#202329", pale = "#dbe7ff";
 const paper = (x,y,w,h,r=7,fill="#fff",stroke="#dadee5") =>
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`;
@@ -580,6 +637,13 @@ const dot = (x,y,r,fill) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"
 const card = contents => `<g class="art-paper">${contents}</g>`;
 const text = (x,y,value,size=10,color=dark) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="${size}" fill="${color}">${value}</text>`;
 const art = {
+  covers: () => card(paper(38,25,164,73)+paper(44,31,152,61,3,"#dce1e9","none")+
+    ink("M44 57C103 33 110 105 196 48V92H44Z","#aeb6c4")+
+    ink("M44 89Q85 50 137 72T196 76V92H44Z","#5c6473"))+
+    `<g class="art-detail">${card(paper(93,12,54,96,4,"#dceaff","#fff")+dot(128,37,10,"white")+
+    ink("M93 51C122 45 125 76 147 52V105H93Z","#659efa")+
+    ink("M93 74Q108 82 147 62V105H93Z",blue)+ink("M93 77Q124 66 147 95V105H93Z","#1637bb")+
+    line("M94 21v-8h8m36 0h8v8m0 78v8h-8m-36 0h-8v-8",blue,2))}</g>`,
   compose: () => card(`${paper(48,17,144,86,6)}${paper(53,22,134,76,3,"#e3e5e9","none")}
     ${dot(157,40,9,"#fff")}${ink("M53 81 85 43 109 70 147 39 187 79v19H53Z","#aeb4be")}
     ${ink("M53 95 76 78 93 91 125 51 168 98H53Z","#454a52")}${ink("M142 98 187 68v30Z","#22252b")}`)
@@ -634,13 +698,15 @@ function toolArtwork(id) {
   return `<svg viewBox="0 0 240 120" aria-hidden="true">${art[id]()}</svg>`;
 }
 
-return { toolGlyph, frameLandscape, toolArtwork };
+return { toolGlyph, toolArtwork };
 })();
 const workbenchModule = (() => {
 const { tools, searchTools, categories } = tool_catalogModule;
-const { toolGlyph, frameLandscape } = workbench_artModule;
+const { toolGlyph } = workbench_artModule;
+const { coverSizes, coverLandscape, cropRect, limit } = cover_modelModule;
 
 const defaults = ["chat-simulator", "endcard", "mix-sheet", "preflight"];
+const homeKey = "frame.home.preferences.v1";
 const launchKey = "frame.launchers.v1", viewKey = "frame.catalog.view";
 const sheet = { id: "mix-sheet", name: "按表出片", category: "batch" };
 const routes = new Map([sheet, ...tools].map(tool => [tool.id, tool]));
@@ -672,7 +738,7 @@ function matchCommands(query, actions, preferred) {
   return [...results, ...matches].sort((a,b) => score(a) - score(b));
 }
 
-function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast, renderRecent }) {
+function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast, renderRecent, renderTools }) {
   const $ = selector => document.querySelector(selector);
   const get = key => { try { return localStorage.getItem(key); } catch { return null; } };
   const save = (key, value) => {
@@ -683,7 +749,7 @@ function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast
   const navigation = $("#home-navigation");
   const recentList = $("#recent-tools");
   const shortcuts = $("#shortcut-shelf");
-  $(".intro-art").innerHTML = frameLandscape();
+  const openCover = setupCoverDemo(open);
   const compact = matchMedia("(max-width:950px)");
   function arrangeSidebar() {
     const collapsed = shell.classList.contains("fold-rail");
@@ -706,6 +772,17 @@ function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast
   arrangeSidebar();
 
   let launchers = readLaunchers(get(launchKey));
+  const home = $("#home"), showIntro = $("#show-intro"), pinFirst = $("#pinned-first");
+  function setPreferences(prefs) {
+    home.classList.toggle("compact-home",prefs?.intro === false);
+    home.classList.toggle("pinned-first",prefs?.pinned === true);
+  }
+  function loadPreferences() {
+    let prefs;
+    try {prefs=JSON.parse(get(homeKey));} catch {}
+    setPreferences(prefs);
+  }
+  loadPreferences();
   const edit = $("#launch-settings");
   const quick = $("#quick-open"), search = $("#quick-input"), list = $("#quick-options");
   const mac = /Mac|iPhone|iPad/i.test(navigator.userAgentData?.platform || navigator.platform);
@@ -721,7 +798,7 @@ function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast
   $("#keyboard-map").innerHTML = keys.map(([label, key]) =>
     `<div><dt>${label}</dt><dd><kbd>${key}</kbd></dd></div>`).join("");
 
-  const compactNames = { "chat-simulator":"模拟对话", chat:"打字动画", rename:"批量改名", timer:"计时器" };
+  const compactNames = { covers:"多版封面", "chat-simulator":"模拟对话", chat:"打字动画", rename:"批量改名", timer:"计时器" };
   function showLaunchers() {
     $("#launchers").innerHTML = launchers.map(id => {
       const tool = routes.get(id);
@@ -752,12 +829,20 @@ function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast
     if (other) other.value = other.dataset.last = field.dataset.last;
     field.dataset.last = field.value;
   };
-  $("#launch-default").onclick = () => editSlots(defaults);
+  $("#launch-default").onclick = () => {
+    editSlots(defaults);
+    showIntro.checked=true;
+    pinFirst.checked=false;
+  };
   edit.querySelector("form").onsubmit = event => {
     if (event.submitter?.value !== "save") return;
     launchers = selects.map(field => field.value);
     showLaunchers();
+    const prefs={intro:showIntro.checked,pinned:pinFirst.checked};
+    setPreferences(prefs);
     save(launchKey, JSON.stringify(launchers));
+    save(homeKey,JSON.stringify(prefs));
+    renderTools(false);
   };
   window.addEventListener("storage", ({key}) => {
     if (key === launchKey || key === null) {
@@ -765,6 +850,10 @@ function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast
       showLaunchers();
     }
     if (key === viewKey || key === null) setView(get(viewKey));
+    if (key === homeKey || key === null) {
+      loadPreferences();
+      renderTools(false);
+    }
   });
 
   const command = (name, glyph, terms, selector) => ({ name, glyph, terms, run: () => $(selector).click() });
@@ -784,7 +873,7 @@ function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast
       if ($("[data-account-preset-open]")?.offsetWidth)
         actions.push(command("账号预设", "tune", "保存 载入 恢复 导入 导出", "[data-account-preset-open]"));
     } else {
-      actions.push(command("自定义快捷入口", "tune", "首页 排序", "[data-action=customize]"));
+      actions.push(command("自定义工作台", "tune", "首页 快捷入口 取景区 收藏置顶 排序", "[data-action=customize]"));
     }
     return actions;
   }
@@ -852,7 +941,12 @@ function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast
     if (launch) open(launch, button);
     if (view && button.closest(".view-picker")) { setView(view); save(viewKey, view); }
     if (action === "command") showQuick();
-    if (action === "customize") { editSlots(launchers); edit.showModal(); }
+    if (action === "customize") {
+      editSlots(launchers);
+      showIntro.checked=!home.classList.contains("compact-home");
+      pinFirst.checked=home.classList.contains("pinned-first");
+      edit.showModal();
+    }
     if (action === "shortcuts") $("#keyboard-help").showModal();
   });
   function shortcut(event) {
@@ -870,7 +964,74 @@ function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast
   document.addEventListener("keydown", shortcut);
   showLaunchers();
   setView(get(viewKey));
-  return { shortcut };
+  return { shortcut, openCover };
+}
+
+function setupCoverDemo(open) {
+  const root = document.querySelector(".cover-demo");
+  const gallery = document.querySelector(".demo-ratios");
+  let adjusted = false;
+  const state = {id:"9x16", x:.535, y:.5, zoom:1};
+  const source = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(coverLandscape());
+  for (const image of root.querySelectorAll("img")) image.src = source;
+  const buttons = coverSizes.map(size => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = size.ratio;
+    button.dataset.ratio = size.id;
+    button.onclick = () => { adjusted = true; state.id = size.id; draw(); };
+    return button;
+  });
+  gallery.replaceChildren(...buttons);
+  const active = () => coverSizes.find(size=>size.id===state.id);
+  function draw() {
+    const rect = cropRect(1200,500,active(),state);
+    state.x = (rect.x+rect.w/2)/1200;
+    const offset = Math.round(100*rect.x/(1200-rect.w));
+    root.setAttribute("aria-valuenow",offset);
+    root.setAttribute("aria-valuetext",active().ratio+"，水平位置 "+offset+"%");
+    root.style.setProperty("--crop-left",rect.x/12+"%");
+    root.style.setProperty("--crop-width",rect.w/12+"%");
+    for (const button of buttons) button.setAttribute("aria-pressed",String(button.dataset.ratio===state.id));
+  }
+  let drag;
+  root.onpointerdown = event => {
+    if (!event.isPrimary || event.button!==0) return;
+    const bounds = root.getBoundingClientRect();
+    const x = (event.clientX-bounds.left)/bounds.width;
+    const inside = Math.abs(x-state.x) <= cropRect(1200,500,active(),state).w/2400;
+    drag = {bounds,delta:inside ? state.x-x : 0,id:event.pointerId};
+    root.setPointerCapture(event.pointerId);
+    root.classList.add("dragging");
+    if (!inside) { adjusted = true; state.x = x; draw(); }
+  };
+  root.onpointermove = event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    adjusted = true;
+    state.x = (event.clientX-drag.bounds.left)/drag.bounds.width + drag.delta;
+    draw();
+  };
+  root.onlostpointercapture = () => { drag = null; root.classList.remove("dragging"); };
+  root.onkeydown = event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const step = event.shiftKey ? .1 : .02;
+    const next = {ArrowLeft:state.x-step,ArrowDown:state.x-step,ArrowRight:state.x+step,ArrowUp:state.x+step,Home:0,End:1}[event.key];
+    if (!Number.isFinite(next)) return;
+    event.preventDefault();
+    adjusted = true;
+    state.x = limit(next,0,1);
+    draw();
+  };
+  const trigger = document.querySelector(".make-cover");
+  function openCover() {
+    const editor = open("covers",trigger);
+    if (adjusted) editor?.fromDemo?.({...state});
+    adjusted = false;
+    return editor;
+  }
+  trigger.onclick = openCover;
+  draw();
+  return openCover;
 }
 
 return { readLaunchers, matchCommands, setupWorkbench };
@@ -2713,7 +2874,7 @@ async function exportVideo(file, options = {}) {
   });
 }
 
-return { previewColorSpace, loadVideo, disposeVideo, drawComposition, exportVideo };
+return { previewColorSpace, loadVideo, disposeVideo, drawComposition, seekCompositionFrame, exportVideo };
 })();
 const chat_modelModule = (() => {
 /** Serializable, deterministic model for the chat typing animation editor. */
@@ -10999,6 +11160,7 @@ const limit = 100, recentLimit = 20, maxExportBytes = 512 * 1024 ** 2;
 const names = {image:"图片", video:"视频", audio:"音频", subtitles:"字幕", sheet:"清单", file:"文件"};
 const routes = [
   ["preflight","pf-files","成片质检 · 添加视频","video"],
+  ["covers","cover-file","多尺寸封面 · 图片或视频取帧","image video",true],
   ["chat-simulator","mediaPicker","应用模拟对话 · 导入项目","image video audio"],
   ["mix-sheet","mix-pool-files","按表出片 · 添加清单素材","video"],
   ["mix-sheet","ms-upload","按表出片 · 载入清单","sheet",true],
@@ -11026,8 +11188,11 @@ function libraryKind(file) {
   return kind;
 }
 function libraryTargets(files, tool) {
-  const kinds = new Set(files.map(libraryKind));
-  return routes.filter(([, , , allowed, single]) => files.length && (!single || files.length === 1)
+  return matchingTargets(files.map(libraryKind),tool);
+}
+function matchingTargets(incoming, tool) {
+  const kinds = new Set(incoming);
+  return routes.filter(([, , , allowed, single]) => incoming.length && (!single || incoming.length === 1)
     && Array.from(kinds).every(kind => allowed.split(" ").includes(kind)))
     .map(([id, input, name]) => ({ id, input, name }))
     .sort((a, b) => Number(b.id === tool) - Number(a.id === tool));
@@ -11042,7 +11207,7 @@ function mediaFile(blob, name) {
     lastModified: blob.lastModified || Date.now(),
   });
 }
-function setupFileLibrary({icon, current, blocked, open, toast}) {
+function setupFileLibrary({icon, current, blocked, open, openCover, toast}) {
   const dialog = document.createElement("dialog");
   dialog.id = "file-library";
   dialog.className = "bench-dialog";
@@ -11230,6 +11395,7 @@ function setupFileLibrary({icon, current, blocked, open, toast}) {
       show("inputs",ids);
       notice([ids.length ? `已选中 ${ids.length} 项` : "", skipped ? `跳过 ${skipped} 项，文件为空、格式不支持或素材库已满` : ""].filter(Boolean).join("。"));
     }
+    return ids;
   }
   function record(blob,name,source) {
     if (!blob?.size || !name || /\.json$/i.test(name)) return;
@@ -11323,15 +11489,17 @@ function setupFileLibrary({icon, current, blocked, open, toast}) {
     download(row.file,row.file.name,false);
     notice("已请求下载，请查看浏览器下载列表。");
   };
-  $("#lib-open").onclick = async () => {
+  $("#lib-open").onclick = () => {
     const choice = targets.find(item => item.input === target.value);
-    const files = selectedRows().map(item => item.file);
+    void deliver(choice,selectedRows().map(item => item.file));
+  };
+  async function deliver(choice, files, trigger) {
     if (!choice || !files.length || blocked()) return;
     try {
       const transfer = new DataTransfer();
       for (const file of files) transfer.items.add(file);
-      dialog.close();
-      const editor = open(choice.id);
+      if (dialog.open) dialog.close();
+      const editor = trigger?.dataset.feature==="covers" ? openCover() : open(choice.id,trigger);
       const chat = choice.id === "chat-simulator";
       if (chat && !(await editor.ready)) {
         if (current() === choice.id) toast("模拟器加载失败，请重新加载。素材仍在本页。");
@@ -11351,7 +11519,7 @@ function setupFileLibrary({icon, current, blocked, open, toast}) {
       if (dialog.open) notice(message);
       else toast(message);
     }
-  };
+  }
   for (const tab of dialog.querySelectorAll("[data-shelf]")) tab.onclick = () => show(tab.dataset.shelf);
   dialog.addEventListener("close",() => {
     if (dialog.open) return;
@@ -11382,11 +11550,60 @@ function setupFileLibrary({icon, current, blocked, open, toast}) {
     if (detail?.blob instanceof Blob) record(detail.blob,detail.name,document.querySelector("#breadcrumb-current").textContent);
   });
   document.addEventListener("frame:shared-materials-changed", syncCounts);
+  // Route through the same transfer path as the library. Never guess between
+  // multiple valid slots (e.g. a hook and a body video for the same mix).
+  function dropTarget(node) {
+    if (dialog.open) return;
+    if (current()==="covers" && node.closest(".cv-work"))
+      return {id:"covers",highlight:document.querySelector(".cv-stage")};
+    if (current()) return;
+    const trigger=node.closest(".launchpad") ? document.querySelector(".make-cover")
+      : node.closest("[data-open],[data-launch],[data-recent-tool],[data-nav-tool]");
+    if (!trigger) return;
+    const {feature,open,launch,recentTool,navTool}=trigger.dataset;
+    return {trigger,id:feature || open || launch || recentTool || navTool,
+      highlight:feature ? document.querySelector(".cover-demo") : trigger};
+  }
+  function routeFiles(files, destination) {
+    const choices=destination && libraryTargets(files).filter(t=>t.id===destination.id);
+    if (!choices?.length) { add(files,true); return; }
+    const ids=add(files,false);
+    if (ids.length!==files.length) {
+      show("inputs",ids);
+      notice("素材库空间不足，请移除部分文件后重试。");
+      return;
+    }
+    if (choices.length>1) {
+      show("inputs",ids);
+      target.value=choices[0].input;
+      notice("请先选择要放入的位置，再点打开。");
+      target.focus();
+      return;
+    }
+    void deliver(choices[0],files.map(file=>imported.get(file).file),destination.trigger);
+  }
+  document.addEventListener("paste", event => {
+    if (event.defaultPrevented || blocked() || (current() && current()!=="covers") ||
+        document.querySelector("dialog[open]") || event.target.closest("input,textarea,select,[contenteditable]")) return;
+    const files = event.clipboardData?.files;
+    if (files?.length!==1 || libraryKind(files[0])!=="image") return;
+    event.preventDefault();
+    routeFiles([files[0]],{id:"covers",trigger:current() ? null : document.querySelector(".make-cover")});
+  });
   function accepts(event) {
     if (blocked() || document.querySelector("dialog[open]:not(#file-library)")) return false;
-    return (dialog.open || !current()) && event.dataTransfer?.types?.includes("Files");
+    if (event.defaultPrevented || (current()==="covers" && event.target.closest(".upload-box"))) return false;
+    return (dialog.open || !current() || current()==="covers") && event.dataTransfer?.types?.includes("Files");
+  }
+  let hovered;
+  function highlight(node) {
+    if (node===hovered) return;
+    hovered?.classList.remove("file-target");
+    hovered=node;
+    hovered?.classList.add("file-target");
   }
   function stopDrop() {
+    highlight(null);
     drop.hidden = true;
     dialog.classList.remove("drop-over");
     dragDepth = 0;
@@ -11395,6 +11612,7 @@ function setupFileLibrary({icon, current, blocked, open, toast}) {
     if (!accepts(event)) return;
     event.preventDefault();
     dragDepth++;
+    if (drop.hidden) drop.lastElementChild.textContent="拖到工具上直接打开，或松开加入素材库";
     drop.hidden = dialog.open;
     dialog.classList.toggle("drop-over",dialog.open);
   });
@@ -11402,6 +11620,21 @@ function setupFileLibrary({icon, current, blocked, open, toast}) {
     if (!accepts(event)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
+    const destination=dropTarget(event.target);
+    // While dragging, browsers expose MIME hints but may withhold names. The
+    // actual files are validated together on drop before opening any tool.
+    const kinds=Array.from(event.dataTransfer.items || []).filter(item=>item.kind==="file").map(({type})=>{
+      if (/^(image|video|audio)\//.test(type)) return type.split("/")[0];
+      if (/csv|excel/i.test(type)) return "sheet";
+      if (/vtt|subrip|text\/plain/i.test(type)) return "subtitles";
+      return "file";
+    });
+    const options=destination && matchingTargets(kinds).filter(item=>item.id===destination.id);
+    const valid=options?.length;
+    highlight(valid ? destination.highlight : null);
+    const hint = valid ? valid===1 ? (current()==="covers" ? "松开替换当前素材" : "松开打开"+options[0].name) : "松开选择素材位置" :
+      destination || current() ? "松开加入素材库" : "拖到工具上直接打开，或松开加入素材库";
+    if (drop.lastElementChild.textContent!==hint) drop.lastElementChild.textContent=hint;
   });
   document.addEventListener("dragleave",() => { if (--dragDepth <= 0) stopDrop(); });
   document.addEventListener("dragend",stopDrop);
@@ -11410,12 +11643,432 @@ function setupFileLibrary({icon, current, blocked, open, toast}) {
     stopDrop();
     if (!accepts(event)) return;
     event.preventDefault();
-    if (event.dataTransfer.files.length) add(event.dataTransfer.files,true);
+    const files=Array.from(event.dataTransfer.files);
+    if (files.length) routeFiles(files,dropTarget(event.target));
   });
   return {syncCounts,record};
 }
 
 return { libraryKind, libraryTargets, setupFileLibrary };
+})();
+const cover_editorModule = (() => {
+const { coverSizes, coverLandscape, coverFilename, coverTime, cropRect, limit } = cover_modelModule;
+const { canvasBlob, download, loadImage, zipFiles } = mediaModule;
+const { loadVideo, disposeVideo, seekCompositionFrame } = videoModule;
+const { libraryKind } = workbench_filesModule;
+
+const point = (x = .5, y = .5) => ({ x, y, zoom:1 });
+const initialPoints = p => Object.fromEntries(coverSizes.map(size=>[size.id,{...p}]));
+const dimensions = media => ({
+  width:media.videoWidth || media.naturalWidth, height:media.videoHeight || media.naturalHeight,
+});
+function paintCrop(canvas, media, rect, jpeg) {
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  if (jpeg) {
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(media,rect.x,rect.y,rect.w,rect.h,0,0,canvas.width,canvas.height);
+}
+
+// The strip uses a separate, short-lived decoder. A slow seek here must
+// never move the working player or change a frame being exported.
+async function drawFilmstrip(canvas, file, signal) {
+  const ctx=canvas.getContext("2d");
+  const width=Math.max(240,canvas.clientWidth), height=Math.max(44,canvas.clientHeight);
+  canvas.width=width*2;
+  canvas.height=height*2;
+  canvas.removeAttribute("data-ready");
+  let sampler;
+  try {
+    sampler=await loadVideo(file,{signal});
+    const {width:w,height:h}=dimensions(sampler);
+    const density=limit(w/h,.75,1.65);
+    const count=limit(Math.round(width/(height*density)),4,18);
+    const rect=cropRect(w,h,{width:width/count,height});
+    for (let i=0;i<count;i++) {
+      await seekCompositionFrame(sampler,(i+.5)*sampler.duration/count,signal);
+      signal.throwIfAborted();
+      const left=Math.round(i*canvas.width/count), right=Math.round((i+1)*canvas.width/count);
+      ctx.drawImage(sampler,rect.x,rect.y,rect.w,rect.h,left,0,right-left,canvas.height);
+    }
+    canvas.dataset.ready="true";
+  } catch {
+    // Some phones support only one decoder. Keep the standard seek control.
+    if (!signal.aborted) canvas.dataset.ready="unavailable";
+  } finally {
+    disposeVideo(sampler);
+  }
+}
+
+function setupCoverEditor(api) {
+  const { mountTool, upload, icon, signal, on, registerUndo, recordEdit, toast,
+    errorToast, runOperation, addCleanup, sendFiles, recordFile } = api;
+  const sizeRows = coverSizes.map(size=>`<label class="cv-size">
+    <input type="checkbox" value="${size.id}" checked>
+    <span class="cv-symbol" aria-hidden="true" style="aspect-ratio:${size.width}/${size.height};${size.width>size.height?"width":"height"}:17px"></span>
+    <strong>${size.ratio}</strong><span>${size.width} × ${size.height}</span></label>`).join("");
+  const thumbs = coverSizes.map(size=>`<button type="button" data-cover-id="${size.id}" aria-pressed="false">
+    <span><canvas width="${size.width/5}" height="${size.height/5}" aria-hidden="true"></canvas></span>
+    <strong>${size.ratio}</strong></button>`).join("");
+  mountTool("covers",`<div class="cv-settings">
+    ${upload("cover-file","选择图片或视频","也可拖入文件，或粘贴图片","image/*,video/*,.mov,.m4v",false,true)}
+    <div class="cv-file"><span id="cv-source" dir="auto"></span><button id="cv-example" hidden>用示例图</button></div>
+    <fieldset class="cv-sizes"><legend>导出画幅</legend>${sizeRows}</fieldset>
+    <div class="cv-format"><span>图片格式</span><div class="view-picker" role="group" aria-label="图片格式">
+      <button data-cover-type="image/png" aria-pressed="true">PNG</button>
+      <button data-cover-type="image/jpeg" aria-pressed="false">JPG</button></div></div>
+    <button id="export" class="button primary" disabled>${icon("download")}<span>打包下载</span></button>
+    <button id="cv-send" class="button secondary" disabled>转到智能命名${icon("arrow")}</button>
+    <p id="cv-note" role="status" class="setting-hint"></p>
+  </div>`, `<div class="cv-work">
+    <div class="cv-stage">
+      <canvas id="cv-canvas" width="1200" height="500" tabindex="0" role="group" aria-label="调整取景框，使用方向键微调，按住 Shift 加快" aria-describedby="cv-instructions"></canvas>
+      <span id="cv-progress" role="status">正在准备预览…</span>
+    </div>
+    <div id="cv-video" hidden>
+      <div class="cv-scrub"><label for="cv-seek">视频取帧</label>
+        <button data-cover-step="-0.1" aria-label="向前 0.1 秒">−0.1s</button>
+        <output id="cv-time" for="cv-seek"></output>
+        <button data-cover-step="0.1" aria-label="向后 0.1 秒">+0.1s</button></div>
+      <div class="cv-filmstrip">
+        <canvas id="cv-strip" aria-hidden="true"></canvas>
+        <input type="range" id="cv-seek" min="0" step=".001" value="0" aria-label="选择视频时刻">
+      </div>
+    </div>
+    <div class="cv-controls">
+      <label class="cv-link"><input type="checkbox" id="cv-link" checked>同步构图</label>
+      <label for="cv-zoom">缩放</label><input type="range" id="cv-zoom" min="100" max="400" step="1" value="100">
+      <output for="cv-zoom" id="cv-scale">100%</output>
+      <button id="cv-reset">复位</button>
+    </div>
+    <div class="cv-variants" role="group" aria-label="选择要调整的画幅">${thumbs}</div>
+    <p id="cv-instructions" class="setting-hint">拖动上方取景框调整构图。关闭同步后，可分别调整每个画幅。</p>
+  </div>`);
+  const root = document.getElementById("workspace");
+  const $ = selector => root.querySelector(selector);
+  const canvas = $("#cv-canvas"), seek = $("#cv-seek"), picker = $("#cover-file");
+  const sizes = [...root.querySelectorAll(".cv-size input")];
+  const previews = [...root.querySelectorAll("[data-cover-id]")];
+  const types = [...root.querySelectorAll("[data-cover-type]")];
+  let state = { file:null, time:0, active:"9x16", points:initialPoints(point(.535)),
+    format:"image/png", selected:coverSizes.map(item=>item.id), linked:true };
+  let source, loadedFile, controller, playback, loading = false, pending = false, drag;
+  let seeking = false;
+  const selected = () => coverSizes.filter(size=>state.selected.includes(size.id));
+  const active = () => coverSizes.find(size=>size.id===state.active);
+  const video = () => source?.tagName === "VIDEO" ? source : null;
+  function getRect(size) {
+    const {width,height} = dimensions(source);
+    return cropRect(width,height,size,state.points[size.id]);
+  }
+  function updateControls() {
+    for (const box of sizes) box.checked = state.selected.includes(box.value);
+    for (const button of types) button.setAttribute("aria-pressed",String(button.dataset.coverType===state.format));
+    for (const button of previews) {
+      const id = button.dataset.coverId;
+      button.setAttribute("aria-pressed",String(id===state.active));
+      button.classList.toggle("cv-excluded",!state.selected.includes(id));
+    }
+    $("#cv-link").checked = state.linked;
+    const percent = Math.round(state.points[state.active].zoom*100);
+    $("#cv-zoom").value = percent;
+    $("#cv-scale").value = percent+"%";
+    const count = state.selected.length;
+    $("#export span").textContent = count > 1 ? "打包下载 "+count+" 张" : count===1 ? "下载封面" : "请先选择画幅";
+    $(".cv-controls").inert = $(".cv-variants").inert = $("#cv-video").inert = loading;
+    const blocked = loading || pending || !source || loadedFile!==state.file;
+    $("#export").disabled = $("#cv-send").disabled = blocked || !count;
+    $("#cv-progress").hidden = !loading && !!source;
+    $("#cv-source").textContent = state.file ? state.file.name : "示例图 · 蓝色山丘";
+    $("#cv-source").title = $("#cv-source").textContent;
+    $("#cv-example").hidden = !state.file;
+    $("#cv-video").hidden = !video();
+    if (video()) {
+      seek.max = Math.max(0,video().duration-.001);
+      seek.value = state.time;
+      $("#cv-time").value = coverTime(state.time);
+      seek.setAttribute("aria-valuetext",coverTime(state.time)+" / "+coverTime(video().duration));
+    }
+    const upscaled = source && selected().some(size=>getRect(size).w+.1<size.width);
+    $("#cv-note").textContent = [
+      !count ? "选择需要导出的尺寸。" : video() ? "仅导出所选时刻的静态图片。" : "",
+      upscaled ? "部分尺寸将放大，清晰度受原素材限制。" : "",
+      state.format==="image/jpeg" ? "透明区域将填充为白色。" : "",
+    ].filter(Boolean).join("");
+  }
+  function paint() {
+    if (!source || loading || pending || (video() && (source.seeking || source.readyState<2))) return;
+    const {width,height} = dimensions(source);
+    const scale = Math.min(1840/width,1180/height);
+    const w = Math.max(1,Math.round(width*scale)), h = Math.max(1,Math.round(height*scale));
+    if (canvas.width!==w || canvas.height!==h) { canvas.width=w; canvas.height=h; }
+    const ctx = canvas.getContext("2d");
+    const r = getRect(active());
+    const position = (origin,span,total) => Math.round((origin+span/2)*100/total)+"%";
+    canvas.setAttribute("aria-label",`${active().ratio} 取景框，中心水平 ${position(r.x,r.w,width)}，垂直 ${position(r.y,r.h,height)}。方向键微调，按住 Shift 加快`);
+    const x=r.x*w/width, y=r.y*h/height, cw=r.w*w/width, ch=r.h*h/height;
+    ctx.clearRect(0,0,w,h);
+    ctx.drawImage(source,0,0,w,h);
+    ctx.save();
+    ctx.fillStyle="rgba(14,19,31,.42)";
+    ctx.beginPath(); ctx.rect(0,0,w,h); ctx.rect(x,y,cw,ch); ctx.fill("evenodd");
+    const stroke = w / Math.max(1,canvas.clientWidth || w/2);
+    ctx.strokeStyle="#fff";
+    ctx.lineWidth=stroke*1.6;
+    ctx.strokeRect(x+stroke,y+stroke,Math.max(0,cw-2*stroke),Math.max(0,ch-2*stroke));
+    ctx.strokeStyle="#fff8";
+    ctx.lineWidth=stroke*.8;
+    ctx.beginPath();
+    for (let i=1;i<=2;i++) {
+      ctx.moveTo(x+i*cw/3,y); ctx.lineTo(x+i*cw/3,y+ch);
+      ctx.moveTo(x,y+i*ch/3); ctx.lineTo(x+cw,y+i*ch/3);
+    }
+    ctx.stroke();
+    ctx.lineWidth=stroke*3.25;
+    ctx.strokeStyle="#fff";
+    const arm=Math.min(stroke*15,cw*.2,ch*.2);
+    for (const dx of [-1,1]) for (const dy of [-1,1]) {
+      const a=x+(dx<0 ? cw-2*stroke : 2*stroke), b=y+(dy<0 ? ch-2*stroke : 2*stroke);
+      ctx.beginPath();ctx.moveTo(a+dx*arm,b);ctx.lineTo(a,b);ctx.lineTo(a,b+dy*arm);ctx.stroke();
+    }
+    ctx.restore();
+    for (const [index,button] of previews.entries())
+      paintCrop(button.querySelector("canvas"),source,getRect(coverSizes[index]),state.format==="image/jpeg");
+  }
+  function refresh() { updateControls(); paint(); }
+  function setFocus(p) {
+    if (state.linked) state.points=initialPoints(p);
+    else state.points[state.active] = {...p};
+    refresh();
+  }
+  // A burst of native media seeks can leave Chromium waiting on a superseded
+  // frame. Keep one seek in flight, always following it with the latest intent.
+  async function resolveFrame(player,op) {
+    seeking=true;
+    try {
+      await Promise.resolve();
+      while (!op.aborted) {
+        const wanted=state.time;
+        await seekCompositionFrame(player,wanted,op);
+        if (op.aborted) return;
+        if (wanted!==state.time) continue;
+        if (player.readyState<2 || player.error) throw Error("视频帧不可用，请尝试其他时间。");
+        pending=false;
+        refresh();
+        return;
+      }
+    } catch (error) {
+      if (!op.aborted) errorToast(error);
+    } finally {
+      if (!op.aborted) seeking=false;
+    }
+  }
+  function setTime(time) {
+    if (!video()) return;
+    state.time=limit(time,0,Math.max(0,source.duration-.001));
+    pending=true;
+    updateControls();
+    if (!seeking) void resolveFrame(source,playback.signal);
+  }
+  function release() {
+    if (video()) {
+      playback.abort();
+      seeking=false;
+      disposeVideo(source);
+    }
+    source = null;
+  }
+  async function read(file, restoring = false) {
+    controller?.abort();
+    controller = new AbortController();
+    const op = controller.signal;
+    const kind = file ? libraryKind(file) : "demo";
+    loading = true;
+    drag = null;
+    $("#cv-progress").textContent = "正在读取…";
+    updateControls();
+    try {
+      if (kind==="image" && file.size>60*1024*1024) throw new Error("图片请控制在 60 MB 以内。");
+      if (!["image","video","demo"].includes(kind)) throw new Error("请选择支持的图片或视频。");
+      const next = kind==="video" ? await loadVideo(file,{signal:op}) :
+        await loadImage(file || "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(coverLandscape()));
+      if (op.aborted || signal.aborted) {
+        if (kind==="video") disposeVideo(next);
+        return;
+      }
+      release();
+      loadedFile=file;
+      source=next;
+      loading=pending=false;
+      if (video()) playback=new AbortController();
+      if (!restoring) recordEdit(()=>{
+        state.file=file;
+        state.time=0;
+        state.points=initialPoints(point(file ? .5 : .535));
+      });
+      if (video()) {
+        setTime(state.time);
+        void drawFilmstrip($("#cv-strip"),file,playback.signal);
+      } else refresh();
+      if (file && !restoring && $(".editor-jumps:not([hidden])") && $(".preview-panel").getBoundingClientRect().top<0)
+        $(".preview-panel").scrollIntoView({block:"start",behavior:"instant"});
+    } catch (error) {
+      if (op.aborted || signal.aborted) return;
+      loading=false;
+      errorToast(error);
+      // The picker may interrupt a restore triggered by Undo or navigation.
+      // On failure, resume the last committed file, never the stale decoder.
+      if (!restoring && (!source || loadedFile!==state.file)) {
+        void read(state.file,true);
+        return;
+      }
+      if (restoring && loadedFile!==state.file) {
+        release();
+        for (const c of [canvas,...previews.map(button=>button.querySelector("canvas"))])
+          c.getContext("2d").clearRect(0,0,c.width,c.height);
+      }
+      $("#cv-progress").textContent="请选择图片或视频";
+      refresh();
+    }
+  }
+
+  registerUndo({
+    capture:() => state,
+    restore(saved) {
+      drag = null;
+      state=saved;
+      if (loading || !source || loadedFile!==state.file) void read(state.file,true);
+      else if (video()) setTime(state.time);
+      else refresh();
+    },
+  });
+  on(picker,"change",()=>{
+    const file = picker.files[0];
+    picker.value = "";
+    if (file) void read(file);
+  });
+  on($("#cv-example"),"click",()=>void read(null));
+  on($("#cv-link"),"change",event=>{
+    state.linked=event.target.checked;
+    setFocus(state.points[state.active]);
+  });
+  on($("#cv-reset"),"click",()=>setFocus(point()));
+  on($("#cv-zoom"),"input",event=>setFocus({...state.points[state.active],zoom:event.target.valueAsNumber/100}));
+  on(seek,"input",()=>setTime(seek.valueAsNumber));
+  for (const button of root.querySelectorAll("[data-cover-step]"))
+    on(button,"click",()=>setTime(state.time+Number(button.dataset.coverStep)));
+  for (const box of sizes) on(box,"change",()=>{
+    state.selected = sizes.filter(item=>item.checked).map(item=>item.value);
+    if (box.checked || !state.selected.includes(state.active)) state.active = box.checked ? box.value : state.selected[0] || state.active;
+    refresh();
+  });
+  for (const button of previews) on(button,"click",()=>{state.active = button.dataset.coverId;refresh();});
+  for (const button of types) on(button,"click",()=>{state.format = button.dataset.coverType;refresh();});
+  function reposition(x,y,key) {
+    const p=state.points[state.active];
+    const {width,height}=dimensions(source);
+    const rect=cropRect(width,height,active(),{...p,x,y});
+    const next={
+      x:rect.w>=width-.001 ? p.x : (rect.x+rect.w/2)/width,
+      y:rect.h>=height-.001 ? p.y : (rect.y+rect.h/2)/height,
+      zoom:p.zoom,
+    };
+    recordEdit(()=>setFocus(next),key);
+  }
+  function move(event) {
+    if (!drag || drag.id!==event.pointerId) return;
+    const {bounds,dx,dy}=drag;
+    reposition((event.clientX-bounds.left)/bounds.width+dx,(event.clientY-bounds.top)/bounds.height+dy,drag);
+  }
+  on(canvas,"pointerdown",event=>{
+    if (!event.isPrimary || event.button!==0 || loading || !source) return;
+    const r=getRect(active());
+    const {width,height}=dimensions(source);
+    const bounds=canvas.getBoundingClientRect();
+    const x=(event.clientX-bounds.left)/bounds.width, y=(event.clientY-bounds.top)/bounds.height;
+    const inside=x*width>=r.x && x*width<=r.x+r.w && y*height>=r.y && y*height<=r.y+r.h;
+    drag={id:event.pointerId,bounds,dx:inside ? (r.x+r.w/2)/width-x : 0,dy:inside ? (r.y+r.h/2)/height-y : 0};
+    canvas.setPointerCapture(event.pointerId);
+    if (!inside) move(event);
+  });
+  on(canvas,"pointermove",move);
+  on(canvas,"lostpointercapture",()=>{drag=null;});
+  on(canvas,"keydown",event=>{
+    if (!source || loading || event.metaKey || event.altKey || event.ctrlKey) return;
+    const steps={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+    const delta=steps[event.key];
+    if (!Array.isArray(delta)) return;
+    event.preventDefault();
+    const step=event.shiftKey ? .08 : .01;
+    const {width,height}=dimensions(source), r=getRect(active());
+    reposition((r.x+r.w/2)/width+step*delta[0],(r.y+r.h/2)/height+step*delta[1],canvas);
+  });
+  async function output(send) {
+    const targets = selected();
+    if (!targets.length || loading || pending || !source || loadedFile!==state.file) return;
+    let group;
+    await runOperation("生成封面", async (stop,update)=>{
+      const files=[];
+      const frame = document.createElement("canvas");
+      try {
+        const time = video() ? state.time : null;
+        const name = state.file?.name || "Frame";
+        for (const [index,size] of targets.entries()) {
+          stop.throwIfAborted();
+          update(.85*index/targets.length,"正在生成 "+size.ratio+" 封面");
+          frame.width=size.width;frame.height=size.height;
+          paintCrop(frame,source,getRect(size),state.format==="image/jpeg");
+          const blob=await canvasBlob(frame,state.format);
+          if (blob.type!==state.format) throw Error("当前浏览器无法编码此图片格式，请更换后重试。");
+          files.push({name:coverFilename(name,time,size,state.format),blob});
+        }
+        stop.throwIfAborted();
+        if (send) {
+          group=files.map(({blob,name})=>new File([blob],name,{type:blob.type}));
+        } else if (files.length===1) {
+          download(files[0].blob,files[0].name);
+        } else {
+          const archive=await zipFiles(files,{signal:stop,onProgress:n=>update(.85+.15*n,"正在打包")});
+          stop.throwIfAborted();
+          download(archive,files[0].name.replace(/_\d+x\d+\.(png|jpg)$/,"_封面.zip"));
+        }
+        if (send || files.length>1) for (const file of files) recordFile(file.blob,file.name,"多尺寸封面");
+      } finally {
+        frame.width=frame.height=1;
+      }
+    },send ? {note:"将生成的图片传入本页智能命名。",success:"已生成封面。"} : undefined);
+    if (send && group && !signal.aborted) sendFiles(group);
+  }
+  on($("#export"),"click",()=>void output(false));
+  on($("#cv-send"),"click",()=>void output(true));
+  const resize=new ResizeObserver(paint);
+  resize.observe(canvas);
+  addCleanup(()=>{controller?.abort();resize.disconnect();release();});
+  void read(null,true);
+  return {
+    fromDemo(demo) {
+      // A returning visitor may have an imported file or four hand-tuned
+      // crops. A new choice on the home page may switch the active ratio,
+      // but the example's focal point belongs only to the example.
+      recordEdit(()=>{
+        state.active=demo.id;
+        if (!state.file) {
+          const focal=point(demo.x,demo.y);
+          if (state.linked) state.points=initialPoints(focal);
+          else state.points[state.active]=focal;
+        }
+        if (!state.selected.includes(demo.id)) state.selected.push(demo.id);
+        refresh();
+      });
+    },
+  };
+}
+
+return { setupCoverEditor };
 })();
 const endcard_uiModule = (() => {
 const { paintMedia } = media_slotModule;
@@ -17588,7 +18241,7 @@ function setupSmartEditor(api) {
     renderAssets();
   }
 
-  async function importFiles(files) {
+  async function importFiles(files, {selectOnly = false} = {}) {
     if (loading || signal.aborted) return;
     const candidates = [...files];
     $("#smart-files").value = "";
@@ -17630,7 +18283,10 @@ function setupSmartEditor(api) {
         const additions = added.filter((item) => !session.assets.some(
           (asset) => isSameFile(asset, item.sourceFile || item.file),
         ));
-        if (additions.length) recordEdit(() => session.assets.push(...additions));
+        if (additions.length) recordEdit(() => {
+          if (selectOnly) for (const existing of session.assets) existing.selected = false;
+          session.assets.push(...additions);
+        });
         $("#smart-files").value = "";
         $("#smart-import-status").textContent =
           `已添加 ${additions.length} 个素材${failures.length ? `，${failures.length} 个未添加。${failures.slice(0, 3).join("；")}` : ""}`;
@@ -19332,6 +19988,7 @@ function setupAccountPresetUI({ button, tool, title, signal, capture, apply, toa
 return { setupAccountPresetUI };
 })();
 (() => {
+const { setupCoverEditor } = cover_editorModule;
 const { setupFileLibrary } = workbench_filesModule;
 const { setupWorkbench } = workbenchModule;
 const { toolGlyph, toolArtwork } = workbench_artModule;
@@ -19375,6 +20032,9 @@ const escapeHTML = (value) =>
       ],
   );
 const paths = {
+  crop: "M3 6h18v12H3zM8 3h8v18H8z",
+  down: "M12 4v16m-6-6 6 6 6-6",
+  pan: "M2 12h20M7 7l-5 5 5 5M17 7l5 5-5 5",
   back: "M15 5l-7 7 7 7",
   sidebar: "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm5 0v16M5.5 8h.1m-.1 4h.1",
   up: "M12 20V4m-7 7 7-7 7 7",
@@ -19640,12 +20300,15 @@ function renderTools(updateNavigation = true) {
     (category === "favorites" && favorites.has(tool.id)),
   );
   const visible = resultsFor(activeCategory);
+  if (!query && $("#home").classList.contains("pinned-first"))
+    visible.sort((a,b) => Number(favorites.has(b.id))-Number(favorites.has(a.id)));
   const filters = [...categories, { id: "favorites", name: "我的收藏" }];
   const shortName = {all:"全部", video:"视频", batch:"批量", image:"图片", files:"效率", favorites:"收藏"};
   const categoryName = filters.find((c) => c.id === activeCategory).name;
   $("#section-title").innerHTML =
     `${query ? "搜索结果" : categoryName} <span id="tool-count">${visible.length}</span>`;
   $(".launchpad").hidden = activeCategory !== "all" || Boolean(query);
+  $("#section-title").setAttribute("aria-level",$(".launchpad").hidden || $("#home").classList.contains("compact-home") ? "1" : "2");
   $(".home-title").textContent = categoryName;
   if (!currentTool) $("#breadcrumb-current").textContent = categoryName;
   $("#filters").classList.toggle("searching", !!query);
@@ -19998,7 +20661,7 @@ function mountTool(id, settings, preview, sidebar = "") {
     id === "smart" ? "可选 AI 分析" : "浏览器处理";
   const tool = tools.find((t) => t.id === id);
   $("#workspace").innerHTML =
-    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${["choices","playable","endcard","preflight"].includes(id) ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置</div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : id === "preflight" ? "检查结果" : "作品预览"}</div>${preview}</section>${sidebar}</div>`;
+    `<button class="back-button" data-action="back">${icon("arrow")}返回工具台</button><div class="workspace-heading"><div><h1>${tool.name}</h1><p>${tool.subtitle}</p></div><div class="workspace-heading-actions"><span class="workspace-badge">${tool.format}</span>${["choices","playable","endcard","preflight","covers"].includes(id) ? "" : '<button type="button" class="button secondary account-preset-open" data-account-preset-open aria-haspopup="dialog">账号预设</button>'}</div></div><div class="editor-layout"><section class="settings-panel"><div class="panel-heading">创作设置</div><div id="settings" class="settings-body">${settings}</div></section><section class="preview-panel"><div class="panel-heading">${["rename", "smart"].includes(id) ? "命名预览" : id === "subtitles" ? "字幕时间轴" : id === "preflight" ? "检查结果" : id === "covers" ? "构图预览" : "作品预览"}</div>${preview}</section>${sidebar}</div>`;
   $("#breadcrumb-current").textContent = tool.name;
   $$(".upload-box").forEach((box) => {
     const fileInput = $("input", box);
@@ -20167,7 +20830,7 @@ function errorToast(error) {
   if (error.name !== "AbortError")
     toast(error.message || "处理失败，请换一个文件重试。");
 }
-async function runOperation(title, action) {
+async function runOperation(title, action, messages = {}) {
   if (operationController) return;
   operationController = new AbortController();
   syncUndoButton();
@@ -20177,6 +20840,7 @@ async function runOperation(title, action) {
   overlay.setAttribute("aria-modal", "true");
   overlay.setAttribute("aria-label", title);
   overlay.innerHTML = `<div class="processing-card"><h3>${title}</h3><p>请保持当前页面在前台，完成后会自动下载。</p><div class="progress"><span id="operation-status">正在准备…</span><div class="progress-track"><div class="progress-fill"></div></div></div><button class="button secondary cancel-button">取消处理</button></div>`;
+  if (messages.note) $("p",overlay).textContent = messages.note;
   document.body.append(overlay);
   const cancel = $("button", overlay);
   cancel.onclick = () => operationController?.abort();
@@ -20191,7 +20855,7 @@ async function runOperation(title, action) {
   };
   try {
     await action(operationController.signal, update);
-    if (!operationController.signal.aborted) toast("已生成文件，下载已开始。");
+    if (!operationController.signal.aborted) toast(messages.success || "已生成文件，下载已开始。");
   } catch (error) {
     if (error.name === "AbortError") toast("已取消处理。");
     else errorToast(error);
@@ -21586,7 +22250,7 @@ function rememberHome(id, trigger) {
   }
   const element = trigger || document.activeElement;
   const source = element?.dataset;
-  const focus = ["launch","open","recentTool","navTool"].find(key => source?.[key]);
+  const focus = ["feature","launch","open","recentTool","navTool"].find(key => source?.[key]);
   const key = crypto.randomUUID();
   homeOrigin = {
     key, category:activeCategory, expanded:expandedCategory, scroll:scrollY,
@@ -21640,6 +22304,10 @@ function openTool(id, sourceCategory = activeCategory, undoState, route = id, tr
   $("#workspace").hidden = false;
   const editor = ({
     compose: setupCompose,
+    covers: () => setupCoverEditor({
+      ...editorApi(), recordFile:library.record,
+      sendFiles:files => openTool("smart").importFiles(files,{selectOnly:true}),
+    }),
     preflight: () => setupPreflight(editorApi(), rows => openTool("smart").importChecked(rows)),
     mix: setupMix,
     rename: setupRename,
@@ -21659,7 +22327,7 @@ function openTool(id, sourceCategory = activeCategory, undoState, route = id, tr
   toolStates.delete(id);
   if (state && undoEditor) undoEditor.restore(state);
   const presetEditor = undoEditor;
-  if (presetEditor && !["playable", "preflight", "endcard"].includes(id)) setupAccountPresetUI({
+  if (presetEditor && !["playable", "preflight", "endcard", "covers"].includes(id)) setupAccountPresetUI({
     button: $("[data-account-preset-open]", $("#workspace")),
     tool: id,
     title: tool.name,
@@ -21759,7 +22427,11 @@ document.addEventListener("click", (e) => {
     const index = $$("#tool-grid .favorite").indexOf(target);
     renderTools();
     const remaining = $$("#tool-grid .favorite");
-    (remaining[Math.min(index, remaining.length - 1)] || $("#empty-state button")).focus({ preventScroll: true });
+    const sameTool = remaining.find(button => button.dataset.favorite === id);
+    const next = sameTool || remaining[Math.min(index,remaining.length-1)] || $("#empty-state button");
+    next.focus({preventScroll:true});
+    if (e.detail===0 && sameTool && remaining.indexOf(sameTool)!==index)
+      sameTool.scrollIntoView({block:"nearest",behavior:"instant"});
     return;
   }
   const action = target.dataset.action;
@@ -22081,12 +22753,12 @@ window.addEventListener("hashchange", followToolLink);
   }
 })();
 const bench = setupWorkbench({
-  open: openRoute, renderRecent,
+  open: openRoute, renderRecent, renderTools,
   recent: () => recent, favorites: () => favorites, current: () => currentTool,
   blocked: () => Boolean(operationController), icon, toast,
 });
 const library = setupFileLibrary({
-  open: openRoute, current: () => currentTool, blocked: () => Boolean(operationController), icon, toast,
+  open: openRoute, openCover:bench.openCover, current: () => currentTool, blocked: () => Boolean(operationController), icon, toast,
 });
 hydrateIcons();
 renderTools();

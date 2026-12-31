@@ -374,7 +374,7 @@ async function recordCompositionWebM(file, options = {}) {
   }
 }
 
-async function seekCompositionFrame(video, time, signal) {
+export async function seekCompositionFrame(video, time, signal) {
   if (signal?.aborted) throw abortError();
   const target = Math.min(time, Math.max(0, video.duration - 0.0001));
   if (!video.seeking && Math.abs(video.currentTime - target) < 0.0001) return;

@@ -1,7 +1,9 @@
 import { tools, searchTools, categories } from "./tool-catalog.js";
-import { toolGlyph, frameLandscape } from "./workbench-art.js";
+import { toolGlyph } from "./workbench-art.js";
+import { coverSizes, coverLandscape, cropRect, limit } from "./cover-model.js";
 
 const defaults = ["chat-simulator", "endcard", "mix-sheet", "preflight"];
+const homeKey = "frame.home.preferences.v1";
 const launchKey = "frame.launchers.v1", viewKey = "frame.catalog.view";
 const sheet = { id: "mix-sheet", name: "按表出片", category: "batch" };
 const routes = new Map([sheet, ...tools].map(tool => [tool.id, tool]));
@@ -33,7 +35,7 @@ export function matchCommands(query, actions, preferred) {
   return [...results, ...matches].sort((a,b) => score(a) - score(b));
 }
 
-export function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast, renderRecent }) {
+export function setupWorkbench({ open, recent, favorites, current, blocked, icon, toast, renderRecent, renderTools }) {
   const $ = selector => document.querySelector(selector);
   const get = key => { try { return localStorage.getItem(key); } catch { return null; } };
   const save = (key, value) => {
@@ -44,7 +46,7 @@ export function setupWorkbench({ open, recent, favorites, current, blocked, icon
   const navigation = $("#home-navigation");
   const recentList = $("#recent-tools");
   const shortcuts = $("#shortcut-shelf");
-  $(".intro-art").innerHTML = frameLandscape();
+  const openCover = setupCoverDemo(open);
   const compact = matchMedia("(max-width:950px)");
   function arrangeSidebar() {
     const collapsed = shell.classList.contains("fold-rail");
@@ -67,6 +69,17 @@ export function setupWorkbench({ open, recent, favorites, current, blocked, icon
   arrangeSidebar();
 
   let launchers = readLaunchers(get(launchKey));
+  const home = $("#home"), showIntro = $("#show-intro"), pinFirst = $("#pinned-first");
+  function setPreferences(prefs) {
+    home.classList.toggle("compact-home",prefs?.intro === false);
+    home.classList.toggle("pinned-first",prefs?.pinned === true);
+  }
+  function loadPreferences() {
+    let prefs;
+    try {prefs=JSON.parse(get(homeKey));} catch {}
+    setPreferences(prefs);
+  }
+  loadPreferences();
   const edit = $("#launch-settings");
   const quick = $("#quick-open"), search = $("#quick-input"), list = $("#quick-options");
   const mac = /Mac|iPhone|iPad/i.test(navigator.userAgentData?.platform || navigator.platform);
@@ -82,7 +95,7 @@ export function setupWorkbench({ open, recent, favorites, current, blocked, icon
   $("#keyboard-map").innerHTML = keys.map(([label, key]) =>
     `<div><dt>${label}</dt><dd><kbd>${key}</kbd></dd></div>`).join("");
 
-  const compactNames = { "chat-simulator":"模拟对话", chat:"打字动画", rename:"批量改名", timer:"计时器" };
+  const compactNames = { covers:"多版封面", "chat-simulator":"模拟对话", chat:"打字动画", rename:"批量改名", timer:"计时器" };
   function showLaunchers() {
     $("#launchers").innerHTML = launchers.map(id => {
       const tool = routes.get(id);
@@ -113,12 +126,20 @@ export function setupWorkbench({ open, recent, favorites, current, blocked, icon
     if (other) other.value = other.dataset.last = field.dataset.last;
     field.dataset.last = field.value;
   };
-  $("#launch-default").onclick = () => editSlots(defaults);
+  $("#launch-default").onclick = () => {
+    editSlots(defaults);
+    showIntro.checked=true;
+    pinFirst.checked=false;
+  };
   edit.querySelector("form").onsubmit = event => {
     if (event.submitter?.value !== "save") return;
     launchers = selects.map(field => field.value);
     showLaunchers();
+    const prefs={intro:showIntro.checked,pinned:pinFirst.checked};
+    setPreferences(prefs);
     save(launchKey, JSON.stringify(launchers));
+    save(homeKey,JSON.stringify(prefs));
+    renderTools(false);
   };
   window.addEventListener("storage", ({key}) => {
     if (key === launchKey || key === null) {
@@ -126,6 +147,10 @@ export function setupWorkbench({ open, recent, favorites, current, blocked, icon
       showLaunchers();
     }
     if (key === viewKey || key === null) setView(get(viewKey));
+    if (key === homeKey || key === null) {
+      loadPreferences();
+      renderTools(false);
+    }
   });
 
   const command = (name, glyph, terms, selector) => ({ name, glyph, terms, run: () => $(selector).click() });
@@ -145,7 +170,7 @@ export function setupWorkbench({ open, recent, favorites, current, blocked, icon
       if ($("[data-account-preset-open]")?.offsetWidth)
         actions.push(command("账号预设", "tune", "保存 载入 恢复 导入 导出", "[data-account-preset-open]"));
     } else {
-      actions.push(command("自定义快捷入口", "tune", "首页 排序", "[data-action=customize]"));
+      actions.push(command("自定义工作台", "tune", "首页 快捷入口 取景区 收藏置顶 排序", "[data-action=customize]"));
     }
     return actions;
   }
@@ -213,7 +238,12 @@ export function setupWorkbench({ open, recent, favorites, current, blocked, icon
     if (launch) open(launch, button);
     if (view && button.closest(".view-picker")) { setView(view); save(viewKey, view); }
     if (action === "command") showQuick();
-    if (action === "customize") { editSlots(launchers); edit.showModal(); }
+    if (action === "customize") {
+      editSlots(launchers);
+      showIntro.checked=!home.classList.contains("compact-home");
+      pinFirst.checked=home.classList.contains("pinned-first");
+      edit.showModal();
+    }
     if (action === "shortcuts") $("#keyboard-help").showModal();
   });
   function shortcut(event) {
@@ -231,5 +261,72 @@ export function setupWorkbench({ open, recent, favorites, current, blocked, icon
   document.addEventListener("keydown", shortcut);
   showLaunchers();
   setView(get(viewKey));
-  return { shortcut };
+  return { shortcut, openCover };
+}
+
+function setupCoverDemo(open) {
+  const root = document.querySelector(".cover-demo");
+  const gallery = document.querySelector(".demo-ratios");
+  let adjusted = false;
+  const state = {id:"9x16", x:.535, y:.5, zoom:1};
+  const source = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(coverLandscape());
+  for (const image of root.querySelectorAll("img")) image.src = source;
+  const buttons = coverSizes.map(size => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = size.ratio;
+    button.dataset.ratio = size.id;
+    button.onclick = () => { adjusted = true; state.id = size.id; draw(); };
+    return button;
+  });
+  gallery.replaceChildren(...buttons);
+  const active = () => coverSizes.find(size=>size.id===state.id);
+  function draw() {
+    const rect = cropRect(1200,500,active(),state);
+    state.x = (rect.x+rect.w/2)/1200;
+    const offset = Math.round(100*rect.x/(1200-rect.w));
+    root.setAttribute("aria-valuenow",offset);
+    root.setAttribute("aria-valuetext",active().ratio+"，水平位置 "+offset+"%");
+    root.style.setProperty("--crop-left",rect.x/12+"%");
+    root.style.setProperty("--crop-width",rect.w/12+"%");
+    for (const button of buttons) button.setAttribute("aria-pressed",String(button.dataset.ratio===state.id));
+  }
+  let drag;
+  root.onpointerdown = event => {
+    if (!event.isPrimary || event.button!==0) return;
+    const bounds = root.getBoundingClientRect();
+    const x = (event.clientX-bounds.left)/bounds.width;
+    const inside = Math.abs(x-state.x) <= cropRect(1200,500,active(),state).w/2400;
+    drag = {bounds,delta:inside ? state.x-x : 0,id:event.pointerId};
+    root.setPointerCapture(event.pointerId);
+    root.classList.add("dragging");
+    if (!inside) { adjusted = true; state.x = x; draw(); }
+  };
+  root.onpointermove = event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    adjusted = true;
+    state.x = (event.clientX-drag.bounds.left)/drag.bounds.width + drag.delta;
+    draw();
+  };
+  root.onlostpointercapture = () => { drag = null; root.classList.remove("dragging"); };
+  root.onkeydown = event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const step = event.shiftKey ? .1 : .02;
+    const next = {ArrowLeft:state.x-step,ArrowDown:state.x-step,ArrowRight:state.x+step,ArrowUp:state.x+step,Home:0,End:1}[event.key];
+    if (!Number.isFinite(next)) return;
+    event.preventDefault();
+    adjusted = true;
+    state.x = limit(next,0,1);
+    draw();
+  };
+  const trigger = document.querySelector(".make-cover");
+  function openCover() {
+    const editor = open("covers",trigger);
+    if (adjusted) editor?.fromDemo?.({...state});
+    adjusted = false;
+    return editor;
+  }
+  trigger.onclick = openCover;
+  draw();
+  return openCover;
 }
