@@ -1,14 +1,17 @@
+import { chimiTemplates } from "./playable-chimi.js";
 /**
  * H5 editor controls, kept out of the embedded creative and standalone exports.
  * The native mode selector is still the source of truth for settings and undo.
  */
 const groups = new Map([
+  ["Chimi · 英文试玩", Object.keys(chimiTemplates)],
   ["短对话与来电", ["first-reply", "incoming-call", "character-inbox"]],
   ["线索与挑战", ["clue-cards", "memory-check"]],
   ["日文剧情", ["rin", "branch"]],
   ["视频互动", ["story", "chat"]],
 ]);
 const descriptions = {
+  ...Object.fromEntries(Object.entries(chimiTemplates).map(([id,t])=>[id,t.hint])),
   "first-reply": "一条开场消息，两种回应和结局。适合快速开场。",
   "incoming-call": "接听和拒接走不同片段。适合悬念和来电钩子。",
   "character-inbox": "两位角色同时发来消息，挑一个进入专属剧情。",
@@ -289,7 +292,7 @@ export function decoratePlayableEditor({ preview, cleanups }) {
     frameBusy(false);
     if (!stale) {
       state.dataset.state = "ready";
-      state.textContent = "预览已更新，可以开始试玩。";
+      state.textContent = frame.dataset.section ? "分段预览中 · 点「重新预览」从头开始，导出始终包含完整流程。" : "预览已更新，可以开始试玩。";
     }
   });
 

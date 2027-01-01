@@ -1748,3 +1748,4 @@ dialog.ec::backdrop{background:#13182080}
 .upload-box[data-media-kind]:is(:hover,.dragover,:focus-visible) {background:#f3f7ff;border-color:#1265ff}
 .ad-picker .upload-box[data-media-kind] {padding-right:30px}
 .chat-image-upload .frame-window {max-width:60px;cursor:pointer}
+.ad-group-tools {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}

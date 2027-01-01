@@ -47,6 +47,7 @@ const modules = [
   "choice-audio",
   "choice-ui",
   "playable-runtime",
+  "playable-chimi",
   "playable-scene",
   "playable-templates",
   "playable-drafts",

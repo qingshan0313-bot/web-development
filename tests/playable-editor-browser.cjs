@@ -19,8 +19,8 @@ const { chromium } = require("playwright");
     const frame = page.locator("#ad-preview");
     const play = page.frameLocator("#ad-preview");
     const state = page.locator(".ad-preview-state");
-    assert.equal(await page.locator("#ad-mode option").count(), 9);
-    assert.equal(await page.locator("#ad-mode optgroup").count(), 4);
+    assert.equal(await page.locator("#ad-mode option").count(), 14);
+    assert.equal(await page.locator("#ad-mode optgroup").count(), 5);
     assert.equal(await page.locator("#ad-mode").inputValue(), "rin");
     assert.match(await page.locator("#ad-editor-mode-hint").textContent(), /假名/);
 
@@ -29,7 +29,7 @@ const { chromium } = require("playwright");
     const dialog = page.getByRole("dialog", { name: "试玩模板库" });
     const search = dialog.getByRole("searchbox");
     assert.ok(await search.evaluate((el) => el === document.activeElement));
-    assert.equal(await dialog.locator(".ad-template-card").count(), 9);
+    assert.equal(await dialog.locator(".ad-template-card").count(), 14);
     assert.equal(await dialog.locator('[aria-pressed="true"]').count(), 1);
     await search.fill("123無匹配");
     assert.match(await dialog.getByRole("status").textContent(), /没有匹配/);
@@ -114,6 +114,20 @@ const { chromium } = require("playwright");
     assert.ok(await page.locator(".preview-panel .panel-heading").evaluate((el) => el === document.activeElement));
     await page.getByRole("button", { name: "返回设置" }).click();
     assert.ok(await page.locator(".settings-panel .panel-heading").evaluate((el) => el === document.activeElement));
+
+    await browse.click();
+    await search.fill("Chimi");
+    assert.equal(await dialog.locator(".ad-template-card").count(), 5);
+    await dialog.locator('[data-mode="chimi-05"]').click();
+    const quiz = page.locator("#ad-chimi-05");
+    await quiz.locator("summary").filter({hasText:"7 · 体型"}).click();
+    await quiz.locator("#ad-chimi-05-q6").fill('A < B & "C"');
+    await quiz.locator("[data-chimi-jump=q6]").click();
+    await play.getByText('A < B & "C"', {exact:true}).waitFor();
+    await quiz.locator('[data-chimi-reset="7"]').click();
+    await play.getByText("choose body type").waitFor();
+    await page.click("#ad-run");
+    await play.getByText("how jealous is he?").waitFor();
 
     // The 320 px layout should contain both the interactive preview and gallery.
     await page.setViewportSize({ width: 320, height: 740 });

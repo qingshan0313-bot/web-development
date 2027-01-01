@@ -1,3 +1,4 @@
+import { chimiTemplates, buildChimi, chimiAssets } from "./playable-chimi.js";
 import { showMediaURL } from "./media-slot.js";
 import { PLAYABLE_MAX_EXPORT_BYTES, estimatePlayableExport, inferPlayableMime,
   inspectPlayableAsset, lintPlayableDocument, playableBudgetMessage, playableFilename,
@@ -259,19 +260,28 @@ export function setupPlayable({
     "第二轮 A",
     "第二轮 B",
   ];
-  const newModes = Object.keys(playableTemplates);
+  const catalog = { ...playableTemplates, ...chimiTemplates };
+  const newModes = Object.keys(catalog);
   const modes = ["rin", "branch", ...newModes];
-  const template = m => Object.hasOwn(playableTemplates, m) ? playableTemplates[m] : null;
-  const render = c => template(c.mode) ? buildPlayableTemplate(c) : buildScene(c);
-  const names = (m) =>
-    m === "branch"
-      ? [...Object.keys(media), ...voices.map((_, i) => "v" + i)]
-      : Object.keys(media);
-  const label = (k) => media[k] || voices[Number(k.slice(1))];
+  const template = m => Object.hasOwn(catalog, m) ? catalog[m] : null;
+  const render = c => chimiTemplates[c.mode] ? buildChimi(c) : template(c.mode) ? buildPlayableTemplate(c) : buildScene(c);
+  const quizMedia = Object.fromEntries(
+    [["face","角色卡",4],["portrait","匹配结果图",4],["avatar","消息头像",4],["body","体型图",3]]
+      .flatMap(([key,title,count])=>Array.from({length:count},(_,i)=>[key+i,title+" "+(i+1)]))
+  );
+  const names = (m) => {
+    const common = Object.keys(media);
+    if (m === "chimi-02") return [...common, "poster"];
+    if (m === "chimi-05") return [...common, ...Object.keys(quizMedia)];
+    if (m === "branch") return [...common, ...voices.map((_,i)=>"v"+i)];
+    return common;
+  };
+  const extraImage = k => k === "poster" || Object.hasOwn(quizMedia,k);
+  const label = k => k === "poster" ? "视频封面与头像" : quizMedia[k] || media[k] || voices[Number(k.slice(1))];
   const accept = (k) =>
     k === "art"
       ? "image/jpeg,image/png,image/webp,video/mp4"
-      : k === "logo"
+      : k === "logo" || extraImage(k)
         ? "image/jpeg,image/png,image/webp"
         : "audio/*";
   const local = ["localhost", "127.0.0.1"].includes(location.hostname) && new URLSearchParams(location.search).has("local-media");
@@ -293,6 +303,8 @@ export function setupPlayable({
       + '<button type="button" hidden id="ad-' + logoId + '-remove" aria-label="移除 Logo">×</button></div></details>';
   }
   function templateFields(m) {
+    if (chimiTemplates[m]) return [...Object.values(template(m).groups).flat(),
+      ["brand","品牌名","Chimi World"], ["ios","iOS 专用链接（选填）",""], ["android","默认下载链接（HTTPS）",""]];
     return [...template(m).fields,
       ["end", "结尾标题", "故事才刚刚开始"],
       ["cta", "下载按钮", "继续故事"],
@@ -306,18 +318,52 @@ export function setupPlayable({
     ];
   }
   function templatePanel(m) {
+    const preset = chimiTemplates[m];
     const templateKeys = templateFields(m);
+    const options = {
+      pace: [["1","标准"],["0.65","快速"],["1.5","舒缓"]],
+      theme: [["original","模板原色"],["rose","玫红"],["violet","紫罗兰"],["blue","海蓝"]],
+      volume: [["0.6","60%"],["0.25","25%"],["1","100%"]],
+    };
     const headerAt = templateKeys.findIndex(([key]) => key === "brand");
     const cards = templateKeys.map(([key, label, value]) =>
-      field(label, input("ad-" + prefix(m, key), value, "text",
+      field(label, options[key] ? select("ad-" + prefix(m,key),options[key],value) :
+        preset && (value.length > 72 || key.startsWith("desc")) ?
+          '<textarea rows="4" maxlength="400" id="ad-' + prefix(m,key) + '">' + value.replaceAll("&","&amp;").replaceAll("<","&lt;") + '</textarea>' :
+        input("ad-" + prefix(m, key), value, "text",
         key === "ios" || key === "android" ? 'placeholder="https://" maxlength="2048"' : 'maxlength="140"'))
     );
     const assets = names(m).filter(k => k !== "logo").map(k => {
       const id = prefix(m, k);
-      return '<div class="ad-picker">' + upload("ad-" + id, label(k), k === "art" ? "图片 / MP4 · 可选" : "可选", accept(k), false, true, k === "logo" ? "logo" : "portrait")
+      return '<div class="ad-picker">' + upload("ad-" + id, label(k), k === "art" ? "图片 / MP4 · 可选" : "可选", accept(k), false, true, k.startsWith("face") ? "card" : k.startsWith("avatar") ? "square" : "portrait")
         + '<button type="button" hidden id="ad-' + id + '-remove" aria-label="移除' + label(k) + '">×</button></div>'
         + (k === "art" ? frameTools(id) : "");
     });
+    if (preset) {
+      const mediaGroups = preset.variant === 5
+        ? assets.slice(0,2).join("") + ["角色卡","匹配结果图","消息头像","体型图"].map((title,i)=>
+            "<details><summary>"+title+"</summary>"+assets.slice(2+i*4,6+i*4).join("")+"</details>"
+          ).join("")
+        : assets.join("");
+      let offset=0;
+      const sections=Object.entries(preset.groups).map(([title,group],i)=>{
+        const controls=cards.slice(offset,offset+group.length);
+        offset+=group.length;
+        const first=group[0][0];
+        const jump=first==="character" ? (preset.variant<3?"reply":preset.variant===5?"match":"") : first;
+        const action=jump==="reply"?"预览回复":jump==="match"?"预览匹配":jump==="end"?"预览尾卡":
+          jump.startsWith("choice")?"预览此结局":jump.startsWith("q")?"从本题预览":"";
+        const tools='<div class="ad-group-tools">'+(action?'<button type="button" class="button mini secondary" data-chimi-jump="'+jump+'">'+action+'</button>':'')
+          +'<button type="button" class="button mini secondary" data-chimi-reset="'+i+'">恢复本组默认值</button></div>';
+        return '<details'+(i===0?' open':'')+'><summary>'+title+'</summary>'+tools+controls.join("")+'</details>';
+      });
+      return '<div hidden id="ad-'+m+'">'
+        + '<details><summary>角色素材与配乐 · 可选</summary>'
+        + '<button type="button" class="button secondary mini">从原版 HTML 替换素材</button><input type="file" hidden accept=".html" data-chimi="'+m+'">'
+        + '<p class="ad-help" role="status">仅提取对应编号的 AppLovin 文件中的素材，保留文案与链接。</p>'
+        + mediaGroups+'</details>'+sections[0]+brandPanel(m,"Chimi World").replace("<details open","<details")
+        + sections.slice(1).join("")+cards.slice(-2).join("")+'</div>';
+    }
     const storyCount = template(m).fields.length;
     return '<div hidden id="ad-' + m + '"><p class="ad-help">' + template(m).hint + '</p>'
       + brandPanel(m, "互动故事")
@@ -369,7 +415,7 @@ export function setupPlayable({
         "rin",
       ),
     ) +
-      '<p class="ad-help">9 个内置模板 · 5 个新玩法无需素材就能预览；导出前请填写自己的商店链接。</p>' +
+      '<p class="ad-help">14 个内置模板 · 搜索 Chimi 可查看 5 套英文试玩；导出前请填写自己的商店链接。</p>' +
       modes.map(panel).join("") +
       '<div id="ad-classic">' + brandPanel("story") + brandPanel("chat") +
       `<div id="ad-story">${fileBox("a", "主视频")}${fileBox("b", "后续视频")}${controls[0]}</div><div id="ad-chat" hidden>${fileBox("chat-a", "循环背景视频")}${field(
@@ -417,6 +463,7 @@ export function setupPlayable({
       }}));
     };
   }
+  let jump="";
   const pending = new Map();
   const backgrounds = new WeakMap();
   const mode = () => $("mode").value;
@@ -470,6 +517,7 @@ export function setupPlayable({
     }),
   });
   function applyProject(state) {
+    jump="";
     if (!state) return;
     for (const [key, value] of Object.entries(state.fields || {})) {
       const el = draftControls[key];
@@ -600,6 +648,51 @@ export function setupPlayable({
       });
     pending.set(m, request);
   }
+  // Section previews are temporary and never enter project JSON or exports.
+
+  for (const button of settings.querySelectorAll("[data-chimi-jump]")) {
+    button.onclick=()=>{
+      jump=button.dataset.chimiJump;
+      preview();
+      const rect=$("preview").getBoundingClientRect();
+      if (rect.top<54 || rect.bottom>innerHeight) $("preview").scrollIntoView({block:"center"});
+    };
+  }
+  for (const button of settings.querySelectorAll("[data-chimi-reset]")) {
+    button.onclick=()=>{
+      const m=mode();
+      const group=Object.values(chimiTemplates[m].groups)[Number(button.dataset.chimiReset)];
+      recordEdit(()=>{
+        for(const [key,,value] of group) $(prefix(m,key)).value=value;
+        markDraft();
+        preview();
+      });
+    };
+  }
+  for (const picker of settings.querySelectorAll("[data-chimi]")) {
+    const m=picker.dataset.chimi;
+    const note=picker.nextElementSibling;
+    picker.previousElementSibling.onclick=()=>picker.click();
+    picker.onchange=async()=>{
+      const source=picker.files[0];
+      picker.value="";
+      if(!source)return;
+      picker.disabled=true;
+      try {
+        const assets=await chimiAssets(source,chimiTemplates[m].variant);
+        if(!picker.isConnected || mode()!==m)return;
+        recordEdit(()=>{
+          for(const [k,file] of Object.entries(assets)){
+            files[prefix(m,k)]=file;
+            markDraft(prefix(m,k));
+          }
+          preview();
+        });
+        note.textContent="已替换 "+Object.keys(assets).length+" 项素材，可撤销。";
+      } catch(e){note.textContent=e.message}
+      finally{picker.disabled=false}
+    };
+  }
   function sceneConfig(m) {
     const c = {
       mode: m,
@@ -612,7 +705,7 @@ export function setupPlayable({
     return c;
   }
   function assign(c, k, url) {
-    if (media[k]) c[k] = url;
+    if (media[k] || extraImage(k)) c[k] = url;
     else c.voices[+k.slice(1)] = url;
   }
   function showEstimate(descriptors, renderWithAssets) {
@@ -625,7 +718,7 @@ export function setupPlayable({
     return names(m).map(k => ({
       key: k,
       label: label(k),
-      kind: k === "art" ? "background" : k === "logo" ? "image" : "audio",
+      kind: k === "art" ? "background" : k === "logo" || extraImage(k) ? "image" : "audio",
       file: files[prefix(m, k)],
     }));
   }
@@ -653,7 +746,7 @@ export function setupPlayable({
         file?.name ||
         (k === "art"
           ? "图片或 MP4 · 点击或拖入"
-          : k === "logo"
+          : k === "logo" || extraImage(k)
             ? "PNG / WebP / JPG"
             : "MP3 / M4A");
       if (!file) { showMediaURL($(id), null); continue; }
@@ -662,7 +755,8 @@ export function setupPlayable({
       urls.push(url);
       mediaData[k] = url;
     }
-    $("preview").srcdoc = sceneWithAssets({ ...c, preview: true }, mediaData);
+    $("preview").dataset.section = chimiTemplates[m] ? jump : "";
+    $("preview").srcdoc = sceneWithAssets({ ...c, preview: true, ...(chimiTemplates[m] ? {jump} : {}) }, mediaData);
     if (pending.has(m)) {
       delete $("size").dataset.estimatedBytes;
       $("size").textContent = "正在加载本机素材…";
@@ -671,7 +765,7 @@ export function setupPlayable({
   function setExportError(input, message) {
     const status = $("status");
     status.textContent = message;
-    if (input?.closest?.("details")) input.closest("details").open = true;
+    for(let group=input?.closest?.("details");group;group=group.parentElement.closest("details")) group.open=true;
     input?.focus?.();
   }
   function normalizedAsset(file, required) {
@@ -709,6 +803,7 @@ export function setupPlayable({
         m === "chat" ? ["who", "hello", "reply", "hint", "cta"] : ["choice", "cta"];
       for (const key of speechKeys) {
         if (["ios", "android", "brand", "footer", "tags", "locale"].includes(key)) continue;
+        if (chimiTemplates[m] && /^(sub[0-6]|tip\d+)$/.test(key)) continue;
         if (!configModel[key]) return setExportError($(keyOf(key)), "请补齐「" + (isScene ? sceneFields(m)[key] : fields.find(([id]) => id === key)?.[1] || key) + "」");
       }
       const checked = [];
@@ -777,7 +872,7 @@ export function setupPlayable({
     for (const key of Object.keys(sceneFields(m))) {
       const id = prefix(m, key);
       $(id).oninput = () => recordEdit(() => {}, id);
-      if (key === "brand") $(id).onchange = preview;
+      if (key === "brand" || $(id).tagName === "SELECT") $(id).onchange = preview;
     }
   }
 
@@ -825,6 +920,7 @@ export function setupPlayable({
   function renderPreview() {
     for (const m of modes) $(m).hidden = m !== mode();
     $("classic").hidden = modes.includes(mode());
+    $("preview").dataset.section="";
     if (modes.includes(mode())) return scenePreview(mode());
     const c = config();
     $("story").hidden = c.chat;
@@ -860,6 +956,7 @@ export function setupPlayable({
       controls: settingsControls,
       capture: () => ({ ...files }),
       restore: (state) => {
+        jump="";
         files = state;
         markDraft();
         preview();
@@ -889,9 +986,9 @@ export function setupPlayable({
     });
   }
   $("keyboard").onchange = () => recordEdit(preview);
-  $("mode").onchange = () => recordEdit(preview);
+  $("mode").onchange = () => {jump="";recordEdit(preview)};
   for (const [key] of fields) $(key).oninput = () => recordEdit(() => {}, key);
-  $("run").onclick = preview;
+  $("run").onclick = () => {jump="";preview()};
   cleanups.push(() => {
     flushDraft();
     activePack?.abort();

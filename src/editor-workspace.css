@@ -59,3 +59,15 @@
   .editing-tool .mix-preview-surface canvas {max-height:min(50vh,780px)}
   .editing-tool .mix-preview-surface {min-height:min(42vh,660px)}
 }
+
+/* Keep the phone visible while editing a long playable, reserving space for
+   the toolbar, status, size meter and workspace navigation. */
+@media (min-width:1100px) {
+  .editing-tool .playable-stage[data-viewport=fit] iframe {
+    width:min(100%,clamp(184px,calc((100dvh - 400px) * .5625),520px));
+  }
+}
+@media (min-width:1100px) {
+  .editing-tool .playable-stage[data-viewport=fit] {gap:6px;padding:6px 10px}
+  .editing-tool .playable-stage[data-viewport=fit] .ad-preview-toolbar {padding:6px 10px}
+}

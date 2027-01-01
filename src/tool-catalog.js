@@ -123,12 +123,12 @@ export const tools = [
   },
   {
     id: "playable",
-    keywords: "试玩广告 交互广告 MRAID AppLovin",
+    keywords: "试玩广告 交互广告 MRAID AppLovin Chimi 英文聊天 理想型测试",
     name: "H5 试玩",
     category: "video",
     description: "预览并导出交互广告",
     meta: "互动素材 · HTML",
-    subtitle: "选择模板，导入竖屏视频，预览后导出单文件广告。",
+    subtitle: "选择模板，编辑剧情与素材，预览后导出单文件广告。",
     format: "9:16 · HTML",
   },
   {
